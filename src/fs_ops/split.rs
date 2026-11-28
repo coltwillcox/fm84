@@ -110,11 +110,14 @@ pub fn sums_path(whole: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// What `first` is the first piece of: the name without its `.001`.
+/// What `first` is the first piece of: the name without its `.001`, its
+/// bytes as they are - a name that is not UTF-8 included.
 pub fn whole_of(first: &Path) -> Option<PathBuf> {
-    let name = first.file_name()?.to_str()?;
-    let stem = name.strip_suffix(".001").filter(|stem| !stem.is_empty())?;
-    Some(first.with_file_name(stem))
+    let name = first.file_name()?.as_encoded_bytes();
+    let stem = name.strip_suffix(b".001").filter(|stem| !stem.is_empty())?;
+    // SAFETY: what is left with an ASCII ending cut off is still a whole
+    // name in the encoding: as_encoded_bytes guarantees ASCII is a boundary.
+    Some(first.with_file_name(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(stem) }))
 }
 
 /// The pieces `first` starts - itself and the `.002` on after it, as far as
@@ -326,5 +329,29 @@ pub mod test_limits {
 
     pub(super) fn find(dir: &Path) -> Option<u64> {
         LIMITS.lock().unwrap().iter().find(|(under, _)| dir.starts_with(under)).map(|(_, limit)| *limit)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// Pieces of a file whose name is not UTF-8 are found and joined, under
+    /// the name's own bytes.
+    #[test]
+    fn pieces_of_a_name_not_in_utf8_are_joined() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = std::env::temp_dir().join(format!("fm84-split-bytes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let whole = dir.join(std::ffi::OsStr::from_bytes(b"caf\xe9.iso"));
+        for number in 1..=2 {
+            fs::write(piece_path(&whole, number), "piece").unwrap();
+        }
+        let first = piece_path(&whole, 1);
+        assert_eq!(whole_of(&first), Some(whole.clone()));
+        assert_eq!(pieces_of(&first).map(|pieces| pieces.len()), Some(2));
+        assert!(joining(&first, &dir.join("back.iso")).is_some());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
