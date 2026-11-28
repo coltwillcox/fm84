@@ -1504,11 +1504,18 @@ fn the_tree_answers_the_mouse() {
     app_state.toggle_tree();
     app_state.tree_expand();
     let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
+    // The name as a word of its own: the tree is the drive's, so the other
+    // tests' directories in the temporary one are in it too, and "one" is
+    // in "fm84-phone-clipboard".
     let find = |terminal: &Terminal<ratatui::backend::TestBackend>, name: &str| {
         let buffer = terminal.backend().buffer();
         (0..40u16).find_map(|y| {
-            let line: String = (0..50u16).map(|x| buffer[(x, y)].symbol().to_string()).collect();
-            line.find(name).map(|at| (line[..at].chars().count() as u16, y))
+            let line: Vec<String> = (0..50u16).map(|x| buffer[(x, y)].symbol().to_string()).collect();
+            let word = |at: usize| line.get(at).is_some_and(|cell| cell.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_'));
+            let cells: Vec<char> = name.chars().collect();
+            (0..line.len().saturating_sub(cells.len()))
+                .find(|&at| cells.iter().enumerate().all(|(i, c)| line[at + i] == c.to_string()) && (at == 0 || !word(at - 1)) && !word(at + cells.len()))
+                .map(|at| (at as u16, y))
         })
     };
     let click = |app_state: &mut AppState, (x, y): (u16, u16)| {
