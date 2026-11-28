@@ -2681,3 +2681,11 @@ msgstr Κανάλια: {count}
 
 msgid  Reading the sound…
 msgstr Ανάγνωση του ήχου…
+
+# F1: the waveform and the hex editor.
+
+msgid  a sound shows its waveform
+msgstr ένας ήχος δείχνει την κυματομορφή του
+
+msgid  a binary as its bytes, Tab hex/characters
+msgstr δυαδικό ως bytes, Tab hex/χαρακτήρες

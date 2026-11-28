@@ -2720,3 +2720,11 @@ msgstr Kanały: {count}
 
 msgid  Reading the sound…
 msgstr Odczyt dźwięku…
+
+# F1: the waveform and the hex editor.
+
+msgid  a sound shows its waveform
+msgstr dźwięk pokazuje swój przebieg
+
+msgid  a binary as its bytes, Tab hex/characters
+msgstr plik binarny jako bajty, Tab hex/znaki

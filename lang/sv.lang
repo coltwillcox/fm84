@@ -2681,3 +2681,11 @@ msgstr Kanaler: {count}
 
 msgid  Reading the sound…
 msgstr Läser ljudet…
+
+# F1: the waveform and the hex editor.
+
+msgid  a sound shows its waveform
+msgstr ett ljud visar sin vågform
+
+msgid  a binary as its bytes, Tab hex/characters
+msgstr en binärfil som byte, Tab hex/tecken

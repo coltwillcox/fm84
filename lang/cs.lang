@@ -2720,3 +2720,11 @@ msgstr Kanály: {count}
 
 msgid  Reading the sound…
 msgstr Čte se zvuk…
+
+# F1: the waveform and the hex editor.
+
+msgid  a sound shows its waveform
+msgstr zvuk ukáže svou vlnu
+
+msgid  a binary as its bytes, Tab hex/characters
+msgstr binární soubor po bajtech, Tab hex/znaky

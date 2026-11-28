@@ -202,7 +202,7 @@ On the phone, Alt+W's pad: `▲` `▼` `◀` `▶` the arrows, `PgUp` / `PgDn`, 
 
 | Key | Action |
 |-----|--------|
-| `X` | Toggle hex view; cycle Image, Text, Hex for images |
+| `X` | Toggle hex view; cycle Image, Text, Hex for images, and Wave, Text, Hex for sounds |
 | `F` | Fit or fill an image; on text, follow the file as it grows (scrolling up stops it) |
 | `+` / `-` | Zoom an image in or out |
 | `W` | Wrap long lines, or scroll them sideways |
@@ -225,6 +225,20 @@ On the phone, Alt+W's pad: `▲` `▼` `◀` `▶` the arrows, `PgUp` / `PgDn`, 
 | `Tab` / `Shift+Tab` | Indent / unindent the selected lines |
 | `Ctrl+/` / `Ctrl+_` / `Ctrl+7` | Comment or uncomment the selected lines |
 | `O` / `R` | Overwrite / reload, when the file changed on disk since it was opened |
+
+## 🔢 Hex editor (F4 on a binary)
+
+| Key | Action |
+|-----|--------|
+| `0`-`9` `A`-`F` | Overwrite the byte's digits, then on to the next byte |
+| `Tab` | Between the hex digits and the characters, where a key types its own byte |
+| Arrows / `PageUp` / `PageDown` | A byte, a row, a screen |
+| `Home` / `End` | Start / end of the row |
+| `Ctrl+Home` / `Ctrl+End` | Start / end of the file |
+| `Ctrl+G` | Go to an offset: decimal, `0x1f` or `1fh` |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo a byte |
+| `F2` / `Ctrl+S` | Save |
+| Click | The byte under the pointer, in either column |
 
 ## 🔎 Viewer and Editor
 

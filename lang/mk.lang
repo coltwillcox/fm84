@@ -2681,3 +2681,11 @@ msgstr Канали: {count}
 
 msgid  Reading the sound…
 msgstr Се чита звукот…
+
+# F1: the waveform and the hex editor.
+
+msgid  a sound shows its waveform
+msgstr звукот ја покажува својата бранова форма
+
+msgid  a binary as its bytes, Tab hex/characters
+msgstr бинарна датотека како бајти, Tab hex/знаци

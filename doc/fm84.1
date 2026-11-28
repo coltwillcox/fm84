@@ -1,5 +1,5 @@
 .\" Manual page for fm84. View with: man ./doc/fm84.1
-.TH FM84 1 "2026-11-28" "fm84 0.55.1" "User Commands"
+.TH FM84 1 "2026-11-28" "fm84 0.56.0" "User Commands"
 .SH NAME
 fm84 \- a synthwave dual\-pane TUI file manager
 .SH SYNOPSIS
@@ -810,6 +810,8 @@ The same holds for Ctrl+F3 and for Shift+F3 in the viewer.
 .TP
 .B F4
 Edit the file, in the built\-in editor or the one set under F11.
+A binary, or text with a byte that is not UTF\-8, opens as its bytes; see
+.BR "Hex editor" .
 .TP
 .B F5
 Copy to the other panel, or wherever the dialog is told.
@@ -1022,7 +1024,11 @@ Delete for good, when the trash will not take an entry.
 .SS Viewer
 .TP 18
 .B X
-Hex view on or off; for an image, cycle Image, Text and Hex.
+Hex view on or off; for an image, cycle Image, Text and Hex, and for a
+sound, Wave, Text and Hex.
+A WAV, FLAC, MP3 or Ogg Vorbis file opens as its waveform, decoded on a
+thread of its own, the time along the bottom; the status bar says its
+format, rate, channels and length.
 .TP
 .B W
 Wrap long lines, or scroll them sideways.
@@ -1091,6 +1097,33 @@ in the replacement are filled in from each match.
 .TP
 .B O R
 Overwrite or reload, when the file changed on disk since it was opened.
+.SS Hex editor
+F4 on a binary shows its bytes as
+.B hexdump \-C
+writes them, to overwrite in place: nothing is put in or taken out.
+Bytes changed since the file was read or saved are lit.
+Up to 256 MiB.
+.TP 18
+.B 0\-9 A\-F
+Overwrite the byte's first digit, then its second, and go on to the next.
+.TP
+.B Tab
+Between the hex digits and the characters, where a key types its own byte.
+.TP
+.B Home End
+Start or end of the row; with Ctrl, of the file.
+.TP
+.B Ctrl+G
+Go to an offset: decimal, or hex as
+.B 0x1f
+or
+.BR 1fh .
+.TP
+.B Ctrl+Z Ctrl+Y
+Undo or redo a byte.
+.TP
+.B F2 Ctrl+S
+Save, as the editor saves.
 .SS Viewer and editor
 .TP 18
 .B Ctrl+F

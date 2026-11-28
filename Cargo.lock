@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "fm84"
-version = "0.55.1"
+version = "0.56.0"
 dependencies = [
  "age",
  "bzip2",

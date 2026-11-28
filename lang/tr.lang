@@ -2681,3 +2681,11 @@ msgstr Kanallar: {count}
 
 msgid  Reading the sound…
 msgstr Ses okunuyor…
+
+# F1: the waveform and the hex editor.
+
+msgid  a sound shows its waveform
+msgstr bir ses dalga biçimini gösterir
+
+msgid  a binary as its bytes, Tab hex/characters
+msgstr ikili dosya bayt olarak, Tab hex/karakter

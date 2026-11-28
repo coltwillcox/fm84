@@ -2798,3 +2798,11 @@ msgstr Cainéil: {count}
 
 msgid  Reading the sound…
 msgstr Ag léamh na fuaime…
+
+# F1: the waveform and the hex editor.
+
+msgid  a sound shows its waveform
+msgstr taispeánann fuaim a tonnchruth
+
+msgid  a binary as its bytes, Tab hex/characters
+msgstr comhad dénártha ina bhearta, Tab heics/carachtair

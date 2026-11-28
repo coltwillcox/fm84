@@ -6,6 +6,15 @@ All notable changes to FM84 will be documented in this file.
 
 ---
 
+## [0.56.0] - 2026-11-28
+
+### ✨ Added
+- 🔢 **Hex editing** - **F4** on a binary opens its bytes as a `hexdump -C`, to change in place: two hex digits make a byte and move on, **Tab** goes over to the characters to type them instead, and what has changed since the file was read or saved is lit. Only ever overwritten - nothing is put in or taken out, so every offset stays where it was. **Ctrl+G** goes to an offset, in decimal or as `0x1f` or `1fh`; **Ctrl+Z** and **Ctrl+Y** undo and redo a byte at a time; a click picks the byte under it. Saved as the editor saves, written whole beside the file and swapped in, asking first when something else changed it meanwhile. Sixteen bytes to a row, or eight or four on a narrow screen. Up to 256 MiB
+- 🔊 **Waveform** - **F3** on a WAV, FLAC, MP3 or Ogg Vorbis file draws its sound across the viewer, from the quietest to the loudest of each stretch, the loud part lit and silence a line through the middle, with the time along the bottom; the status bar says the format, rate, channels and length. Decoded on a thread of its own, so a long one opens at once and its waveform comes when ready; Esc stops it. **X** goes on to its bytes as text and hex, as for a picture. The decoders are pure Rust - claxon, nanomp3 and lewton
+
+### 🛠️ Changed
+- 🔤 **A text file with a stray byte** - F4 on one with a byte that is not UTF-8 refused it; it opens as bytes, to put right without touching the rest
+
 ## [0.55.1] - 2026-11-28
 
 ### 🐛 Fixed

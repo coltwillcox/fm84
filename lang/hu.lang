@@ -2682,3 +2682,11 @@ msgstr Csatornák: {count}
 
 msgid  Reading the sound…
 msgstr A hang olvasása…
+
+# F1: the waveform and the hex editor.
+
+msgid  a sound shows its waveform
+msgstr a hang a hullámformáját mutatja
+
+msgid  a binary as its bytes, Tab hex/characters
+msgstr bináris fájl bájtonként, Tab hex/karakterek
