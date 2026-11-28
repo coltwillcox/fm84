@@ -126,8 +126,9 @@ pub const PACK_ROWS: usize = 7;
 pub struct PackForm {
     pub sources: Vec<(PathBuf, bool)>,
     pub input: TextInput,
-    /// The name the archive is given when there is one, before its ending.
-    pub base: String,
+    /// The name the archive is given when there is one, before its ending:
+    /// its bytes as they are, which the field can only show near enough.
+    pub base: OsString,
     /// The directory the field opened in, as the filesystem has it, and as
     /// it was written into the field. A path that is not UTF-8 can only be
     /// shown near enough: while the field still starts with it, `dir` is

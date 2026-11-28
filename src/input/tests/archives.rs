@@ -955,6 +955,41 @@ fn alt_p_packs_into_a_directory_not_named_in_utf8() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Alt+P on a directory whose name is not UTF-8: the archive is named with
+/// the name's own bytes, in whichever format Tab chooses.
+#[cfg(unix)]
+#[test]
+fn alt_p_names_the_archive_with_the_names_own_bytes() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = scratch("pack-raw-name");
+    let (here, out) = (dir.join("here"), dir.join("out"));
+    let name = std::ffi::OsStr::from_bytes(b"caf\xe9");
+    std::fs::create_dir_all(here.join(name)).unwrap();
+    std::fs::write(here.join(name).join("menu.txt"), "soup").unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    let mut app_state = AppState::new();
+    app_state.open_dir(Side::Right, out.clone(), None);
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, here, Some(name));
+    let named = |ending: &str| {
+        let mut archive = name.to_os_string();
+        archive.push(ending);
+        out.join(archive)
+    };
+    // A tar, as a zip or a 7z cannot hold a name that is not UTF-8.
+    for (tabs, ending) in [(2, ".tar.gz"), (3, ".tar.xz")] {
+        handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('p'), KeyModifiers::ALT));
+        for _ in 0..tabs {
+            press(&mut app_state, KeyCode::Tab);
+        }
+        press(&mut app_state, KeyCode::Enter);
+        finish(&mut app_state);
+        assert_eq!(app_state.error, None);
+        assert!(named(ending).is_file(), "{ending}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Alt+F9 into a directory whose name is not UTF-8: Enter on the field as
 /// it opened extracts into the directory itself.
 #[cfg(unix)]

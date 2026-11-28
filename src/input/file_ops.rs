@@ -4,6 +4,7 @@
 use super::*;
 use crate::app::{LOCK_PASSWORD_ROW, LockForm, LockItem, PACK_LEVEL_ROW, PACK_MOVE_ROW, PACK_NAME_ROW, PACK_ROWS, PACK_SEPARATE_ROW, PackArchive, PackForm, PackHow};
 use crate::fs_ops::PackFormat;
+use std::ffi::{OsStr, OsString};
 
 /// F2 on the entry under the cursor, typed into in place of its name - or,
 /// with a selection, on every name selected at once, by a pattern.
@@ -517,7 +518,7 @@ pub(super) fn open_pack(app_state: &mut AppState) {
     let dir = app_state.panel_dir(!side);
     let dir_shown = dir.to_string_lossy().into_owned();
     let mut input = TextInput::new();
-    input.set(dir.join(format!("{base}{}", PackFormat::Zip.extension())).to_string_lossy().into_owned());
+    input.set(dir.join(with_ending(&base, PackFormat::Zip.extension())).to_string_lossy().into_owned());
     let mut leave_out = TextInput::new();
     leave_out.set(app_state.recall.pack_leave_out.clone());
     app_state.dialog = Some(Dialog::Pack(Box::new(PackForm {
@@ -538,14 +539,31 @@ pub(super) fn open_pack(app_state: &mut AppState) {
 
 /// The name an archive of `sources` is given, before its ending: a file's
 /// without its ending, a directory's, or for several the name of `dir`, the
-/// one they are in.
-fn pack_base(sources: &[(PathBuf, bool)], dir: &Path) -> String {
+/// one they are in. Its bytes as they are, a name that is not UTF-8 included.
+fn pack_base(sources: &[(PathBuf, bool)], dir: &Path) -> OsString {
     let base = match sources {
         [(path, true)] => path.file_name(),
         [(path, false)] => path.file_stem(),
         _ => dir.file_name(),
     };
-    base.map_or_else(|| "archive".to_string(), |name| name.to_string_lossy().into_owned())
+    base.map_or_else(|| OsString::from("archive"), OsString::from)
+}
+
+/// `base` with `ending` on the end.
+fn with_ending(base: &OsStr, ending: &str) -> OsString {
+    let mut name = base.to_os_string();
+    name.push(ending);
+    name
+}
+
+/// The name typed for the archive, as the filesystem is to have it: while
+/// it starts with `base` as the field showed it, a name that is not UTF-8,
+/// with `base`'s own bytes there.
+fn typed_name(name: &str, base: &OsStr) -> OsString {
+    match name.strip_prefix(&*base.to_string_lossy()) {
+        Some(rest) if base.to_str().is_none() => with_ending(base, rest),
+        _ => OsString::from(name),
+    }
 }
 
 /// Tab on the pack dialog: the next format, by the ending of the name.
@@ -578,7 +596,7 @@ pub(super) fn change_pack_option(app_state: &mut AppState, forward: bool) {
             form.separate = !form.separate;
             let typed = PathBuf::from(&form.input.text);
             let ending = PackFormat::of(&typed).unwrap_or(PackFormat::Zip).extension();
-            let name = if form.separate { format!("*{ending}") } else { format!("{}{ending}", form.base) };
+            let name = if form.separate { OsString::from(format!("*{ending}")) } else { with_ending(&form.base, ending) };
             form.input.set(typed.parent().unwrap_or(Path::new("")).join(name).to_string_lossy().into_owned());
         }
         PACK_MOVE_ROW => form.move_after = !form.move_after,
@@ -620,6 +638,7 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
     let PackForm {
         sources,
         input,
+        base,
         dir: opened_in,
         dir_shown,
         level,
@@ -635,7 +654,7 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
     }
     // Still in the directory it opened in: there, as the filesystem has it.
     let typed = match input.text.strip_prefix(&dir_shown).and_then(|rest| rest.strip_prefix(std::path::is_separator)) {
-        Some(name) if !name.is_empty() && !name.contains(std::path::is_separator) => opened_in.join(name),
+        Some(name) if !name.is_empty() && !name.contains(std::path::is_separator) => opened_in.join(typed_name(name, &base)),
         _ => typed_path(&input.text, &app_state.panel_dir(app_state.active_side)),
     };
     let Some(format) = PackFormat::of(&typed) else {
@@ -664,7 +683,7 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
         sources
             .into_iter()
             .map(|source| {
-                let dest = dir.join(format!("{}{}", pack_base(std::slice::from_ref(&source), &dir), format.extension()));
+                let dest = dir.join(with_ending(&pack_base(std::slice::from_ref(&source), &dir), format.extension()));
                 (vec![source], dest)
             })
             .collect()

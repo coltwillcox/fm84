@@ -200,7 +200,7 @@ fn every_input_field_wears_the_rename_colours() {
             Dialog::Pack(Box::new(crate::app::PackForm {
                 sources: vec![(std::path::PathBuf::from("/a"), false)],
                 input: typed(),
-                base: "a".to_string(),
+                base: "a".into(),
                 dir: std::path::PathBuf::from("/"),
                 dir_shown: "/".to_string(),
                 focus: 0,
@@ -305,7 +305,7 @@ fn popups_share_a_width_and_keep_to_the_panels() {
             Dialog::Pack(Box::new(crate::app::PackForm {
                 sources: vec![(PathBuf::from("/a"), false)],
                 input: TextInput::new(),
-                base: "a".to_string(),
+                base: "a".into(),
                 dir: std::path::PathBuf::from("/"),
                 dir_shown: "/".to_string(),
                 focus: 1,
