@@ -700,12 +700,16 @@ pub(super) fn open_lock(app_state: &mut AppState) {
         return;
     }
     let unlock = sources.iter().all(|(path, is_dir)| !is_dir && crate::fs_ops::is_locked(path));
+    let default = app_state.panel_dir(!side);
+    let opened_with = default.to_string_lossy().into_owned();
     let mut input = TextInput::new();
-    input.set(app_state.panel_dir(!side).to_string_lossy().into_owned());
+    input.set(opened_with.clone());
     app_state.dialog = Some(Dialog::Lock(Box::new(LockForm {
         sources,
         unlock,
         input,
+        default,
+        opened_with,
         focus: LOCK_PASSWORD_ROW,
         password: TextInput::new(),
         again: TextInput::new(),
@@ -729,14 +733,14 @@ pub(super) fn handle_lock_confirm(app_state: &mut AppState) {
     let Some(Dialog::Lock(form)) = app_state.dialog.take() else {
         return;
     };
-    let LockForm { sources, unlock, input, password, again, .. } = *form;
+    let LockForm { sources, unlock, input, default, opened_with, password, again, .. } = *form;
     if password.text.is_empty() {
         return app_state.display_error(t!("Type the password first").to_string());
     }
     if !unlock && password.text != again.text {
         return app_state.display_error(t!("The two passwords are not the same").to_string());
     }
-    let dir = typed_path(&input.text, &app_state.panel_dir(app_state.active_side));
+    let dir = if input.text == opened_with { default } else { typed_path(&input.text, &app_state.panel_dir(app_state.active_side)) };
     if crate::archive::locate(&dir).is_some() {
         return app_state.display_error(read_only().to_string());
     }

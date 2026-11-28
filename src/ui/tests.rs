@@ -2407,6 +2407,8 @@ fn the_lock_dialog_hides_the_password() {
             input.set("/media/stick".to_string());
             input
         },
+        default: std::path::PathBuf::from("/media/stick"),
+        opened_with: "/media/stick".to_string(),
         focus: crate::app::LOCK_PASSWORD_ROW,
         password: password.clone(),
         again: password.clone(),

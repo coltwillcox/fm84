@@ -897,3 +897,30 @@ fn alt_l_locks_and_opens_again() {
     assert_eq!(std::fs::read_to_string(here.join("notes.txt")).unwrap(), "meet at eight");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Alt+L into a directory whose name is not UTF-8: the field shows it as
+/// near as it can, and Enter on it as it opened goes to the directory
+/// itself, not to the name as shown.
+#[cfg(unix)]
+#[test]
+fn alt_l_locks_into_a_directory_not_named_in_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = scratch("lock-raw");
+    let (here, out) = (dir.join("here"), dir.join(std::ffi::OsStr::from_bytes(b"stick-\xff")));
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(here.join("notes.txt"), "meet at eight").unwrap();
+    let mut app_state = AppState::new();
+    app_state.open_dir(Side::Right, out.clone(), None);
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, here, Some("notes.txt".as_ref()));
+    handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('l'), KeyModifiers::ALT));
+    type_in(&mut app_state, "pw");
+    press(&mut app_state, KeyCode::Down);
+    type_in(&mut app_state, "pw");
+    press(&mut app_state, KeyCode::Enter);
+    finish(&mut app_state);
+    assert_eq!(app_state.error, None);
+    assert!(out.join("notes.txt.age").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

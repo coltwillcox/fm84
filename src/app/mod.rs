@@ -171,6 +171,12 @@ pub struct LockForm {
     pub sources: Vec<(PathBuf, bool)>,
     pub unlock: bool,
     pub input: TextInput,
+    /// The directory the field opened on, as the filesystem has it, and as
+    /// it was written into the field: a path that is not UTF-8 can only be
+    /// shown near enough, so while the field is as it opened, `default` is
+    /// where it goes - as F5's dialog has it.
+    pub default: PathBuf,
+    pub opened_with: String,
     /// Which row the keys go to.
     pub focus: usize,
     pub password: TextInput,
