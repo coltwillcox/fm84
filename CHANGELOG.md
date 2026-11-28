@@ -6,6 +6,13 @@ All notable changes to FM84 will be documented in this file.
 
 ---
 
+## [0.56.1] - 2026-11-28
+
+### 🛠️ Changed
+- ⚡ **Faster text search** - a line or a piece of a file that cannot hold the term is passed over at once, before the term is looked for in it character by character: plain text in Find files' Containing goes about a hundred times faster, and Ctrl+F in a long text, and the matches lit in the viewer, editor and minimap, many times faster too. What is found is the same
+- 📋 **Faster paste in the editor** - pasting many lines into a highlighted file makes room for them in one go, not a line at a time, which took longer the longer both were
+- 🔤 **Faster sorting** - ignoring case, each name is lowered once for the sort, not at every comparison: a long listing, Ctrl+B's flat one above all, sorts in less than half the time
+
 ## [0.56.0] - 2026-11-28
 
 ### ✨ Added
