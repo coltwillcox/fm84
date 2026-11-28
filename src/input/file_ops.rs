@@ -510,14 +510,18 @@ pub(super) fn open_pack(app_state: &mut AppState) {
         return;
     }
     let base = pack_base(&sources, &app_state.panel_dir(side));
+    let dir = app_state.panel_dir(!side);
+    let dir_shown = dir.to_string_lossy().into_owned();
     let mut input = TextInput::new();
-    input.set(app_state.panel_dir(!side).join(format!("{base}{}", PackFormat::Zip.extension())).to_string_lossy().into_owned());
+    input.set(dir.join(format!("{base}{}", PackFormat::Zip.extension())).to_string_lossy().into_owned());
     let mut leave_out = TextInput::new();
     leave_out.set(app_state.recall.pack_leave_out.clone());
     app_state.dialog = Some(Dialog::Pack(Box::new(PackForm {
         sources,
         input,
         base,
+        dir,
+        dir_shown,
         focus: PACK_NAME_ROW,
         level: app_state.recall.pack_level,
         separate: false,
@@ -612,6 +616,8 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
     let PackForm {
         sources,
         input,
+        dir: opened_in,
+        dir_shown,
         level,
         separate,
         move_after,
@@ -623,7 +629,11 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
     if input.text.trim().is_empty() {
         return;
     }
-    let typed = typed_path(&input.text, &app_state.panel_dir(app_state.active_side));
+    // Still in the directory it opened in: there, as the filesystem has it.
+    let typed = match input.text.strip_prefix(&dir_shown).and_then(|rest| rest.strip_prefix(std::path::is_separator)) {
+        Some(name) if !name.is_empty() && !name.contains(std::path::is_separator) => opened_in.join(name),
+        _ => typed_path(&input.text, &app_state.panel_dir(app_state.active_side)),
+    };
     let Some(format) = PackFormat::of(&typed) else {
         let endings: Vec<&str> = PackFormat::ALL.iter().map(|format| format.extension()).collect();
         return app_state.display_error(t!("Name it as an archive, ending in {endings}", endings = endings.join(", ")));
@@ -733,7 +743,16 @@ pub(super) fn handle_lock_confirm(app_state: &mut AppState) {
     let Some(Dialog::Lock(form)) = app_state.dialog.take() else {
         return;
     };
-    let LockForm { sources, unlock, input, default, opened_with, password, again, .. } = *form;
+    let LockForm {
+        sources,
+        unlock,
+        input,
+        default,
+        opened_with,
+        password,
+        again,
+        ..
+    } = *form;
     if password.text.is_empty() {
         return app_state.display_error(t!("Type the password first").to_string());
     }

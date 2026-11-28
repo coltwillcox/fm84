@@ -128,6 +128,12 @@ pub struct PackForm {
     pub input: TextInput,
     /// The name the archive is given when there is one, before its ending.
     pub base: String,
+    /// The directory the field opened in, as the filesystem has it, and as
+    /// it was written into the field. A path that is not UTF-8 can only be
+    /// shown near enough: while the field still starts with it, `dir` is
+    /// where the archive goes, whatever name and ending follow.
+    pub dir: PathBuf,
+    pub dir_shown: String,
     /// Which row the keys go to.
     pub focus: usize,
     pub level: crate::fs_ops::PackLevel,
