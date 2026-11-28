@@ -82,19 +82,18 @@ pub fn highlight_through(content: &[String], extension: &str, from: usize, throu
     if !states.is_empty() && states.len() == spans.len() {
         start = from.min(states.len() - 1);
         let at = (start + 1).min(states.len());
+        // One splice each, not a line at a time: each insert or remove moved
+        // every line below, so a long paste took time in its length times the
+        // file's.
         if delta > 0 {
             let filler = states[start].clone();
-            for _ in 0..delta {
-                states.insert(at, filler.clone());
-                spans.insert(at, Vec::new());
-            }
+            let added = delta as usize;
+            states.splice(at..at, std::iter::repeat_n(filler, added));
+            spans.splice(at..at, std::iter::repeat_with(Vec::new).take(added));
         } else {
-            for _ in 0..-delta {
-                if at < states.len() {
-                    states.remove(at);
-                    spans.remove(at);
-                }
-            }
+            let gone = at..(at + delta.unsigned_abs()).min(states.len());
+            states.drain(gone.clone());
+            spans.drain(gone);
         }
     }
 
