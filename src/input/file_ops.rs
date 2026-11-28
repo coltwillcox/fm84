@@ -2,7 +2,7 @@
 //! and Shift+F3, which picks two files to compare.
 
 use super::*;
-use crate::app::{LOCK_PASSWORD_ROW, LockForm, LockItem, PACK_LEVEL_ROW, PACK_MOVE_ROW, PACK_NAME_ROW, PACK_ROWS, PACK_SEPARATE_ROW, PackArchive, PackForm, PackHow};
+use crate::app::{LockForm, LockItem, PACK_LEVEL_ROW, PACK_MOVE_ROW, PACK_NAME_ROW, PACK_ROWS, PACK_SEPARATE_ROW, PackArchive, PackForm, PackHow};
 use crate::fs_ops::PackFormat;
 use std::ffi::{OsStr, OsString};
 
@@ -733,20 +733,7 @@ pub(super) fn open_lock(app_state: &mut AppState) {
         return;
     }
     let unlock = sources.iter().all(|(path, is_dir)| !is_dir && crate::fs_ops::is_locked(path));
-    let default = app_state.panel_dir(!side);
-    let opened_with = default.to_string_lossy().into_owned();
-    let mut input = TextInput::new();
-    input.set(opened_with.clone());
-    app_state.dialog = Some(Dialog::Lock(Box::new(LockForm {
-        sources,
-        unlock,
-        input,
-        default,
-        opened_with,
-        focus: LOCK_PASSWORD_ROW,
-        password: TextInput::new(),
-        again: TextInput::new(),
-    })));
+    app_state.dialog = Some(Dialog::Lock(Box::new(LockForm::new(sources, unlock, app_state.panel_dir(!side)))));
 }
 
 /// Up or Down on Alt+L's dialog: the row before or after, going round.

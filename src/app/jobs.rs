@@ -52,6 +52,9 @@ pub struct TransferJob {
     ghosts: Option<Ghosts>,
     /// What `*` read of a tree, taken in however the job ends.
     tree: Option<TreeFound>,
+    /// Locked files the password did not open, and where they were to go:
+    /// asked about again, with another.
+    wrong_password: Option<(Vec<PathBuf>, PathBuf)>,
     /// When the worker last said it had read or written something - for
     /// F11's drive light, which flickers for a moment after.
     busy_at: Option<Instant>,
@@ -332,6 +335,8 @@ pub(super) enum JobUpdate {
     Ghosts(Ghosts),
     /// What `*` read of a tree.
     Tree(TreeFound),
+    /// Locked files the password did not open, and where they were to go.
+    WrongPassword(Vec<PathBuf>, PathBuf),
     Finished(Result<Transfer, String>),
 }
 
@@ -736,8 +741,9 @@ pub struct LockItem {
 }
 
 /// The worker thread behind Alt+L: what is locked walked first, for the
-/// bar's total, then each locked or opened in turn. One that fails - a
-/// wrong password among them - is asked about, and can be skipped.
+/// bar's total, then each locked or opened in turn. One that fails is asked
+/// about, and can be skipped - but for a wrong password, which no Retry
+/// would put right: those are set aside, to be asked for another.
 fn run_lock(items: Vec<LockItem>, password: String, unlock: bool, mut progress: JobProgress<'_>) {
     let mut plans = Vec::with_capacity(items.len());
     for item in &items {
@@ -753,6 +759,7 @@ fn run_lock(items: Vec<LockItem>, password: String, unlock: bool, mut progress: 
         }
     }
     let _ = progress.updates.send(JobUpdate::Total(plans.iter().map(crate::fs_ops::LockPlan::bytes).sum()));
+    let mut wrong = Vec::new();
     for (item, plan) in items.iter().zip(&plans) {
         loop {
             let outcome = if unlock {
@@ -771,6 +778,10 @@ fn run_lock(items: Vec<LockItem>, password: String, unlock: bool, mut progress: 
                     break;
                 }
                 Ok(outcome) => return progress.finish(Ok(outcome)),
+                Err(error) if unlock && crate::fs_ops::is_wrong_password(&error) => {
+                    wrong.push(item.source.clone());
+                    break;
+                }
                 Err(error) => match progress.failed(&item.source, &error) {
                     Reply::Retry => {}
                     Reply::Skip | Reply::Delete => break,
@@ -778,6 +789,11 @@ fn run_lock(items: Vec<LockItem>, password: String, unlock: bool, mut progress: 
                 },
             }
         }
+    }
+    if let Some(dir) = items.first().and_then(|item| item.dest.parent())
+        && !wrong.is_empty()
+    {
+        let _ = progress.updates.send(JobUpdate::WrongPassword(wrong, dir.to_path_buf()));
     }
     progress.finish(Ok(Transfer::Done));
 }
@@ -1005,6 +1021,7 @@ impl AppState {
             did: Vec::new(),
             duplicates: None,
             ghosts: None,
+            wrong_password: None,
             tree: None,
             dossier: None,
             busy_at: None,
@@ -1153,6 +1170,7 @@ impl AppState {
                 Ok(JobUpdate::Did(done)) => job.did.push(done),
                 Ok(JobUpdate::Duplicates(found)) => job.duplicates = Some(found),
                 Ok(JobUpdate::Ghosts(found)) => job.ghosts = Some(found),
+                Ok(JobUpdate::WrongPassword(sources, dir)) => job.wrong_password = Some((sources, dir)),
                 Ok(JobUpdate::Tree(found)) => job.tree = Some(found),
                 Ok(JobUpdate::Dossier(found)) => job.dossier = Some(found),
                 Ok(JobUpdate::Finished(result)) => {
@@ -1255,6 +1273,13 @@ impl AppState {
                 return;
             }
             _ => {}
+        }
+        // What the password did not open, asked for another.
+        if let (Ok(Transfer::Done), Some((sources, dir))) = (&result, job.wrong_password.take()) {
+            let mut form = LockForm::new(sources.into_iter().map(|source| (source, false)).collect(), true, dir);
+            form.wrong = true;
+            self.dialog = Some(Dialog::Lock(Box::new(form)));
+            return;
         }
         match result {
             Ok(Transfer::Done) if job.skipped > 0 => {

@@ -134,13 +134,32 @@ pub fn unlock(source: &Path, len: u64, dest: &Path, password: &str, replacing: b
     finish_written(written, &temp, dest, replacing, &cancelled)
 }
 
+/// A password that does not open a locked file - told apart from a file
+/// that cannot be read, which is denied as well, as only another password
+/// can put it right.
+#[derive(Debug)]
+struct WrongPassword;
+
+impl std::fmt::Display for WrongPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(t!("Wrong password"))
+    }
+}
+
+impl std::error::Error for WrongPassword {}
+
+/// Whether `error` is a locked file's password being wrong.
+pub fn is_wrong_password(error: &Error) -> bool {
+    error.get_ref().is_some_and(|inner| inner.is::<WrongPassword>())
+}
+
 /// What went wrong opening a locked file, said plainly.
 fn unlock_error(error: age::DecryptError, cancelled: &Cell<bool>) -> Error {
     use age::DecryptError;
     match error {
         DecryptError::Io(error) => error,
         _ if cancelled.get() => Error::other("Cancelled"),
-        DecryptError::DecryptionFailed | DecryptError::KeyDecryptionFailed | DecryptError::NoMatchingKeys | DecryptError::InvalidMac => Error::new(ErrorKind::PermissionDenied, t!("Wrong password")),
+        DecryptError::DecryptionFailed | DecryptError::KeyDecryptionFailed | DecryptError::NoMatchingKeys | DecryptError::InvalidMac => Error::new(ErrorKind::PermissionDenied, WrongPassword),
         DecryptError::InvalidHeader | DecryptError::UnknownFormat => Error::new(ErrorKind::InvalidData, t!("Not a file locked with age")),
         other => Error::new(ErrorKind::InvalidData, other.to_string()),
     }

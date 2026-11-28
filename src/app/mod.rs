@@ -189,9 +189,29 @@ pub struct LockForm {
     pub password: TextInput,
     /// To lock, typed twice: a slip of the finger would lock it for good.
     pub again: TextInput,
+    /// Opened again on what the password last typed did not open.
+    pub wrong: bool,
 }
 
 impl LockForm {
+    /// The dialog on `sources`, into `default`, at the password.
+    pub fn new(sources: Vec<(PathBuf, bool)>, unlock: bool, default: PathBuf) -> Self {
+        let opened_with = default.to_string_lossy().into_owned();
+        let mut input = TextInput::new();
+        input.set(opened_with.clone());
+        LockForm {
+            sources,
+            unlock,
+            input,
+            default,
+            opened_with,
+            focus: LOCK_PASSWORD_ROW,
+            password: TextInput::new(),
+            again: TextInput::new(),
+            wrong: false,
+        }
+    }
+
     pub fn rows(&self) -> usize {
         if self.unlock { LOCK_AGAIN_ROW } else { LOCK_AGAIN_ROW + 1 }
     }

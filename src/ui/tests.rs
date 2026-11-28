@@ -2416,6 +2416,7 @@ fn the_lock_dialog_hides_the_password() {
         focus: crate::app::LOCK_PASSWORD_ROW,
         password: password.clone(),
         again: password.clone(),
+        wrong: false,
     };
     let screen = |app_state: &mut AppState| {
         let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
@@ -2436,6 +2437,11 @@ fn the_lock_dialog_hides_the_password() {
     assert!(shown.contains("Unlock with its password"));
     assert!(!shown.contains("Again:"));
     assert!(!shown.contains("hunter2"));
+    assert!(!shown.contains("Wrong password"));
+
+    // Opened again on what the last password did not open, it says so.
+    app_state.dialog = Some(Dialog::Lock(Box::new(crate::app::LockForm { wrong: true, ..form(true, &password) })));
+    assert!(screen(&mut app_state).contains("Wrong password"));
 }
 
 /// The command palette: the field, the commands as F1 says them with their

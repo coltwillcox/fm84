@@ -876,20 +876,13 @@ fn alt_l_locks_and_opens_again() {
     assert!(matches!(&app_state.dialog, Some(Dialog::Lock(form)) if form.unlock && form.rows() == 2));
     type_in(&mut app_state, "wrong");
     press(&mut app_state, KeyCode::Enter);
-    let started = std::time::Instant::now();
-    while !app_state.workers.job.as_ref().is_some_and(|job| job.problem.is_some()) {
-        assert!(started.elapsed() < std::time::Duration::from_secs(10), "never asked");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        app_state.poll_transfer();
-    }
-    assert_eq!(app_state.workers.job.as_ref().unwrap().problem.as_ref().unwrap().message, "Wrong password");
-    app_state.workers.job.as_mut().unwrap().answer(crate::app::Answer::Skip);
     finish(&mut app_state);
     assert!(!here.join("notes.txt").exists(), "nothing for a wrong one");
 
-    assert_eq!(app_state.error.as_deref(), Some("Unlock finished, 1 entry skipped"));
-    app_state.reset_error();
-    alt_l(&mut app_state);
+    // Not a Retry with the same one: the dialog again, saying so, on what
+    // it did not open, for another.
+    assert_eq!(app_state.error, None);
+    assert!(matches!(&app_state.dialog, Some(Dialog::Lock(form)) if form.unlock && form.wrong && form.default == here && form.sources == [(out.join("notes.txt.age"), false)]));
     type_in(&mut app_state, "pw");
     press(&mut app_state, KeyCode::Enter);
     finish(&mut app_state);

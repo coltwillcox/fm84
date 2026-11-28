@@ -1755,7 +1755,11 @@ pub(super) fn render_lock_popup(f: &mut ratatui::Frame<'_>, area: Rect, form: &c
 
     let mut lines = vec![
         Line::from(Span::styled(tail_of(&names.join(", "), width), style_title())),
-        Line::from(Span::styled(if form.unlock { String::new() } else { t!("Encrypted in the age format, a directory as a .tar").to_string() }, style_columns())),
+        if form.wrong {
+            Line::from(Span::styled(t!("Wrong password"), style_file()))
+        } else {
+            Line::from(Span::styled(if form.unlock { "" } else { t!("Encrypted in the age format, a directory as a .tar") }, style_columns()))
+        },
         field(labels[0], &form.input, LOCK_INTO_ROW, false),
         field(labels[1], &form.password, LOCK_PASSWORD_ROW, true),
     ];
