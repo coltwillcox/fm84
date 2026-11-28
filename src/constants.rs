@@ -124,6 +124,9 @@ pub const SIZE_PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 // Hex digits in a hexdump row's offset, enough for 4 GB.
 pub const HEX_OFFSET_DIGITS: usize = 8;
+// The largest file F4 edits as bytes, all of it held twice - as it is and as
+// saved, to mark what changed.
+pub const HEX_EDIT_LIMIT: u64 = 256 * 1024 * 1024;
 // How much of a binary file the preview reads for its hexdump: enough to fill
 // the tallest pane at the widest row, as nothing there scrolls.
 pub const PREVIEW_HEX_BYTES: u64 = 4 * 1024;

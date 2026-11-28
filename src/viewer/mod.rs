@@ -37,7 +37,6 @@ pub struct ViewerState {
     pub total_lines: usize,
     pub file_size: u64,
     pub syntax_name: String,
-    pub from_edit: bool,
     /// Raw contents, held only while hex mode or an image needs them.
     pub bytes: Vec<u8>,
     pub mode: ViewMode,
@@ -196,7 +195,6 @@ pub fn content_as(path: &Path, bytes: Vec<u8>, decoded: Option<(DynamicImage, St
                 total_lines: 1,
                 file_size,
                 syntax_name,
-                from_edit: false,
                 bytes,
                 mode: ViewMode::Image,
                 selection: None,
@@ -225,7 +223,6 @@ pub fn content_as(path: &Path, bytes: Vec<u8>, decoded: Option<(DynamicImage, St
             total_lines: hex_line_count(&bytes),
             file_size,
             syntax_name: t!("Binary").to_string(),
-            from_edit: false,
             bytes,
             mode: ViewMode::Hex,
             selection: None,
@@ -274,7 +271,6 @@ pub fn content_as(path: &Path, bytes: Vec<u8>, decoded: Option<(DynamicImage, St
         horizontal_offset: 0,
         total_lines,
         file_size,
-        from_edit: false,
         syntax_name,
         bytes: Vec::new(),
         mode: ViewMode::Text,
@@ -450,7 +446,7 @@ impl ViewerState {
 
     /// Whether lines are wrapped onto rows: W is on, and it is text.
     pub fn wrapping(&self) -> bool {
-        self.wrap && self.mode == ViewMode::Text && !self.from_edit
+        self.wrap && self.mode == ViewMode::Text
     }
 
     /// Screen row `index`, as the line it shows and that line's character

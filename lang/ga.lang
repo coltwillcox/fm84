@@ -149,9 +149,6 @@ msgstr Iompar
 msgid  Binary
 msgstr Dénártha
 
-msgid  Binary file detected. Press Esc to return.
-msgstr Comhad dénártha. Brúigh Esc chun filleadh.
-
 msgid  Block
 msgstr Bloc
 
@@ -196,9 +193,6 @@ msgstr Ní féidir cóipeáil chuig {path}
 
 msgid  Cannot delete
 msgstr Ní féidir scriosadh
-
-msgid  Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.
-msgstr Ní féidir {path} a chur in eagar: ní téacs UTF-8 é. Taispeánann F3 mar atá é.
 
 msgid  Cannot extract
 msgstr Ní féidir baint amach
@@ -2761,3 +2755,23 @@ msgstr DEL le haghaidh SETUP, aon eochair eile chun scipeáil
 
 msgid  Ctrl+P - Command palette
 msgstr Ctrl+P - Pailéad orduithe
+
+# F4 on a binary file: its bytes edited as a hexdump.
+
+msgid  Cannot edit {path}: too large to edit as bytes. F3 shows it.
+msgstr Ní féidir {path} a chur in eagar: rómhór le cur in eagar ina bhearta. Taispeánann F3 é.
+
+msgid  Ctrl+G Offset
+msgstr Ctrl+G Fritháireamh
+
+msgid  Go to offset (0x for hex):
+msgstr Téigh go fritháireamh (0x do heics):
+
+msgid  Not an offset: {text}
+msgstr Ní fritháireamh é: {text}
+
+msgid  Offset {hex} ({decimal})
+msgstr Fritháireamh {hex} ({decimal})
+
+msgid  Tab Hex/Text
+msgstr Tab Heics/Téacs

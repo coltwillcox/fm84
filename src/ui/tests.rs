@@ -2470,3 +2470,34 @@ fn the_post_screen_covers_the_panels() {
     let bottom: String = (0..120u16).map(|x| terminal.backend().buffer()[(x, 39)].symbol().to_string()).collect();
     assert!(bottom.contains("F10 Quit"), "the panels back");
 }
+
+/// The hex editor draws as hexdump -C writes a row, sixteen bytes where they
+/// fit and fewer where not.
+#[test]
+fn the_hex_editor_draws_rows_as_hexdump_does() {
+    let path = std::env::temp_dir().join(format!("fm84-hex-draw-{}.bin", std::process::id()));
+    let mut bytes = b"\x00ABCDEFGHIJKLMNO".to_vec();
+    bytes.extend_from_slice(b"\x7fpq");
+    std::fs::write(&path, &bytes).unwrap();
+    let mut app_state = AppState::new();
+    app_state.options = Options::default();
+    app_state.open_editor(path.clone()).unwrap();
+    let rows = |width: u16, app_state: &mut AppState| {
+        let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(width, 20)).unwrap();
+        render_ui(&mut terminal, app_state);
+        let area = app_state.drawn.editor_content_area;
+        (0..2)
+            .map(|y| (area.x..area.right()).map(|x| terminal.backend().buffer()[(x, area.y + y)].symbol().to_string()).collect::<String>().trim_end().to_string())
+            .collect::<Vec<_>>()
+    };
+
+    let wide = rows(100, &mut app_state);
+    assert_eq!(wide[0], "00000000  00 41 42 43 44 45 46 47  48 49 4a 4b 4c 4d 4e 4f  |.ABCDEFGHIJKLMNO|");
+    assert_eq!(wide[1], "00000010  7f 70 71                                          |.pq|");
+    assert_eq!(app_state.drawn.hex_per_line, 16);
+    let narrow = rows(50, &mut app_state);
+    assert_eq!(narrow[0], "00000000  00 41 42 43  44 45 46 47  |.ABCDEFG|");
+    assert_eq!(app_state.drawn.hex_per_line, 8);
+
+    std::fs::remove_file(path).unwrap();
+}

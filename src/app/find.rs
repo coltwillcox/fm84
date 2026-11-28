@@ -36,7 +36,7 @@ impl AppState {
     /// Ask for a search term or a line number. Find opens on the last term, so
     /// Enter alone repeats it.
     pub fn open_prompt(&mut self, kind: PromptKind) {
-        if !self.can_find() {
+        if (kind == PromptKind::GoToOffset) != self.hex_edit().is_some() || (kind != PromptKind::GoToOffset && !self.can_find()) {
             return;
         }
         let mut input = TextInput::new();
@@ -50,8 +50,8 @@ impl AppState {
     /// notice.
     pub fn can_find(&self) -> bool {
         match &self.screen {
-            Screen::Editor(_) => true,
-            Screen::Viewer(state) => !state.from_edit && state.mode != ViewMode::Image,
+            Screen::Editor(state) => state.hex.is_none(),
+            Screen::Viewer(state) => state.mode != ViewMode::Image,
             Screen::Panels | Screen::Diff(_) | Screen::Treemap => false,
         }
     }
@@ -79,6 +79,7 @@ impl AppState {
                 Err(_) if input.text.trim().is_empty() => {}
                 Err(_) => self.find_note = Some(t!("Not a line number: {text}", text = input.text.trim())),
             },
+            PromptKind::GoToOffset => self.hex_go_to(&input.text),
             PromptKind::Select | PromptKind::Deselect => {
                 let Some(glob) = crate::glob::Glob::new(&input.text) else {
                     return;

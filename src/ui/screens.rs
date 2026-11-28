@@ -8,8 +8,7 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
     let bar_style = app_state.options.scroll_bar;
     if let Some(viewer_state) = app_state.viewer() {
         let filename = shown_name(&viewer_state.file_path);
-        let prefix = if viewer_state.from_edit { t!("Edit:") } else { t!("View:") };
-        let title = format!(" {} {} ", prefix, filename);
+        let title = format!(" {} {} ", t!("View:"), filename);
 
         let border_block = Block::default()
             .title(Line::from(Span::styled(title, style_title())).centered())
@@ -33,8 +32,8 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         let chunks = Layout::default().direction(Direction::Horizontal).constraints([Constraint::Length(line_num_width), Constraint::Min(0)]).split(inner_area);
 
         let viewport_height = inner_area.height as usize;
-        // A picture has nothing to map, nor does a file refused as binary.
-        let mappable = viewer_state.mode != ViewMode::Image && !viewer_state.from_edit;
+        // A picture has nothing to map.
+        let mappable = viewer_state.mode != ViewMode::Image;
         let (text_area, map) = if mappable { make_room(chunks[1], viewer_state.total_lines, viewport_height, &app_state.options) } else { (chunks[1], None) };
         let start = viewer_state.scroll_offset;
         let end = (start + viewport_height).min(viewer_state.total_lines);
@@ -78,100 +77,95 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         };
 
         // Render the content.
-        if viewer_state.from_edit {
-            let binary_msg = Paragraph::new(t!("Binary file detected. Press Esc to return.")).alignment(Alignment::Center).style(style_title());
-            f.render_widget(binary_msg, chunks[1]);
-        } else {
-            // Both modes render from the same line text, so selection and copy
-            // see exactly what is on screen.
-            let selection = viewer_state.selected_range();
-            // Not on a picture, whose characters only happen to be letters.
-            let marking = app_state.find_shown && viewer_state.mode != ViewMode::Image;
-            let needle = marking.then(|| app_state.find_needle()).flatten();
-            // The line the last row came from, as characters, with its matches:
-            // a wrapped line fills many rows, and a minified one can be
-            // megabytes, so it is laid out once a frame, not once per row.
-            let mut held: Option<LaidOut> = None;
-            let content_lines: Vec<Line> = (start..end)
-                .map(|index| {
-                    // The row's piece of its line - the whole line, unless
-                    // wrapping. Matches and selection are computed on the whole
-                    // line and cut to the piece, so one crossing rows shows on
-                    // both.
-                    let (line, row_from, row_to) = viewer_state.row(index);
-                    if held.as_ref().is_none_or(|(held_line, _, _)| *held_line != line) {
-                        let whole = viewer_state.line_text(line);
-                        let matches = needle.as_ref().map(|needle| needle.find_all(&whole)).unwrap_or_default();
-                        held = Some((line, whole.chars().collect(), matches));
-                    }
-                    let (_, characters, matches) = held.as_ref().expect("held just above");
-                    let width = characters.len();
-                    let (row_from, row_to) = (row_from.min(width), row_to.min(width));
-                    let on_row = |from: usize, to: usize| {
-                        let (from, to) = (from.clamp(row_from, row_to), to.clamp(row_from, row_to));
-                        (from < to).then(|| (from - row_from, to - row_from))
-                    };
-                    let text: String = characters[row_from..row_to].iter().collect();
-                    let mut spans = match viewer_state.image_colors.get(line) {
-                        Some(colors) if viewer_state.mode == ViewMode::Image => colored_spans(&text, colors, viewer_state.image_backgrounds.get(line).map(Vec::as_slice)),
-                        _ => vec![Span::styled(text, style_file())],
-                    };
-                    // Matches are ordered and never overlap, so this row's are
-                    // found by bisection instead of scanning every match on the
-                    // line.
-                    let first = matches.partition_point(|&(_, to)| to <= row_from);
-                    for (from, to) in matches[first..].iter().take_while(|&&(from, _)| from < row_to).filter_map(|&(from, to)| on_row(from, to)) {
-                        spans = overlay_range(spans, from, to, style_match());
-                    }
-
-                    if let Some(((first_line, first_col), (last_line, last_col))) = selection
-                        && (first_line..=last_line).contains(&line)
-                    {
-                        let to = if line == last_line { last_col.min(width) } else { width };
-                        let from = if line == first_line { first_col.min(to) } else { 0 };
-                        if let Some((from, to)) = on_row(from, to) {
-                            spans = overlay_range(spans, from, to, style_selection());
-                        }
-                    }
-                    Line::from(skip_columns(spans, viewer_state.horizontal_offset))
-                })
-                .collect();
-
-            let content_para = Paragraph::new(content_lines).style(style_file());
-            f.render_widget(content_para, content_area);
-
-            let rows = Extent {
-                content: viewer_state.total_lines,
-                view: viewport_height,
-                offset: viewer_state.scroll_offset,
-            };
-            bars.extend(vertical_bar(f, area, rows, bar_style));
-            // Wrapped, every row fits, so there is nowhere to scroll.
-            if !viewer_state.wrapping() {
-                let columns = Extent {
-                    content: viewer_state.content_width(),
-                    view: text_area.width as usize,
-                    offset: viewer_state.horizontal_offset,
+        // Both modes render from the same line text, so selection and copy
+        // see exactly what is on screen.
+        let selection = viewer_state.selected_range();
+        // Not on a picture, whose characters only happen to be letters.
+        let marking = app_state.find_shown && viewer_state.mode != ViewMode::Image;
+        let needle = marking.then(|| app_state.find_needle()).flatten();
+        // The line the last row came from, as characters, with its matches:
+        // a wrapped line fills many rows, and a minified one can be
+        // megabytes, so it is laid out once a frame, not once per row.
+        let mut held: Option<LaidOut> = None;
+        let content_lines: Vec<Line> = (start..end)
+            .map(|index| {
+                // The row's piece of its line - the whole line, unless
+                // wrapping. Matches and selection are computed on the whole
+                // line and cut to the piece, so one crossing rows shows on
+                // both.
+                let (line, row_from, row_to) = viewer_state.row(index);
+                if held.as_ref().is_none_or(|(held_line, _, _)| *held_line != line) {
+                    let whole = viewer_state.line_text(line);
+                    let matches = needle.as_ref().map(|needle| needle.find_all(&whole)).unwrap_or_default();
+                    held = Some((line, whole.chars().collect(), matches));
+                }
+                let (_, characters, matches) = held.as_ref().expect("held just above");
+                let width = characters.len();
+                let (row_from, row_to) = (row_from.min(width), row_to.min(width));
+                let on_row = |from: usize, to: usize| {
+                    let (from, to) = (from.clamp(row_from, row_to), to.clamp(row_from, row_to));
+                    (from < to).then(|| (from - row_from, to - row_from))
                 };
-                bars.extend(horizontal_bar(f, area, text_area, columns, bar_style));
-            }
-            if let Some(map) = map {
-                // A wrapped line fills many rows, and a minified one can be
-                // megabytes: it is laid out once for all the rows the map
-                // samples, as above.
-                let mut held: Option<(usize, Vec<char>)> = None;
-                draw_minimap(f, &map, start, |index| {
-                    let (line, from, to) = viewer_state.row(index);
-                    if held.as_ref().is_none_or(|(held_line, _)| *held_line != line) {
-                        held = Some((line, viewer_state.line_text(line).chars().collect()));
+                let text: String = characters[row_from..row_to].iter().collect();
+                let mut spans = match viewer_state.image_colors.get(line) {
+                    Some(colors) if viewer_state.mode == ViewMode::Image => colored_spans(&text, colors, viewer_state.image_backgrounds.get(line).map(Vec::as_slice)),
+                    _ => vec![Span::styled(text, style_file())],
+                };
+                // Matches are ordered and never overlap, so this row's are
+                // found by bisection instead of scanning every match on the
+                // line.
+                let first = matches.partition_point(|&(_, to)| to <= row_from);
+                for (from, to) in matches[first..].iter().take_while(|&&(from, _)| from < row_to).filter_map(|&(from, to)| on_row(from, to)) {
+                    spans = overlay_range(spans, from, to, style_match());
+                }
+
+                if let Some(((first_line, first_col), (last_line, last_col))) = selection
+                    && (first_line..=last_line).contains(&line)
+                {
+                    let to = if line == last_line { last_col.min(width) } else { width };
+                    let from = if line == first_line { first_col.min(to) } else { 0 };
+                    if let Some((from, to)) = on_row(from, to) {
+                        spans = overlay_range(spans, from, to, style_selection());
                     }
-                    let (_, characters) = held.as_ref().expect("held just above");
-                    let piece: String = characters[from.min(characters.len())..to.min(characters.len())].iter().collect();
-                    let marked = needle.as_ref().is_some_and(|needle| !needle.find_all(&piece).is_empty());
-                    MapRow::of(&piece, usize::from(map.area.width), marked)
-                });
-                minimap = Some(map);
-            }
+                }
+                Line::from(skip_columns(spans, viewer_state.horizontal_offset))
+            })
+            .collect();
+
+        let content_para = Paragraph::new(content_lines).style(style_file());
+        f.render_widget(content_para, content_area);
+
+        let rows = Extent {
+            content: viewer_state.total_lines,
+            view: viewport_height,
+            offset: viewer_state.scroll_offset,
+        };
+        bars.extend(vertical_bar(f, area, rows, bar_style));
+        // Wrapped, every row fits, so there is nowhere to scroll.
+        if !viewer_state.wrapping() {
+            let columns = Extent {
+                content: viewer_state.content_width(),
+                view: text_area.width as usize,
+                offset: viewer_state.horizontal_offset,
+            };
+            bars.extend(horizontal_bar(f, area, text_area, columns, bar_style));
+        }
+        if let Some(map) = map {
+            // A wrapped line fills many rows, and a minified one can be
+            // megabytes: it is laid out once for all the rows the map
+            // samples, as above.
+            let mut held: Option<(usize, Vec<char>)> = None;
+            draw_minimap(f, &map, start, |index| {
+                let (line, from, to) = viewer_state.row(index);
+                if held.as_ref().is_none_or(|(held_line, _)| *held_line != line) {
+                    held = Some((line, viewer_state.line_text(line).chars().collect()));
+                }
+                let (_, characters) = held.as_ref().expect("held just above");
+                let piece: String = characters[from.min(characters.len())..to.min(characters.len())].iter().collect();
+                let marked = needle.as_ref().is_some_and(|needle| !needle.find_all(&piece).is_empty());
+                MapRow::of(&piece, usize::from(map.area.width), marked)
+            });
+            minimap = Some(map);
         }
 
         // The viewport is the whole pane even when an image is centred in part
@@ -268,6 +262,9 @@ pub(super) fn render_diff(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &Ap
 /// Returns how many rows fit, and the vertical and horizontal scroll that keep
 /// the cursor visible.
 pub(super) fn render_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState, drawn: &mut Drawn) -> (usize, Option<(usize, usize)>) {
+    if let Some(hex) = app_state.hex_edit() {
+        return render_hex_editor(f, area, app_state, hex, drawn);
+    }
     let line_numbers = app_state.options.line_numbers;
     let mut bars = Vec::new();
     let bar_style = app_state.options.scroll_bar;
@@ -400,6 +397,102 @@ pub(super) fn render_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
     drawn.editor_content_area = content_area;
     drawn.scroll_bars = bars;
     (viewport_height, scrolls)
+}
+
+/// F4 on a binary: the bytes as a hexdump, the cursor on a digit of one in the
+/// hex column or on its character, and the other column showing which. Bytes
+/// changed since the file was read or saved are lit. Sixteen to a row, or as
+/// many of eight and four as fit.
+fn render_hex_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState, hex: &crate::app::HexEdit, drawn: &mut Drawn) -> (usize, Option<(usize, usize)>) {
+    use crate::constants::HEX_OFFSET_DIGITS;
+    use crate::viewer::hex_row_width;
+    let Some(editor_state) = app_state.editor() else {
+        return (0, None);
+    };
+    let filename = shown_name(&editor_state.file_path);
+    let modified = if editor_state.modified { format!(" [{}]", t!("Modified")) } else { String::new() };
+    let title = format!(" {} {}{} ", t!("Edit:"), filename, modified);
+    let border_block = Block::default()
+        .title(Line::from(Span::styled(title, style_title())).centered())
+        .borders(Borders::ALL)
+        .border_type(crate::display::border_type())
+        .border_style(style_border());
+    let inner = border_block.inner(area);
+    f.render_widget(border_block, area);
+
+    let width = inner.width as usize;
+    let (per_line, digits) = [(16, HEX_OFFSET_DIGITS), (8, HEX_OFFSET_DIGITS), (4, HEX_OFFSET_DIGITS), (4, 0)]
+        .into_iter()
+        .find(|&(per_line, digits)| hex_row_width(per_line, digits) <= width)
+        .unwrap_or((1, 0));
+    let height = (inner.height as usize).max(1);
+    let rows = hex.rows(per_line);
+    let cursor_row = hex.cursor / per_line;
+    let mut start = editor_state.scroll_offset;
+    if editor_state.auto_scroll {
+        start = start.min(cursor_row).max((cursor_row + 1).saturating_sub(height));
+    }
+    let start = start.min(rows.saturating_sub(height));
+    let end = (start + height).min(rows);
+
+    let changed = Style::new().fg(palette().title).add_modifier(Modifier::BOLD);
+    let cursor = Style::new().add_modifier(EDITOR_CURSOR);
+    let style_of = |index: usize| if hex.bytes[index] != hex.saved[index] { changed } else { style_file() };
+    let lines: Vec<Line> = (start..end)
+        .map(|row| {
+            let offset = row * per_line;
+            let mut spans = Vec::with_capacity(per_line * 3 + 4);
+            if digits > 0 {
+                spans.push(Span::styled(format!("{offset:0digits$x}  "), style_columns()));
+            }
+            for column in 0..per_line {
+                if digits > 0 && column == per_line / 2 {
+                    spans.push(Span::raw(" "));
+                }
+                let index = offset + column;
+                let Some(byte) = hex.bytes.get(index) else {
+                    spans.push(Span::raw("   "));
+                    continue;
+                };
+                let style = style_of(index);
+                let [high, low] = [byte >> 4, byte & 0x0f].map(|digit| char::from_digit(u32::from(digit), 16).unwrap_or('0').to_string());
+                if index != hex.cursor {
+                    spans.push(Span::styled(format!("{high}{low}"), style));
+                } else if hex.in_text {
+                    spans.push(Span::styled(format!("{high}{low}"), style.patch(style_selection())));
+                } else {
+                    let (first, second) = if hex.low_nibble { (style, style.patch(cursor)) } else { (style.patch(cursor), style) };
+                    spans.push(Span::styled(high, first.patch(style_selection())));
+                    spans.push(Span::styled(low, second.patch(style_selection())));
+                }
+                spans.push(Span::raw(" "));
+            }
+            spans.push(Span::styled(" |", style_columns()));
+            for index in offset..(offset + per_line).min(hex.bytes.len()) {
+                let byte = hex.bytes[index];
+                let shown = if byte.is_ascii_graphic() || byte == b' ' { byte as char } else { '.' };
+                let mut style = style_of(index);
+                if index == hex.cursor {
+                    style = style.patch(style_selection());
+                    if hex.in_text {
+                        style = style.patch(cursor);
+                    }
+                }
+                spans.push(Span::styled(shown.to_string(), style));
+            }
+            spans.push(Span::styled("|", style_columns()));
+            Line::from(spans)
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines), inner);
+
+    let rows_extent = Extent { content: rows, view: height, offset: start };
+    drawn.scroll_bars = vertical_bar(f, area, rows_extent, app_state.options.scroll_bar).into_iter().collect();
+    drawn.editor_content_area = inner;
+    drawn.hex_per_line = per_line;
+    drawn.hex_offset_digits = digits;
+    drawn.minimap = None;
+    (height, Some((start, 0)))
 }
 
 /// The git gutter's marks, one per row from the top of `gutter`, in its last

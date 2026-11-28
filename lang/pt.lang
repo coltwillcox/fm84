@@ -149,9 +149,6 @@ msgstr Comportamento
 msgid  Binary
 msgstr Binário
 
-msgid  Binary file detected. Press Esc to return.
-msgstr Arquivo binário. Pressione Esc para voltar.
-
 msgid  Block
 msgstr Bloco
 
@@ -196,9 +193,6 @@ msgstr Não é possível copiar para {path}
 
 msgid  Cannot delete
 msgstr Não é possível excluir
-
-msgid  Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.
-msgstr Não é possível editar {path}: não é texto UTF-8. F3 o mostra como é.
 
 msgid  Cannot extract
 msgstr Não é possível extrair
@@ -2644,3 +2638,23 @@ msgstr DEL para o SETUP, qualquer outra tecla pula
 
 msgid  Ctrl+P - Command palette
 msgstr Ctrl+P - Paleta de comandos
+
+# F4 on a binary file: its bytes edited as a hexdump.
+
+msgid  Cannot edit {path}: too large to edit as bytes. F3 shows it.
+msgstr Não é possível editar {path}: grande demais para editar como bytes. F3 o mostra.
+
+msgid  Ctrl+G Offset
+msgstr Ctrl+G Posição
+
+msgid  Go to offset (0x for hex):
+msgstr Ir para a posição (0x para hex):
+
+msgid  Not an offset: {text}
+msgstr Não é uma posição: {text}
+
+msgid  Offset {hex} ({decimal})
+msgstr Posição {hex} ({decimal})
+
+msgid  Tab Hex/Text
+msgstr Tab Hex/Texto

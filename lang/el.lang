@@ -149,9 +149,6 @@ msgstr Συμπεριφορά
 msgid  Binary
 msgstr Δυαδικό
 
-msgid  Binary file detected. Press Esc to return.
-msgstr Δυαδικό αρχείο. Πατήστε Esc για επιστροφή.
-
 msgid  Block
 msgstr Μπλοκ
 
@@ -196,9 +193,6 @@ msgstr Αδύνατη η αντιγραφή σε {path}
 
 msgid  Cannot delete
 msgstr Αδύνατη η διαγραφή
-
-msgid  Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.
-msgstr Αδύνατη η επεξεργασία του {path}: δεν είναι κείμενο UTF-8. Το F3 το δείχνει όπως είναι.
 
 msgid  Cannot extract
 msgstr Αδύνατη η αποσυμπίεση
@@ -2644,3 +2638,23 @@ msgstr DEL για SETUP, οποιοδήποτε άλλο πλήκτρο παρα
 
 msgid  Ctrl+P - Command palette
 msgstr Ctrl+P - Παλέτα εντολών
+
+# F4 on a binary file: its bytes edited as a hexdump.
+
+msgid  Cannot edit {path}: too large to edit as bytes. F3 shows it.
+msgstr Αδύνατη η επεξεργασία του {path}: πολύ μεγάλο για επεξεργασία ως bytes. Το F3 το δείχνει.
+
+msgid  Ctrl+G Offset
+msgstr Ctrl+G Θέση
+
+msgid  Go to offset (0x for hex):
+msgstr Μετάβαση στη θέση (0x για hex):
+
+msgid  Not an offset: {text}
+msgstr Όχι θέση: {text}
+
+msgid  Offset {hex} ({decimal})
+msgstr Θέση {hex} ({decimal})
+
+msgid  Tab Hex/Text
+msgstr Tab Hex/Κείμενο

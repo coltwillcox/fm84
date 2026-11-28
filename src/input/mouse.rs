@@ -442,11 +442,6 @@ fn handle_viewer_click(app_state: &mut AppState, column: u16, row: u16, extend: 
     }
 
     if let Screen::Viewer(state) = &mut app_state.screen {
-        // The binary notice has nothing to select.
-        if state.from_edit {
-            return;
-        }
-
         // Through the rows, so a click on a wrapped line lands in it.
         let position = state.position_at(state.scroll_offset + (row - area.y) as usize, (column - area.x) as usize);
 
@@ -467,6 +462,34 @@ fn handle_editor_click(app_state: &mut AppState, column: u16, row: u16, extend: 
         return;
     }
 
+    let (per_line, digits) = (app_state.hex_per_line(), app_state.drawn.hex_offset_digits);
+    if let Screen::Editor(state) = &mut app_state.screen
+        && let Some(hex) = state.hex.as_deref_mut()
+    {
+        // The offset, then three columns a byte with the middle gap, then the
+        // characters past " |".
+        let line = state.scroll_offset + (row - area.y) as usize;
+        let mut x = (column - area.x) as usize;
+        let lead = if digits > 0 { digits + 2 } else { 0 };
+        let gap = usize::from(digits > 0);
+        let text_from = lead + per_line * 3 + gap + 2;
+        let at = if x >= text_from {
+            hex.in_text = true;
+            (x - text_from).min(per_line - 1)
+        } else if x >= lead {
+            x -= lead;
+            if gap > 0 && x >= per_line / 2 * 3 {
+                x = x.saturating_sub(1);
+            }
+            hex.in_text = false;
+            (x / 3).min(per_line - 1)
+        } else {
+            return;
+        };
+        hex.go_to(line * per_line + at);
+        state.auto_scroll = true;
+        return;
+    }
     if let Screen::Editor(state) = &mut app_state.screen {
         let visual_row = (row - area.y) as usize;
         let target_line = (state.scroll_offset + visual_row).min(state.lines.len().saturating_sub(1));

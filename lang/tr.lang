@@ -149,9 +149,6 @@ msgstr Davranış
 msgid  Binary
 msgstr İkili
 
-msgid  Binary file detected. Press Esc to return.
-msgstr İkili dosya. Dönmek için Esc'ye basın.
-
 msgid  Block
 msgstr Blok
 
@@ -196,9 +193,6 @@ msgstr {path} konumuna kopyalanamıyor
 
 msgid  Cannot delete
 msgstr Silinemiyor
-
-msgid  Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.
-msgstr {path} düzenlenemiyor: UTF-8 metin değil. F3 onu olduğu gibi gösterir.
 
 msgid  Cannot extract
 msgstr Açılamıyor
@@ -2644,3 +2638,23 @@ msgstr SETUP için DEL, başka bir tuş atlar
 
 msgid  Ctrl+P - Command palette
 msgstr Ctrl+P - Komut paleti
+
+# F4 on a binary file: its bytes edited as a hexdump.
+
+msgid  Cannot edit {path}: too large to edit as bytes. F3 shows it.
+msgstr {path} düzenlenemiyor: bayt olarak düzenlemek için fazla büyük. F3 onu gösterir.
+
+msgid  Ctrl+G Offset
+msgstr Ctrl+G Konum
+
+msgid  Go to offset (0x for hex):
+msgstr Konuma git (hex için 0x):
+
+msgid  Not an offset: {text}
+msgstr Konum değil: {text}
+
+msgid  Offset {hex} ({decimal})
+msgstr Konum {hex} ({decimal})
+
+msgid  Tab Hex/Text
+msgstr Tab Hex/Metin

@@ -113,6 +113,7 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
             PromptKind::Replace if app_state.recall.find_regex => t!("Replace (regex, Alt+R for text):"),
             PromptKind::Find => t!("Find:"),
             PromptKind::GoToLine => t!("Go to line:"),
+            PromptKind::GoToOffset => t!("Go to offset (0x for hex):"),
             PromptKind::Select => t!("Select:"),
             PromptKind::Deselect => t!("Deselect:"),
             PromptKind::Replace => t!("Replace:"),
@@ -128,7 +129,25 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
         return;
     }
 
-    if let Some(editor_state) = app_state.editor() {
+    if let (Some(editor_state), Some(hex)) = (app_state.editor(), app_state.hex_edit()) {
+        let filename = shown_name(&editor_state.file_path);
+        let name_seg = if editor_state.modified { format!("{} [{}]", filename, t!("Modified")) } else { filename };
+        let at_seg = t!("Offset {hex} ({decimal})", hex = format!("0x{:x}", hex.cursor), decimal = hex.cursor);
+        let byte_seg = hex.bytes.get(hex.cursor).map(|byte| format!("0x{byte:02x} {byte}")).unwrap_or_default();
+        let size_seg = format_size(hex.bytes.len() as u64);
+        let segments = [
+            name_seg.as_str(),
+            at_seg.as_str(),
+            byte_seg.as_str(),
+            size_seg.as_str(),
+            t!("F2/Ctrl+S Save"),
+            t!("Tab Hex/Text"),
+            t!("Ctrl+G Offset"),
+            t!("Ctrl+Z/Y Undo"),
+            t!("Esc Exit"),
+        ];
+        render_segmented_status_bar(f, area, &segments, 4);
+    } else if let Some(editor_state) = app_state.editor() {
         {
             let filename = shown_name(&editor_state.file_path);
             let name_seg = if editor_state.modified { format!("{} [{}]", filename, t!("Modified")) } else { filename };
@@ -187,26 +206,23 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
             segments.extend(blame.as_deref());
             segments.extend([size_seg.as_str(), viewer_state.syntax_name.as_str()]);
             let hints_from = segments.len();
-            // The bracketed half is the current view. Omitted on F4's
-            // binary-file notice, where there is nothing to toggle.
-            if !viewer_state.from_edit {
-                segments.push(match (viewer_state.image.is_some(), viewer_state.mode) {
-                    (true, ViewMode::Image) => t!("X [Image] Text Hex"),
-                    (true, ViewMode::Text) => t!("X Image [Text] Hex"),
-                    (true, ViewMode::Hex) => t!("X Image Text [Hex]"),
-                    (false, ViewMode::Hex) => t!("X Text [Hex]"),
-                    (false, _) => t!("X [Text] Hex"),
-                });
-                if viewer_state.mode == ViewMode::Image {
-                    segments.push(if viewer_state.image_fill { t!("F Fit [Fill]") } else { t!("F [Fit] Fill") });
-                    segments.push(zoom_seg.as_str());
-                } else {
-                    if viewer_state.mode == ViewMode::Text {
-                        segments.push(if viewer_state.wrap { t!("W [Wrap]") } else { t!("W Wrap") });
-                        segments.push(if viewer_state.follow.is_some() { t!("F [Follow]") } else { t!("F Follow") });
-                    }
-                    segments.push(t!("Ctrl+F Find"));
+            // The bracketed half is the current view.
+            segments.push(match (viewer_state.image.is_some(), viewer_state.mode) {
+                (true, ViewMode::Image) => t!("X [Image] Text Hex"),
+                (true, ViewMode::Text) => t!("X Image [Text] Hex"),
+                (true, ViewMode::Hex) => t!("X Image Text [Hex]"),
+                (false, ViewMode::Hex) => t!("X Text [Hex]"),
+                (false, _) => t!("X [Text] Hex"),
+            });
+            if viewer_state.mode == ViewMode::Image {
+                segments.push(if viewer_state.image_fill { t!("F Fit [Fill]") } else { t!("F [Fit] Fill") });
+                segments.push(zoom_seg.as_str());
+            } else {
+                if viewer_state.mode == ViewMode::Text {
+                    segments.push(if viewer_state.wrap { t!("W [Wrap]") } else { t!("W Wrap") });
+                    segments.push(if viewer_state.follow.is_some() { t!("F [Follow]") } else { t!("F Follow") });
                 }
+                segments.push(t!("Ctrl+F Find"));
             }
             render_segmented_status_bar(f, area, &segments, hints_from);
         }
@@ -291,6 +307,7 @@ fn fkey_labels(app_state: &AppState) -> Vec<(u8, &'static str)> {
     match app_state.screen {
         Screen::Viewer(_) if app_state.can_find() => vec![(3, t!("Next")), (10, t!("Quit"))],
         Screen::Viewer(_) => vec![(10, t!("Quit"))],
+        Screen::Editor(ref state) if state.hex.is_some() => vec![(2, t!("Save")), (10, t!("Quit"))],
         Screen::Editor(_) => vec![(2, t!("Save")), (3, t!("Next")), (4, t!("Replace")), (10, t!("Quit"))],
         Screen::Diff(_) => vec![(3, t!("Next")), (10, t!("Quit"))],
         Screen::Treemap => vec![(10, t!("Quit"))],

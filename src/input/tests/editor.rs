@@ -285,3 +285,82 @@ fn find_and_replace_by_regular_expression() {
     assert_eq!(lines(&app_state)[0], "con[cat] cat");
     std::fs::remove_file(path).unwrap();
 }
+
+/// F4 on a binary edits its bytes: two hex digits make a byte, Tab goes to
+/// the characters, Ctrl+Z takes a byte back, Ctrl+G goes to an offset, and
+/// F2 writes the file - the same length, every other byte as it was.
+#[test]
+fn a_binary_is_edited_as_bytes_from_the_keys() {
+    let path = std::env::temp_dir().join(format!("fm84-hex-keys-{}.bin", std::process::id()));
+    let original: Vec<u8> = (0..40).collect();
+    std::fs::write(&path, &original).unwrap();
+    let mut app_state = AppState::new();
+    app_state.open_editor(path.clone()).unwrap();
+    app_state.drawn.hex_per_line = 16;
+    let ctrl = |app_state: &mut AppState, c: char| handle_key(app_state, KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    let bytes = |app_state: &AppState| app_state.hex_edit().unwrap().bytes.clone();
+
+    for c in "ff0".chars() {
+        press(&mut app_state, KeyCode::Char(c));
+    }
+    // Not a hex digit: nothing.
+    press(&mut app_state, KeyCode::Char('g'));
+    press(&mut app_state, KeyCode::Char('A'));
+    assert_eq!(bytes(&app_state)[..3], [0xff, 0x0a, 0x02]);
+    assert!(app_state.editor_is_modified());
+
+    press(&mut app_state, KeyCode::Tab);
+    press(&mut app_state, KeyCode::Char('Z'));
+    assert_eq!(bytes(&app_state)[2], b'Z');
+    ctrl(&mut app_state, 'z');
+    assert_eq!(bytes(&app_state)[2], 0x02);
+    assert_eq!(app_state.hex_edit().unwrap().cursor, 2);
+
+    // Down a row of sixteen, then to an offset in hex.
+    press(&mut app_state, KeyCode::Down);
+    assert_eq!(app_state.hex_edit().unwrap().cursor, 18);
+    ctrl(&mut app_state, 'g');
+    for c in "0x20".chars() {
+        press(&mut app_state, KeyCode::Char(c));
+    }
+    press(&mut app_state, KeyCode::Enter);
+    assert_eq!(app_state.hex_edit().unwrap().cursor, 32);
+    press(&mut app_state, KeyCode::Char('!'));
+
+    // Esc asks first; F2 writes.
+    press(&mut app_state, KeyCode::Esc);
+    assert!(matches!(app_state.dialog, Some(Dialog::SaveChanges { then_quit: false })));
+    press(&mut app_state, KeyCode::Esc);
+    press(&mut app_state, KeyCode::F(2));
+    let mut expected = original.clone();
+    expected[..2].copy_from_slice(&[0xff, 0x0a]);
+    expected[32] = b'!';
+    assert_eq!(std::fs::read(&path).unwrap(), expected);
+    assert!(!app_state.editor_is_modified());
+
+    // Find has nothing to search in bytes; Esc now leaves at once.
+    ctrl(&mut app_state, 'f');
+    assert!(app_state.dialog.is_none());
+    press(&mut app_state, KeyCode::Esc);
+    assert!(!app_state.is_editing());
+    std::fs::remove_file(path).unwrap();
+}
+
+/// A save over bytes something else changed asks first, as for text.
+#[test]
+fn a_hex_save_asks_before_writing_over_changes_made_elsewhere() {
+    let path = std::env::temp_dir().join(format!("fm84-hex-disk-{}.bin", std::process::id()));
+    std::fs::write(&path, [0u8, 1, 2]).unwrap();
+    let mut app_state = AppState::new();
+    app_state.open_editor(path.clone()).unwrap();
+    std::fs::write(&path, [9u8, 9, 9, 9]).unwrap();
+    press(&mut app_state, KeyCode::Char('7'));
+    press(&mut app_state, KeyCode::Char('7'));
+    press(&mut app_state, KeyCode::F(2));
+    assert!(matches!(app_state.dialog, Some(Dialog::DiskChanged { .. })));
+    // R reloads what is there now.
+    press(&mut app_state, KeyCode::Char('r'));
+    assert_eq!(app_state.hex_edit().unwrap().bytes, [9, 9, 9, 9]);
+    assert!(!app_state.editor_is_modified());
+    std::fs::remove_file(path).unwrap();
+}

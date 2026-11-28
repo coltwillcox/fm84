@@ -149,9 +149,6 @@ msgstr Chování
 msgid  Binary
 msgstr Binární
 
-msgid  Binary file detected. Press Esc to return.
-msgstr Binární soubor. Esc pro návrat.
-
 msgid  Block
 msgstr Blok
 
@@ -196,9 +193,6 @@ msgstr Nelze kopírovat do {path}
 
 msgid  Cannot delete
 msgstr Nelze smazat
-
-msgid  Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.
-msgstr {path} nelze upravit: není to text UTF-8. F3 ho zobrazí, jak je.
 
 msgid  Cannot extract
 msgstr Nelze rozbalit
@@ -2683,3 +2677,23 @@ msgstr DEL pro SETUP, jiná klávesa přeskočí
 
 msgid  Ctrl+P - Command palette
 msgstr Ctrl+P - Paleta příkazů
+
+# F4 on a binary file: its bytes edited as a hexdump.
+
+msgid  Cannot edit {path}: too large to edit as bytes. F3 shows it.
+msgstr {path} nelze upravit: je příliš velký na úpravy po bajtech. F3 ho zobrazí.
+
+msgid  Ctrl+G Offset
+msgstr Ctrl+G Posun
+
+msgid  Go to offset (0x for hex):
+msgstr Přejít na posun (0x pro hex):
+
+msgid  Not an offset: {text}
+msgstr Není posun: {text}
+
+msgid  Offset {hex} ({decimal})
+msgstr Posun {hex} ({decimal})
+
+msgid  Tab Hex/Text
+msgstr Tab Hex/Text

@@ -178,6 +178,7 @@ impl AppState {
             line_widths,
             dir_edit: Some(Box::new(edit)),
             edits: 0,
+            hex: None,
         });
     }
 

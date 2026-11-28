@@ -150,9 +150,6 @@ msgstr Viselkedés
 msgid  Binary
 msgstr Bináris
 
-msgid  Binary file detected. Press Esc to return.
-msgstr Bináris fájl. Esc: vissza.
-
 msgid  Block
 msgstr Blokk
 
@@ -197,9 +194,6 @@ msgstr Nem másolható ide: {path}
 
 msgid  Cannot delete
 msgstr Nem törölhető
-
-msgid  Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.
-msgstr Nem szerkeszthető: {path}: nem UTF-8 szöveg. Az F3 megmutatja úgy, ahogy van.
 
 msgid  Cannot extract
 msgstr Nem bontható ki
@@ -2645,3 +2639,23 @@ msgstr DEL a SETUP-hoz, bármely más billentyű átugorja
 
 msgid  Ctrl+P - Command palette
 msgstr Ctrl+P - Parancspaletta
+
+# F4 on a binary file: its bytes edited as a hexdump.
+
+msgid  Cannot edit {path}: too large to edit as bytes. F3 shows it.
+msgstr Nem szerkeszthető: {path}: túl nagy a bájtonkénti szerkesztéshez. Az F3 megmutatja.
+
+msgid  Ctrl+G Offset
+msgstr Ctrl+G Eltolás
+
+msgid  Go to offset (0x for hex):
+msgstr Ugrás eltolásra (hexához 0x):
+
+msgid  Not an offset: {text}
+msgstr Nem eltolás: {text}
+
+msgid  Offset {hex} ({decimal})
+msgstr Eltolás {hex} ({decimal})
+
+msgid  Tab Hex/Text
+msgstr Tab Hex/Szöveg

@@ -11,9 +11,6 @@ impl AppState {
     /// other version allows, and search matches stay marked.
     pub fn viewer_step_history(&mut self, back: bool) {
         let Some(state) = self.viewer() else { return };
-        if state.from_edit {
-            return;
-        }
         let path = state.file_path.clone();
         let commits = match &state.history {
             Some(_) => None,

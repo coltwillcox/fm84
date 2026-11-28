@@ -289,7 +289,7 @@ impl AppState {
         let Screen::Viewer(state) = &mut self.screen else {
             return;
         };
-        if state.mode != ViewMode::Text || state.from_edit {
+        if state.mode != ViewMode::Text {
             return;
         }
         state.wrap = !state.wrap;
@@ -306,7 +306,6 @@ impl AppState {
         let height = self.drawn.viewer_rows();
         if let Screen::Viewer(state) = &mut self.screen
             && state.mode == ViewMode::Text
-            && !state.from_edit
             // A commit's version does not grow.
             && !super::time_machine::in_the_past(state)
         {
@@ -464,11 +463,6 @@ impl AppState {
     /// image. Reads the raw bytes on first need, so a text file only pays for
     /// them on demand.
     pub fn viewer_next_mode(&mut self) {
-        // Nothing to toggle on F4's refusal notice.
-        if self.viewer().is_some_and(|state| state.from_edit) {
-            return;
-        }
-
         let mut error = None;
 
         if let Screen::Viewer(state) = &mut self.screen {
@@ -570,7 +564,7 @@ impl AppState {
     /// True while the viewer shows a picture, where dragging pans it instead of
     /// selecting the characters it is drawn with.
     pub fn viewer_shows_image(&self) -> bool {
-        self.viewer().is_some_and(|state| state.mode == ViewMode::Image && !state.from_edit)
+        self.viewer().is_some_and(|state| state.mode == ViewMode::Image)
     }
 
     /// Grab a picture at the pointer, ready to pan it.

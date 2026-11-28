@@ -116,9 +116,9 @@ fn the_viewer_finds_and_goes_to_lines_too() {
 
 /// A file starting as plain ASCII with a non-UTF-8 byte further in passes the
 /// head check. The viewer shows it anyway; the editor, which would write
-/// replacement characters back, refuses and says why.
+/// replacement characters back as text, edits its bytes.
 #[test]
-fn a_stray_byte_past_the_head_still_views_and_is_refused_for_editing() {
+fn a_stray_byte_past_the_head_still_views_and_is_edited_as_bytes() {
     let path = std::env::temp_dir().join(format!("fm84-latin1-late-{}.txt", std::process::id()));
     let mut bytes = vec![b'a'; 600];
     bytes.extend_from_slice(b"\ncaf\xe9\n");
@@ -130,9 +130,8 @@ fn a_stray_byte_past_the_head_still_views_and_is_refused_for_editing() {
     let state = app_state.viewer().unwrap();
     assert_eq!(state.content_lines[1], "caf\u{fffd}");
 
-    let refused = app_state.open_editor(path.clone()).unwrap_err();
-    assert!(refused.contains("not UTF-8"), "{refused}");
-    assert!(app_state.editor().is_none());
+    app_state.open_editor(path.clone()).unwrap();
+    assert_eq!(app_state.hex_edit().expect("edited as bytes").bytes, std::fs::read(&path).unwrap());
     std::fs::remove_file(path).unwrap();
 }
 
@@ -489,22 +488,30 @@ fn commenting_keeps_the_cursor_with_its_text() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// F4 on a picture calls it binary without decoding it: nothing is kept, and
-/// the size shown is the file's.
+/// F4 on a picture edits its bytes, read as they are and never decoded.
 #[test]
-fn a_picture_refused_by_the_editor_is_never_decoded() {
+fn a_picture_is_edited_as_its_bytes() {
     let path = std::env::temp_dir().join(format!("fm84-edit-picture-{}.png", std::process::id()));
     image::DynamicImage::new_rgba8(8, 8).save(&path).unwrap();
-    let size = std::fs::metadata(&path).unwrap().len();
     let mut app_state = AppState::new();
     app_state.options = crate::options::Options::default();
     app_state.open_editor(path.clone()).unwrap();
-    let state = app_state.viewer().expect("the notice is in the viewer");
-    assert!(state.from_edit);
-    assert!(state.image.is_none(), "decoded only to be thrown away");
-    assert!(state.bytes.is_empty());
-    assert_eq!(state.mode, crate::viewer::ViewMode::Text);
-    assert_eq!((state.file_size, state.syntax_name.as_str(), state.total_lines), (size, "Binary", 1));
+    let hex = app_state.hex_edit().expect("edited as bytes");
+    assert_eq!(hex.bytes, std::fs::read(&path).unwrap());
+    assert!(!app_state.editor_is_modified() && !app_state.is_viewing());
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// A binary past the limit is refused before any of it is read - sparse here,
+/// so the test writes nothing.
+#[test]
+fn a_binary_too_large_to_hold_is_refused() {
+    let path = std::env::temp_dir().join(format!("fm84-edit-huge-{}.bin", std::process::id()));
+    std::fs::File::create(&path).unwrap().set_len(crate::constants::HEX_EDIT_LIMIT + 1).unwrap();
+    let mut app_state = AppState::new();
+    let refused = app_state.open_editor(path.clone()).unwrap_err();
+    assert!(refused.contains("too large"), "{refused}");
+    assert!(!app_state.is_editing());
     std::fs::remove_file(&path).unwrap();
 }
 

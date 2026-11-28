@@ -144,10 +144,8 @@ fn hunks_of(marks: &[Option<Change>]) -> Vec<usize> {
 /// viewer text changes.
 fn text_key(app_state: &AppState) -> Option<(PathBuf, (u64, usize, usize))> {
     match &app_state.screen {
-        Screen::Editor(state) if state.dir_edit.is_none() => Some((state.file_path.clone(), (state.edits, state.lines.len(), 0))),
-        Screen::Viewer(state) if state.mode == ViewMode::Text && !state.from_edit && state.history.as_ref().is_none_or(|history| history.at.is_none()) => {
-            Some((state.file_path.clone(), (u64::MAX, state.content_lines.len(), state.content_lines.last().map_or(0, String::len))))
-        }
+        Screen::Editor(state) if state.dir_edit.is_none() && state.hex.is_none() => Some((state.file_path.clone(), (state.edits, state.lines.len(), 0))),
+        Screen::Viewer(state) if state.mode == ViewMode::Text && state.history.as_ref().is_none_or(|history| history.at.is_none()) => Some((state.file_path.clone(), (u64::MAX, state.content_lines.len(), state.content_lines.last().map_or(0, String::len)))),
         _ => None,
     }
 }

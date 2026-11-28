@@ -79,6 +79,19 @@ pub(super) fn diff_key(app_state: &mut AppState, key: KeyEvent) {
 }
 
 pub(super) fn editor_key(app_state: &mut AppState, key: KeyEvent) {
+    if app_state.hex_edit().is_some() {
+        if !hex_key(app_state, key) {
+            match key.code {
+                KeyCode::Esc if app_state.editor_is_modified() => app_state.dialog = Some(Dialog::SaveChanges { then_quit: false }),
+                KeyCode::Esc => app_state.close_editor(),
+                KeyCode::F(2) => {
+                    save_then(app_state, AfterSave::Stay);
+                }
+                _ => {}
+            }
+        }
+        return;
+    }
     if let Some(state) = app_state.editor_mut() {
         state.auto_scroll = true;
     }
@@ -148,6 +161,39 @@ pub(super) fn editor_key(app_state: &mut AppState, key: KeyEvent) {
         KeyCode::Char(c) => app_state.editor_insert_char(c),
         _ => {}
     }
+}
+
+/// Keys in the hex editor that are its own; false for the rest, which are
+/// as in the text editor: Esc, F2.
+fn hex_key(app_state: &mut AppState, key: KeyEvent) -> bool {
+    let per_line = app_state.hex_per_line() as isize;
+    let page = per_line * app_state.drawn.editor_viewport_height.max(1) as isize;
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let in_text = app_state.hex_edit().is_some_and(|hex| hex.in_text);
+    match key.code {
+        KeyCode::Left => app_state.hex_change(|hex| hex.step(-1)),
+        KeyCode::Right => app_state.hex_change(|hex| hex.step(1)),
+        KeyCode::Up => app_state.hex_change(|hex| hex.step(-per_line)),
+        KeyCode::Down => app_state.hex_change(|hex| hex.step(per_line)),
+        KeyCode::PageUp => app_state.hex_change(|hex| hex.step(-page)),
+        KeyCode::PageDown => app_state.hex_change(|hex| hex.step(page)),
+        KeyCode::Home if ctrl => app_state.hex_change(|hex| hex.go_to(0)),
+        KeyCode::End if ctrl => app_state.hex_change(|hex| hex.go_to(usize::MAX)),
+        KeyCode::Home => app_state.hex_change(|hex| hex.go_to(hex.cursor - hex.cursor % per_line as usize)),
+        KeyCode::End => app_state.hex_change(|hex| hex.go_to(hex.cursor - hex.cursor % per_line as usize + per_line as usize - 1)),
+        KeyCode::Tab | KeyCode::BackTab => app_state.hex_change(|hex| {
+            hex.in_text = !hex.in_text;
+            hex.low_nibble = false;
+        }),
+        KeyCode::Char(c) if in_text && c.is_ascii() && !c.is_ascii_control() => app_state.hex_change(|hex| hex.type_byte(c as u8)),
+        KeyCode::Char(c) if !in_text => {
+            if let Some(digit) = crate::app::hex_digit(c) {
+                app_state.hex_change(|hex| hex.type_digit(digit));
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 /// Alt+U's space map: arrows between blocks, Enter into a directory (or back to

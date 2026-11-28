@@ -84,6 +84,8 @@ pub use self::{
 pub enum PromptKind {
     Find,
     GoToLine,
+    /// A byte's offset, in the hex editor.
+    GoToOffset,
     Select,
     Deselect,
     /// What to replace, in the editor.
@@ -615,6 +617,10 @@ pub struct Drawn {
     pub viewer_viewport_width: usize,
     /// The editor text's visible rows.
     pub editor_viewport_height: usize,
+    /// Bytes on a row of the hex editor, as fits its width, and its offset's
+    /// digits - none on the narrowest.
+    pub hex_per_line: usize,
+    pub hex_offset_digits: usize,
     /// The diff's visible rows, and each side's text width.
     pub diff_viewport_height: usize,
     pub diff_viewport_width: usize,

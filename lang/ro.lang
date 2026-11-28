@@ -149,9 +149,6 @@ msgstr Comportament
 msgid  Binary
 msgstr Binar
 
-msgid  Binary file detected. Press Esc to return.
-msgstr Fișier binar. Apăsați Esc pentru a reveni.
-
 msgid  Block
 msgstr Bloc
 
@@ -196,9 +193,6 @@ msgstr Nu se poate copia în {path}
 
 msgid  Cannot delete
 msgstr Nu se poate șterge
-
-msgid  Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.
-msgstr Nu se poate edita {path}: nu este text UTF-8. F3 îl arată așa cum este.
 
 msgid  Cannot extract
 msgstr Nu se poate extrage
@@ -2683,3 +2677,23 @@ msgstr DEL pentru SETUP, orice altă tastă sare
 
 msgid  Ctrl+P - Command palette
 msgstr Ctrl+P - Paleta de comenzi
+
+# F4 on a binary file: its bytes edited as a hexdump.
+
+msgid  Cannot edit {path}: too large to edit as bytes. F3 shows it.
+msgstr Nu se poate edita {path}: prea mare pentru a fi editat ca octeți. F3 îl arată.
+
+msgid  Ctrl+G Offset
+msgstr Ctrl+G Poziție
+
+msgid  Go to offset (0x for hex):
+msgstr Salt la poziția (0x pentru hex):
+
+msgid  Not an offset: {text}
+msgstr Nu este o poziție: {text}
+
+msgid  Offset {hex} ({decimal})
+msgstr Poziția {hex} ({decimal})
+
+msgid  Tab Hex/Text
+msgstr Tab Hex/Text

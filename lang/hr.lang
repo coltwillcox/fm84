@@ -149,9 +149,6 @@ msgstr Ponašanje
 msgid  Binary
 msgstr Binarno
 
-msgid  Binary file detected. Press Esc to return.
-msgstr Binarna datoteka. Pritisni Esc za povratak.
-
 msgid  Block
 msgstr Blok
 
@@ -196,9 +193,6 @@ msgstr Ne mogu kopirati u {path}
 
 msgid  Cannot delete
 msgstr Brisanje nije moguće
-
-msgid  Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.
-msgstr Ne mogu urediti {path}: nije UTF-8 tekst. F3 je prikazuje kakva jest.
 
 msgid  Cannot extract
 msgstr Raspakiravanje nije moguće
@@ -2683,3 +2677,23 @@ msgstr DEL za SETUP, bilo koja druga tipka preskače
 
 msgid  Ctrl+P - Command palette
 msgstr Ctrl+P - Paleta naredbi
+
+# F4 on a binary file: its bytes edited as a hexdump.
+
+msgid  Cannot edit {path}: too large to edit as bytes. F3 shows it.
+msgstr Ne mogu urediti {path}: prevelika je za uređivanje po bajtovima. F3 je prikazuje.
+
+msgid  Ctrl+G Offset
+msgstr Ctrl+G Pomak
+
+msgid  Go to offset (0x for hex):
+msgstr Idi na pomak (0x za hex):
+
+msgid  Not an offset: {text}
+msgstr Nije pomak: {text}
+
+msgid  Offset {hex} ({decimal})
+msgstr Pomak {hex} ({decimal})
+
+msgid  Tab Hex/Text
+msgstr Tab Hex/Tekst

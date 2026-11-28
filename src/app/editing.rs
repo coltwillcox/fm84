@@ -84,6 +84,8 @@ pub struct EditorState {
     /// The text's edit count: how the git gutter knows it changed since its
     /// marks were computed.
     pub edits: u64,
+    /// A binary file's bytes, edited as a hexdump; `lines` is then unused.
+    pub hex: Option<Box<HexEdit>>,
 }
 
 /// One undoable edit: the lines it replaced, and the cursor's position. How
@@ -98,6 +100,36 @@ pub struct EditStep {
 }
 
 impl EditorState {
+    /// An editor on a binary file's bytes.
+    fn of_bytes(file_path: PathBuf, bytes: Vec<u8>, disk_stamp: Option<DiskStamp>) -> Self {
+        EditorState {
+            file_path,
+            lines: vec![String::new()],
+            highlighted_lines: Vec::new(),
+            cursor_line: 0,
+            cursor_col: 0,
+            scroll_offset: 0,
+            horizontal_offset: 0,
+            modified: false,
+            auto_scroll: true,
+            selection_anchor: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            line_states: Vec::new(),
+            line_ending: "\n",
+            disk_stamp,
+            line_widths: vec![0],
+            dir_edit: None,
+            edits: 0,
+            hex: Some(Box::new(HexEdit::new(bytes))),
+        }
+    }
+
+    /// Rows the text takes: its lines, or the hexdump's rows of `per_line`.
+    pub fn rows(&self, per_line: usize) -> usize {
+        self.hex.as_ref().map_or(self.lines.len(), |hex| hex.rows(per_line))
+    }
+
     /// The selection as ((line, col), (line, col)) in document order, or None
     /// when empty.
     pub fn selection(&self) -> Option<((usize, usize), (usize, usize))> {
@@ -242,25 +274,17 @@ impl AppState {
         // needlessly, instead of silently overwriting.
         let disk_stamp = DiskStamp::of(&file_path);
 
-        if is_binary_file(&file_path).unwrap_or(false) {
-            // Editing is refused outright; binaries are read in F3. So nothing
-            // of it is read here - a picture decoded only to be discarded could
-            // take gigabytes - and no neighbouring picture is read ahead.
-            let mut state = crate::viewer::content_as(&file_path, Vec::new(), None, false);
-            state.from_edit = true;
-            state.file_size = file_size;
-            state.syntax_name = t!("Binary").to_string();
-            state.content_lines = Vec::new();
-            state.total_lines = 1;
-            self.screen = Screen::Viewer(state);
-            return Ok(());
-        }
-
-        // The binary check reads only the head, so a non-UTF-8 byte may lurk
-        // further in. Opened lossily, saving would write a replacement
-        // character over each, so the file is refused - with a reason, not the
-        // decoder's.
-        let content = String::from_utf8(std::fs::read(&file_path).map_err(|e| e.to_string())?).map_err(|_| t!("Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.", path = file_path.display()))?;
+        // A binary, or text with a byte that is not UTF-8 past the head the
+        // binary check reads, is edited as bytes: opened as text, saving would
+        // write a replacement character over each.
+        let content = if is_binary_file(&file_path).unwrap_or(false) {
+            None
+        } else {
+            String::from_utf8(std::fs::read(&file_path).map_err(|e| e.to_string())?).ok()
+        };
+        let Some(content) = content else {
+            return self.open_bytes(file_path);
+        };
         let line_ending = detect_line_ending(&content);
         let mut lines: Vec<String> = content.lines().map(|s| s.to_string()).collect();
         if content.ends_with('\n') {
@@ -300,7 +324,19 @@ impl AppState {
             line_widths,
             dir_edit: None,
             edits: 0,
+            hex: None,
         });
+        Ok(())
+    }
+
+    /// The hex editor on `file_path`'s bytes.
+    fn open_bytes(&mut self, file_path: PathBuf) -> Result<(), String> {
+        let disk_stamp = DiskStamp::of(&file_path);
+        if disk_stamp.is_some_and(|stamp| stamp.size > crate::constants::HEX_EDIT_LIMIT) {
+            return Err(t!("Cannot edit {path}: too large to edit as bytes. F3 shows it.", path = file_path.display()));
+        }
+        let bytes = std::fs::read(&file_path).map_err(|e| e.to_string())?;
+        self.screen = Screen::Editor(EditorState::of_bytes(file_path, bytes, disk_stamp));
         Ok(())
     }
 
@@ -310,6 +346,14 @@ impl AppState {
         let Some((path, line)) = self.editor().map(|state| (state.file_path.clone(), state.cursor_line)) else {
             return Ok(());
         };
+        // Bytes stay bytes, though what is there now may read as text.
+        if let Some(offset) = self.hex_edit().map(|hex| hex.cursor) {
+            self.open_bytes(path)?;
+            if let Some(hex) = self.hex_edit_mut() {
+                hex.go_to(offset);
+            }
+            return Ok(());
+        }
         self.open_editor(path)?;
         if let Some(state) = self.editor_mut() {
             state.cursor_line = line.min(state.lines.len().saturating_sub(1));
@@ -355,8 +399,9 @@ impl AppState {
     }
 
     pub fn editor_scroll_down(&mut self) {
+        let per_line = self.hex_per_line();
         if let Screen::Editor(state) = &mut self.screen {
-            let max = state.lines.len().saturating_sub(self.drawn.editor_viewport_height);
+            let max = state.rows(per_line).saturating_sub(self.drawn.editor_viewport_height);
             if state.scroll_offset < max {
                 state.scroll_offset += 1;
                 state.auto_scroll = false;
@@ -383,9 +428,10 @@ impl AppState {
     /// key brings it back.
     pub fn editor_scroll_to(&mut self, vertical: bool, offset: usize) {
         let height = self.drawn.editor_viewport_height;
+        let per_line = self.hex_per_line();
         if let Screen::Editor(state) = &mut self.screen {
             if vertical {
-                state.scroll_offset = offset.min(state.lines.len().saturating_sub(height));
+                state.scroll_offset = offset.min(state.rows(per_line).saturating_sub(height));
             } else {
                 state.horizontal_offset = offset;
             }
@@ -830,8 +876,16 @@ impl AppState {
         if let Screen::Editor(state) = &mut self.screen
             && state.dir_edit.is_none()
         {
-            let content = state.lines.join(state.line_ending);
-            crate::fs_ops::save_file(&state.file_path, content.as_bytes()).map_err(|e| e.to_string())?;
+            match state.hex.as_deref_mut() {
+                Some(hex) => {
+                    crate::fs_ops::save_file(&state.file_path, &hex.bytes).map_err(|e| e.to_string())?;
+                    hex.mark_saved();
+                }
+                None => {
+                    let content = state.lines.join(state.line_ending);
+                    crate::fs_ops::save_file(&state.file_path, content.as_bytes()).map_err(|e| e.to_string())?;
+                }
+            }
             state.modified = false;
             // This is now what is there, so the next save must not mistake it
             // for someone else's.
@@ -852,6 +906,8 @@ impl AppState {
     }
 }
 
+mod hex;
 mod lines;
+pub use self::hex::*;
 #[cfg(test)]
 mod tests;

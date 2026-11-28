@@ -274,6 +274,17 @@ fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
         if in_panel && c == 'o' {
             open_cursor_with(app_state);
         }
+    } else if in_editor && app_state.hex_edit().is_some() {
+        // Bytes have no lines to find, select or comment.
+        match c {
+            's' => {
+                save_then(app_state, AfterSave::Stay);
+            }
+            'g' => app_state.open_prompt(PromptKind::GoToOffset),
+            'z' if !modifiers.contains(KeyModifiers::SHIFT) => app_state.hex_change(|hex| hex.undo_step(false)),
+            'z' | 'Z' | 'y' | 'Y' => app_state.hex_change(|hex| hex.undo_step(true)),
+            _ => {}
+        }
     } else {
         match c {
             'f' if in_editor || in_viewer => app_state.open_prompt(PromptKind::Find),
@@ -865,6 +876,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Esc => app_state.dialog = None,
             KeyCode::Enter => app_state.confirm_prompt(),
             KeyCode::Char(c) if kind == PromptKind::GoToLine && !c.is_ascii_digit() => {}
+            KeyCode::Char(c) if kind == PromptKind::GoToOffset && !c.is_ascii_hexdigit() && !matches!(c, 'x' | 'X' | 'h' | 'H') => {}
             KeyCode::Tab if kind == PromptKind::GoTo => app_state.complete_go_to(),
             _ => {
                 edit_text(app_state, code);

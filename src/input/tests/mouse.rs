@@ -435,3 +435,36 @@ fn a_double_click_enters_a_directory() {
     assert_eq!(app_state.left.dir, dir.join("inner"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A click in the hex editor lands on the byte under it, in the hex column or
+/// the characters, and goes on typing in that column.
+#[test]
+fn a_click_in_the_hex_editor_picks_the_byte_under_it() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let path = std::env::temp_dir().join(format!("fm84-hex-click-{}.bin", std::process::id()));
+    std::fs::write(&path, b"\x00ABCDEFGHIJKLMNO\x7fpq").unwrap();
+    let mut app_state = AppState::new();
+    app_state.options = crate::options::Options::default();
+    app_state.open_editor(path.clone()).unwrap();
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 20)).unwrap();
+    crate::ui::render_ui(&mut terminal, &mut app_state);
+    let click = |app_state: &mut AppState, column: u16| {
+        let area = app_state.drawn.editor_content_area;
+        let event = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: area.x + column,
+            row: area.y + 1,
+            modifiers: KeyModifiers::NONE,
+        };
+        crate::input::handle_mouse(app_state, event);
+        let hex = app_state.hex_edit().unwrap();
+        (hex.cursor, hex.in_text)
+    };
+    // The second row: 7f from column 10, 71 from 16, then "|.pq|" from 60.
+    assert_eq!(click(&mut app_state, 10), (16, false));
+    assert_eq!(click(&mut app_state, 17), (18, false));
+    assert_eq!(click(&mut app_state, 62), (17, true));
+    press(&mut app_state, KeyCode::Char('Q'));
+    assert_eq!(app_state.hex_edit().unwrap().bytes[17], b'Q');
+    std::fs::remove_file(path).unwrap();
+}
