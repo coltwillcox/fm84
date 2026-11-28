@@ -37,12 +37,12 @@ pub fn locked_name(source: &Path, is_dir: bool) -> OsString {
     name
 }
 
-/// The name a locked file opens to: its own without `.age`. None for one
-/// with nothing before the ending.
+/// The name a locked file opens to: its own without `.age`, its bytes as
+/// they are - a name that is not UTF-8 included. None for one not locked,
+/// or with nothing before the ending.
 pub fn unlocked_name(source: &Path) -> Option<OsString> {
-    let name = source.file_name()?.to_string_lossy().into_owned();
-    let front = &name[..name.len().checked_sub(LOCKED_ENDING.len())?];
-    (is_locked(source) && !front.is_empty()).then(|| OsString::from(front))
+    // The stem is all before the last dot: `notes.txt` of `notes.txt.age`.
+    is_locked(source).then(|| source.file_stem().map(OsString::from)).flatten()
 }
 
 /// What is to be locked: a file, as long as it is, or a directory walked

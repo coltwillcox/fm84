@@ -113,3 +113,17 @@ fn a_file_not_locked_says_so() {
     let error = unlock_into(&fake, &dir.join("fake"), "pw").unwrap_err();
     assert_eq!(error.to_string(), "Not a file locked with age");
 }
+
+/// A name that is not UTF-8 opens to its own bytes, `.age` taken off them
+/// and nothing else changed; and a name with no `.age` is none, however it
+/// is written.
+#[cfg(unix)]
+#[test]
+fn an_unlocked_name_keeps_its_bytes() {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = std::ffi::OsStr::from_bytes(b"caf\xe9.txt.age");
+    let opened = unlocked_name(&Path::new("/a").join(raw)).unwrap();
+    assert_eq!(opened.as_bytes(), b"caf\xe9.txt");
+    assert_eq!(unlocked_name(Path::new("/a/日本")), None);
+    assert_eq!(unlocked_name(Path::new("/a/日本.AGE")).as_deref(), Some(std::ffi::OsStr::new("日本")));
+}
