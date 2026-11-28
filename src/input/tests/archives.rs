@@ -954,3 +954,25 @@ fn alt_p_packs_into_a_directory_not_named_in_utf8() {
     assert!(out.join("photos.7z").is_file());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Alt+F9 into a directory whose name is not UTF-8: Enter on the field as
+/// it opened extracts into the directory itself.
+#[cfg(unix)]
+#[test]
+fn alt_f9_extracts_into_a_directory_not_named_in_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = scratch("extract-raw");
+    let out = dir.join(std::ffi::OsStr::from_bytes(b"stick-\xff"));
+    std::fs::create_dir_all(&out).unwrap();
+    zip(&dir.join("photos.zip"), &[("readme.txt", Put::File(b"read me"))]);
+    let mut app_state = AppState::new();
+    app_state.open_dir(Side::Right, out.clone(), None);
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, dir.clone(), Some("photos.zip".as_ref()));
+    handle_key(&mut app_state, KeyEvent::new(KeyCode::F(9), KeyModifiers::ALT));
+    press(&mut app_state, KeyCode::Enter);
+    finish(&mut app_state);
+    assert_eq!(app_state.error, None);
+    assert_eq!(std::fs::read_to_string(out.join("readme.txt")).unwrap(), "read me");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

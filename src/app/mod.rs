@@ -261,7 +261,10 @@ pub enum Dialog {
         hard: bool,
     },
     /// Alt+F9: where to extract the whole of an archive to.
-    Extract { archive: PathBuf, input: TextInput },
+    /// `default` is the directory it opened on as the filesystem has it, and
+    /// `opened_with` as it was written into the field: while the field is as
+    /// it opened, `default` is where it goes, as F5's dialog has it.
+    Extract { archive: PathBuf, input: TextInput, default: PathBuf, opened_with: String },
     /// Alt+P: the archive to pack what is chosen into, its format by the
     /// ending of its name, and how.
     Pack(Box<PackForm>),

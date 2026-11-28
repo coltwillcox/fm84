@@ -459,22 +459,26 @@ pub(super) fn open_extract_all(app_state: &mut AppState) {
         text.push(std::path::MAIN_SEPARATOR);
     }
     let mut input = TextInput::new();
-    input.set(text);
-    app_state.dialog = Some(Dialog::Extract { archive, input });
+    input.set(text.clone());
+    app_state.dialog = Some(Dialog::Extract {
+        archive,
+        input,
+        default: other,
+        opened_with: text,
+    });
 }
 
 /// Enter on the extract dialog. A path that is not absolute is from the
 /// directory the panel is in - for one inside an archive, the directory the
 /// archive is in.
 pub(super) fn handle_extract_confirm(app_state: &mut AppState) {
-    let Some(Dialog::Extract { archive, input }) = app_state.dialog.take() else {
+    let Some(Dialog::Extract { archive, input, default, opened_with }) = app_state.dialog.take() else {
         return;
     };
     if input.text.trim().is_empty() {
         return;
     }
-    let base = app_state.panel_real_dir(app_state.active_side);
-    let destination = typed_path(&input.text, &base);
+    let destination = if input.text == opened_with { default } else { typed_path(&input.text, &app_state.panel_real_dir(app_state.active_side)) };
     go_extract_all(app_state, archive, &destination);
 }
 

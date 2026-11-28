@@ -507,7 +507,7 @@ fn draw_frame(f: &mut ratatui::Frame<'_>, app_state: &AppState, drawn: &mut Draw
                 let (kind, other) = if *hard { (Destination::HardLink, t!("Tab - Symlink")) } else { (Destination::Symlink, t!("Tab - Hard link")) };
                 render_destination_popup(f, area, sources, kind, input, Some(other));
             }
-            Some(Dialog::Extract { archive, input }) => render_destination_popup(f, area, &[(archive.clone(), false)], Destination::Extract, input, None),
+            Some(Dialog::Extract { archive, input, .. }) => render_destination_popup(f, area, &[(archive.clone(), false)], Destination::Extract, input, None),
             Some(Dialog::Checksums(view)) => settled.popup_list = Some(render_checksums_popup(f, area, view)),
             Some(Dialog::DirEdit(plan)) => settled.popup_list = Some(render_dir_edit_popup(f, area, plan)),
             Some(Dialog::Dossier(view)) => settled.popup_list = Some(render_dossier_popup(f, area, view, app_state.options.date_format)),
