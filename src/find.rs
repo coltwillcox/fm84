@@ -105,6 +105,11 @@ impl Needle {
             };
             return regex.find_iter(line).filter(|found| !found.is_empty()).map(|found| (at(found.start()), at(found.end()))).collect();
         }
+        // Most lines hold no match: ruled out without building the folded
+        // characters.
+        if !self.might_match(line) {
+            return Vec::new();
+        }
         let haystack: Vec<char> = line.chars().map(|c| if self.fold { fold_char(c) } else { c }).collect();
         let length = self.chars.len();
         let mut found = Vec::new();

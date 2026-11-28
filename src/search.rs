@@ -383,10 +383,7 @@ fn holds(path: &Path, text: &Text, cancel: &AtomicBool) -> bool {
         };
         carried.extend_from_slice(&chunk[..read]);
         let found = match text {
-            Text::Plain(needle) => {
-                let text = String::from_utf8_lossy(&carried);
-                needle.might_match(&text) && !needle.find_all(&text).is_empty()
-            }
+            Text::Plain(needle) => !needle.find_all(&String::from_utf8_lossy(&carried)).is_empty(),
             Text::Regex(regex) => {
                 waiting = false;
                 regex.find_iter(&carried).any(|found| {
