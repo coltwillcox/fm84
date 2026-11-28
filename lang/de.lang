@@ -2658,3 +2658,26 @@ msgstr Offset {hex} ({decimal})
 
 msgid  Tab Hex/Text
 msgstr Tab Hex/Text
+
+# F3 on a sound: its waveform.
+
+msgid  X [Wave] Text Hex
+msgstr X [Welle] Text Hex
+
+msgid  X Wave [Text] Hex
+msgstr X Welle [Text] Hex
+
+msgid  X Wave Text [Hex]
+msgstr X Welle Text [Hex]
+
+msgid  mono
+msgstr mono
+
+msgid  stereo
+msgstr stereo
+
+msgid  Channels: {count}
+msgstr Kanäle: {count}
+
+msgid  Reading the sound…
+msgstr Ton wird gelesen…

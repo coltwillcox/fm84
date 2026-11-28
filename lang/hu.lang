@@ -2659,3 +2659,26 @@ msgstr Eltolás {hex} ({decimal})
 
 msgid  Tab Hex/Text
 msgstr Tab Hex/Szöveg
+
+# F3 on a sound: its waveform.
+
+msgid  X [Wave] Text Hex
+msgstr X [Hullám] Szöveg Hex
+
+msgid  X Wave [Text] Hex
+msgstr X Hullám [Szöveg] Hex
+
+msgid  X Wave Text [Hex]
+msgstr X Hullám Szöveg [Hex]
+
+msgid  mono
+msgstr monó
+
+msgid  stereo
+msgstr sztereó
+
+msgid  Channels: {count}
+msgstr Csatornák: {count}
+
+msgid  Reading the sound…
+msgstr A hang olvasása…

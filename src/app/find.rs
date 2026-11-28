@@ -51,7 +51,7 @@ impl AppState {
     pub fn can_find(&self) -> bool {
         match &self.screen {
             Screen::Editor(state) => state.hex.is_none(),
-            Screen::Viewer(state) => state.mode != ViewMode::Image,
+            Screen::Viewer(state) => !matches!(state.mode, ViewMode::Image | ViewMode::Audio),
             Screen::Panels | Screen::Diff(_) | Screen::Treemap => false,
         }
     }

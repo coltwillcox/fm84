@@ -2775,3 +2775,26 @@ msgstr Fritháireamh {hex} ({decimal})
 
 msgid  Tab Hex/Text
 msgstr Tab Heics/Téacs
+
+# F3 on a sound: its waveform.
+
+msgid  X [Wave] Text Hex
+msgstr X [Tonn] Téacs Heics
+
+msgid  X Wave [Text] Hex
+msgstr X Tonn [Téacs] Heics
+
+msgid  X Wave Text [Hex]
+msgstr X Tonn Téacs [Heics]
+
+msgid  mono
+msgstr mona
+
+msgid  stereo
+msgstr steiréó
+
+msgid  Channels: {count}
+msgstr Cainéil: {count}
+
+msgid  Reading the sound…
+msgstr Ag léamh na fuaime…

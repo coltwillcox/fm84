@@ -202,27 +202,38 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
             segments.extend(commit.iter().flatten().map(String::as_str));
             // Who last changed the top line, beside the position.
             let blame = app_state.git_blame_line().map(|blame| cut_blame(&blame));
-            segments.push(line_seg.as_str());
+            // A waveform has no lines.
+            if viewer_state.mode != ViewMode::Audio {
+                segments.push(line_seg.as_str());
+            }
             segments.extend(blame.as_deref());
             segments.extend([size_seg.as_str(), viewer_state.syntax_name.as_str()]);
             let hints_from = segments.len();
             // The bracketed half is the current view.
-            segments.push(match (viewer_state.image.is_some(), viewer_state.mode) {
-                (true, ViewMode::Image) => t!("X [Image] Text Hex"),
-                (true, ViewMode::Text) => t!("X Image [Text] Hex"),
-                (true, ViewMode::Hex) => t!("X Image Text [Hex]"),
-                (false, ViewMode::Hex) => t!("X Text [Hex]"),
-                (false, _) => t!("X [Text] Hex"),
+            segments.push(match (viewer_state.image.is_some(), viewer_state.audio.is_some(), viewer_state.mode) {
+                (true, _, ViewMode::Image) => t!("X [Image] Text Hex"),
+                (true, _, ViewMode::Text) => t!("X Image [Text] Hex"),
+                (true, _, ViewMode::Hex) => t!("X Image Text [Hex]"),
+                (_, true, ViewMode::Audio) => t!("X [Wave] Text Hex"),
+                (_, true, ViewMode::Text) => t!("X Wave [Text] Hex"),
+                (_, true, ViewMode::Hex) => t!("X Wave Text [Hex]"),
+                (_, _, ViewMode::Hex) => t!("X Text [Hex]"),
+                _ => t!("X [Text] Hex"),
             });
-            if viewer_state.mode == ViewMode::Image {
-                segments.push(if viewer_state.image_fill { t!("F Fit [Fill]") } else { t!("F [Fit] Fill") });
-                segments.push(zoom_seg.as_str());
-            } else {
-                if viewer_state.mode == ViewMode::Text {
-                    segments.push(if viewer_state.wrap { t!("W [Wrap]") } else { t!("W Wrap") });
-                    segments.push(if viewer_state.follow.is_some() { t!("F [Follow]") } else { t!("F Follow") });
+            match viewer_state.mode {
+                ViewMode::Image => {
+                    segments.push(if viewer_state.image_fill { t!("F Fit [Fill]") } else { t!("F [Fit] Fill") });
+                    segments.push(zoom_seg.as_str());
                 }
-                segments.push(t!("Ctrl+F Find"));
+                // Nothing to find in a waveform.
+                ViewMode::Audio => {}
+                ViewMode::Text | ViewMode::Hex => {
+                    if viewer_state.mode == ViewMode::Text {
+                        segments.push(if viewer_state.wrap { t!("W [Wrap]") } else { t!("W Wrap") });
+                        segments.push(if viewer_state.follow.is_some() { t!("F [Follow]") } else { t!("F Follow") });
+                    }
+                    segments.push(t!("Ctrl+F Find"));
+                }
             }
             render_segmented_status_bar(f, area, &segments, hints_from);
         }

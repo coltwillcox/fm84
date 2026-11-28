@@ -2501,3 +2501,59 @@ fn the_hex_editor_draws_rows_as_hexdump_does() {
 
     std::fs::remove_file(path).unwrap();
 }
+
+/// F3 on a sound draws its waveform: silence as a line through the middle,
+/// sound as blocks above and below it, and the time along the bottom. The
+/// status bar says what it is, and X goes on to its bytes.
+#[test]
+fn a_sound_is_viewed_as_its_waveform() {
+    let path = std::env::temp_dir().join(format!("fm84-wave-{}.wav", std::process::id()));
+    // Two seconds at 8 kHz: silent, then at full scale.
+    let samples: Vec<i16> = (0..16_000)
+        .map(|index| {
+            if index < 8000 {
+                0
+            } else if index % 2 == 0 {
+                32767
+            } else {
+                -32768
+            }
+        })
+        .collect();
+    std::fs::write(&path, crate::viewer::tests_wav_of(&samples, 1, 8000)).unwrap();
+    let mut app_state = AppState::new();
+    app_state.options = Options::default();
+    app_state.open_viewer(path.clone()).unwrap();
+    let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(60, 20)).unwrap();
+    // Decoded on its own thread: "Reading" until it comes.
+    let started = std::time::Instant::now();
+    while app_state.viewer().unwrap().audio_loading.is_some() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "never decoded");
+        app_state.poll_audio();
+    }
+    assert_eq!(app_state.viewer().unwrap().syntax_name, "WAV 8 kHz, mono, 0:02");
+    render_ui(&mut terminal, &mut app_state);
+    let area = app_state.drawn.viewer_content_area;
+    let cell = |x: u16, y: u16| terminal.backend().buffer()[(area.x + x, area.y + y)].symbol().to_string();
+    let middle = (area.height - 1) / 2;
+    assert_eq!(cell(2, middle), "─", "silent at first");
+    assert_eq!(cell(area.width - 3, middle), "█", "loud later");
+    assert_eq!(cell(area.width - 3, 0), "█", "at full scale, to the top");
+    assert_eq!(cell(2, 0), " ");
+    let bottom: String = (0..area.width).map(|x| cell(x, area.height - 1)).collect();
+    assert!(bottom.starts_with("┆0.0s") && bottom.ends_with("2.0s┆"), "{bottom}");
+
+    app_state.viewer_next_mode();
+    assert_eq!(app_state.viewer().unwrap().mode, ViewMode::Text);
+    app_state.viewer_next_mode();
+    app_state.viewer_next_mode();
+    assert_eq!(app_state.viewer().unwrap().mode, ViewMode::Audio);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn the_timeline_marks_minutes_past_one() {
+    let line = super::screens::timeline_for_test(50, 185.0);
+    assert!(line.starts_with("┆0:00") && line.contains("┆0:59") && line.ends_with("3:05┆"), "{line}");
+    assert_eq!(line.chars().count(), 50);
+}

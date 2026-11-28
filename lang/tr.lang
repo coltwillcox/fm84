@@ -2658,3 +2658,26 @@ msgstr Konum {hex} ({decimal})
 
 msgid  Tab Hex/Text
 msgstr Tab Hex/Metin
+
+# F3 on a sound: its waveform.
+
+msgid  X [Wave] Text Hex
+msgstr X [Dalga] Metin Hex
+
+msgid  X Wave [Text] Hex
+msgstr X Dalga [Metin] Hex
+
+msgid  X Wave Text [Hex]
+msgstr X Dalga Metin [Hex]
+
+msgid  mono
+msgstr mono
+
+msgid  stereo
+msgstr stereo
+
+msgid  Channels: {count}
+msgstr Kanallar: {count}
+
+msgid  Reading the sound…
+msgstr Ses okunuyor…

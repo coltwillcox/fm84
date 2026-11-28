@@ -2658,3 +2658,26 @@ msgstr Поместување {hex} ({decimal})
 
 msgid  Tab Hex/Text
 msgstr Tab Hex/Текст
+
+# F3 on a sound: its waveform.
+
+msgid  X [Wave] Text Hex
+msgstr X [Бран] Текст Hex
+
+msgid  X Wave [Text] Hex
+msgstr X Бран [Текст] Hex
+
+msgid  X Wave Text [Hex]
+msgstr X Бран Текст [Hex]
+
+msgid  mono
+msgstr моно
+
+msgid  stereo
+msgstr стерео
+
+msgid  Channels: {count}
+msgstr Канали: {count}
+
+msgid  Reading the sound…
+msgstr Се чита звукот…

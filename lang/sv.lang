@@ -2658,3 +2658,26 @@ msgstr Position {hex} ({decimal})
 
 msgid  Tab Hex/Text
 msgstr Tab Hex/Text
+
+# F3 on a sound: its waveform.
+
+msgid  X [Wave] Text Hex
+msgstr X [Våg] Text Hex
+
+msgid  X Wave [Text] Hex
+msgstr X Våg [Text] Hex
+
+msgid  X Wave Text [Hex]
+msgstr X Våg Text [Hex]
+
+msgid  mono
+msgstr mono
+
+msgid  stereo
+msgstr stereo
+
+msgid  Channels: {count}
+msgstr Kanaler: {count}
+
+msgid  Reading the sound…
+msgstr Läser ljudet…

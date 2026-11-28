@@ -2697,3 +2697,26 @@ msgstr Posun {hex} ({decimal})
 
 msgid  Tab Hex/Text
 msgstr Tab Hex/Text
+
+# F3 on a sound: its waveform.
+
+msgid  X [Wave] Text Hex
+msgstr X [Vlna] Text Hex
+
+msgid  X Wave [Text] Hex
+msgstr X Vlna [Text] Hex
+
+msgid  X Wave Text [Hex]
+msgstr X Vlna Text [Hex]
+
+msgid  mono
+msgstr mono
+
+msgid  stereo
+msgstr stereo
+
+msgid  Channels: {count}
+msgstr Kanály: {count}
+
+msgid  Reading the sound…
+msgstr Číta sa zvuk…

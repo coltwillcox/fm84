@@ -223,6 +223,36 @@ impl AppState {
         Ok(())
     }
 
+    /// Take in a sound's waveform once its thread has decoded it. One that
+    /// would not decode, though it began as a sound, is shown as its bytes.
+    pub fn poll_audio(&mut self) {
+        let Screen::Viewer(state) = &mut self.screen else {
+            return;
+        };
+        let Some(loading) = &state.audio_loading else {
+            return;
+        };
+        let decoded = match loading.receiver.try_recv() {
+            Ok(decoded) => decoded,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        state.audio_loading = None;
+        match decoded {
+            Some(audio) => {
+                state.syntax_name = crate::viewer::audio_label(&audio);
+                state.audio = Some(Box::new(audio));
+            }
+            None => {
+                state.syntax_name = t!("Binary").to_string();
+                if state.mode == ViewMode::Audio {
+                    state.mode = ViewMode::Hex;
+                    state.total_lines = state.line_count();
+                }
+            }
+        }
+    }
+
     /// Redraw an image as ASCII whenever the viewer size or fit/fill choice
     /// needs a different width than drawn. Returns true if it did, so the
     /// caller can redraw.

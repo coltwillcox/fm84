@@ -441,7 +441,9 @@ fn handle_viewer_click(app_state: &mut AppState, column: u16, row: u16, extend: 
         return;
     }
 
-    if let Screen::Viewer(state) = &mut app_state.screen {
+    if let Screen::Viewer(state) = &mut app_state.screen
+        && state.mode != crate::viewer::ViewMode::Audio
+    {
         // Through the rows, so a click on a wrapped line lands in it.
         let position = state.position_at(state.scroll_offset + (row - area.y) as usize, (column - area.x) as usize);
 

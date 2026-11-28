@@ -287,6 +287,7 @@ fn run(terminal: &mut Tui, left: Option<std::path::PathBuf>, right: Option<std::
         app_state.refresh_preview();
         app_state.poll_transfer();
         app_state.poll_follow();
+        app_state.poll_audio();
         app_state.poll_explosion();
         app_state.poll_trees();
         app_state.poll_night_drive();

@@ -13,13 +13,16 @@ use std::sync::OnceLock;
 use syntect::highlighting::{HighlightIterator, HighlightState, Highlighter, ThemeSet};
 use syntect::parsing::{ParseState, ScopeStack, SyntaxSet};
 
+mod audio;
 mod hex;
 mod highlight;
 mod picture;
 #[cfg(test)]
 mod tests;
 
-pub use self::{hex::*, highlight::*, picture::*};
+#[cfg(test)]
+pub(crate) use self::audio::tests::wav_of as tests_wav_of;
+pub use self::{audio::*, hex::*, highlight::*, picture::*};
 
 /// What the viewer shows of a file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -27,6 +30,8 @@ pub enum ViewMode {
     Text,
     Hex,
     Image,
+    /// A sound's waveform.
+    Audio,
 }
 
 pub struct ViewerState {
@@ -48,6 +53,10 @@ pub struct ViewerState {
     pub max_line_width: usize,
     /// A decoded image, drawn as ASCII into `image_lines`.
     pub image: Option<DynamicImage>,
+    /// A sound file's waveform. Boxed: few files viewed are sounds.
+    pub audio: Option<Box<Audio>>,
+    /// The sound being decoded on its own thread, until its waveform comes.
+    pub audio_loading: Option<AudioLoading>,
     /// The ASCII drawing of `image`.
     pub image_lines: Vec<String>,
     /// The colour of each character in `image_lines`.
@@ -200,6 +209,8 @@ pub fn content_as(path: &Path, bytes: Vec<u8>, decoded: Option<(DynamicImage, St
                 selection: None,
                 max_line_width: 0,
                 image: Some(image),
+                audio: None,
+                audio_loading: None,
                 image_columns: 0,
                 image_fill: false,
                 pan_from: None,
@@ -215,19 +226,29 @@ pub fn content_as(path: &Path, bytes: Vec<u8>, decoded: Option<(DynamicImage, St
             };
         }
 
+        // A sound opens as its waveform, decoded on a thread - an hour's
+        // MP3 takes seconds. One that fails to decode goes back to bytes.
+        let format = sound_format(&bytes);
+        let audio_loading = format.map(|_| load_audio_in_background(bytes.clone()));
+        let (mode, syntax_name) = match format {
+            Some(format) => (ViewMode::Audio, format.to_string()),
+            None => (ViewMode::Hex, t!("Binary").to_string()),
+        };
         return ViewerState {
             file_path: path.to_path_buf(),
             content_lines: Vec::new(),
             scroll_offset: 0,
             horizontal_offset: 0,
-            total_lines: hex_line_count(&bytes),
+            total_lines: if format.is_some() { 1 } else { hex_line_count(&bytes) },
             file_size,
-            syntax_name: t!("Binary").to_string(),
+            syntax_name,
             bytes,
-            mode: ViewMode::Hex,
+            mode,
             selection: None,
             max_line_width: 0,
             image: None,
+            audio: None,
+            audio_loading,
             image_columns: 0,
             image_fill: false,
             pan_from: None,
@@ -277,6 +298,8 @@ pub fn content_as(path: &Path, bytes: Vec<u8>, decoded: Option<(DynamicImage, St
         selection: None,
         max_line_width,
         image: None,
+        audio: None,
+        audio_loading: None,
         image_columns: 0,
         image_fill: false,
         pan_from: None,
@@ -420,6 +443,7 @@ impl ViewerState {
                 hex_line(offset, self.bytes.get(offset..stop).unwrap_or(&[]))
             }
             ViewMode::Image => self.image_lines.get(index).cloned().unwrap_or_default(),
+            ViewMode::Audio => String::new(),
             ViewMode::Text => self.content_lines.get(index).map(|line| crate::utils::printable_line(line)).unwrap_or_default(),
         }
     }
@@ -430,6 +454,7 @@ impl ViewerState {
         match self.mode {
             ViewMode::Hex => hex_line_count(&self.bytes),
             ViewMode::Image => self.image_lines.len().max(1),
+            ViewMode::Audio => 1,
             ViewMode::Text => self.content_lines.len().max(1),
         }
     }
@@ -440,6 +465,7 @@ impl ViewerState {
         match self.mode {
             ViewMode::Hex => crate::constants::HEX_LINE_WIDTH,
             ViewMode::Image => self.image_columns,
+            ViewMode::Audio => 0,
             ViewMode::Text => self.max_line_width,
         }
     }
@@ -509,13 +535,14 @@ impl ViewerState {
         self.scroll_offset = line;
     }
 
-    /// The mode X switches to: for an image the picture first, then its bytes
-    /// as text and hex.
+    /// The mode X switches to: for an image or a sound the picture first, then
+    /// its bytes as text and hex.
     pub fn next_mode(&self) -> ViewMode {
         match self.mode {
-            ViewMode::Image => ViewMode::Text,
+            ViewMode::Image | ViewMode::Audio => ViewMode::Text,
             ViewMode::Text => ViewMode::Hex,
             ViewMode::Hex if self.image.is_some() => ViewMode::Image,
+            ViewMode::Hex if self.audio.is_some() || self.audio_loading.is_some() => ViewMode::Audio,
             ViewMode::Hex => ViewMode::Text,
         }
     }

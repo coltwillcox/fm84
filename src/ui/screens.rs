@@ -32,8 +32,8 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         let chunks = Layout::default().direction(Direction::Horizontal).constraints([Constraint::Length(line_num_width), Constraint::Min(0)]).split(inner_area);
 
         let viewport_height = inner_area.height as usize;
-        // A picture has nothing to map.
-        let mappable = viewer_state.mode != ViewMode::Image;
+        // A picture or a waveform has nothing to map.
+        let mappable = !matches!(viewer_state.mode, ViewMode::Image | ViewMode::Audio);
         let (text_area, map) = if mappable { make_room(chunks[1], viewer_state.total_lines, viewport_height, &app_state.options) } else { (chunks[1], None) };
         let start = viewer_state.scroll_offset;
         let end = (start + viewport_height).min(viewer_state.total_lines);
@@ -75,6 +75,21 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         } else {
             text_area
         };
+
+        if viewer_state.mode == ViewMode::Audio {
+            match &viewer_state.audio {
+                Some(audio) => draw_waveform(f, text_area, audio),
+                None => {
+                    let middle = Rect {
+                        y: text_area.y + text_area.height / 2,
+                        height: 1.min(text_area.height),
+                        ..text_area
+                    };
+                    f.render_widget(Paragraph::new(t!("Reading the sound…")).alignment(Alignment::Center).style(style_columns()), middle);
+                }
+            }
+            return (viewport_height, text_area.width as usize, text_area, bars, None);
+        }
 
         // Render the content.
         // Both modes render from the same line text, so selection and copy
@@ -174,6 +189,82 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
     } else {
         (0, 0, Rect::default(), bars, minimap)
     }
+}
+
+#[cfg(test)]
+pub(super) fn timeline_for_test(width: usize, seconds: f64) -> String {
+    timeline_text(width, seconds)
+}
+
+/// A sound's waveform across `area`, a column a stretch of the file: each
+/// drawn from its lowest sample to its highest in half blocks, a line through
+/// the middle where it is silent, and the louder part lit. The bottom row
+/// marks the time, where there is room.
+fn draw_waveform(f: &mut ratatui::Frame<'_>, area: Rect, audio: &crate::viewer::Audio) {
+    let width = area.width as usize;
+    let timeline = area.height >= 4;
+    let rows = (area.height as usize).saturating_sub(usize::from(timeline));
+    if width == 0 || rows == 0 {
+        return;
+    }
+    // Half rows from the top: -1 at the bottom of the last, 1 at the top.
+    let halves = rows * 2;
+    let half_of = |level: f32| (((1.0 - level.clamp(-1.0, 1.0)) / 2.0) * (halves - 1) as f32).round() as usize;
+    let middle = (halves - 1) / 2;
+    let columns = audio.columns(width);
+    let buffer = f.buffer_mut();
+    for (x, &(low, high)) in columns.iter().enumerate() {
+        let (top, bottom) = (half_of(high).min(middle), half_of(low).max(middle));
+        let loud = high.abs().max(low.abs());
+        for row in 0..rows {
+            let (upper, lower) = (row * 2, row * 2 + 1);
+            let lit = |half: usize| (top..=bottom).contains(&half);
+            let glyph = match (lit(upper), lit(lower)) {
+                (true, true) => "█",
+                (true, false) => "▀",
+                (false, true) => "▄",
+                (false, false) => continue,
+            };
+            // Far from the middle is loud: lit in the title colour.
+            let far = (row as f32 + 0.5 - rows as f32 / 2.0).abs() / (rows as f32 / 2.0);
+            let colour = if loud < 0.01 {
+                palette().columns
+            } else if far > 0.6 {
+                palette().title
+            } else {
+                palette().directory
+            };
+            let glyph = if loud < 0.01 { "─" } else { glyph };
+            buffer[(area.x + x as u16, area.y + row as u16)].set_symbol(glyph).set_fg(colour);
+        }
+    }
+    if timeline {
+        f.render_widget(Paragraph::new(timeline_text(width, audio.seconds())).style(style_columns()), Rect { y: area.bottom() - 1, height: 1, ..area });
+    }
+}
+
+/// The time along a waveform `width` columns wide: a mark every so many
+/// columns, each with the time it stands at, the length at the end. Under a
+/// minute, in seconds and tenths, as whole seconds would repeat.
+fn timeline_text(width: usize, seconds: f64) -> String {
+    let short = seconds < 60.0;
+    let clock = |at: f64| if short { format!("{at:.1}s") } else { crate::viewer::clock(at) };
+    let end = clock(seconds);
+    let mut text = String::new();
+    // A label every sixteen columns or so, while it fits before the end's.
+    let step = 16;
+    let mut column = 0;
+    while column + step + end.len() < width {
+        let label = format!("┆{}", clock(seconds * column as f64 / width as f64));
+        text.push_str(&label);
+        text.push_str(&" ".repeat(step - label.chars().count().min(step)));
+        column += step;
+    }
+    let pad = width.saturating_sub(text.chars().count() + end.chars().count() + 1);
+    text.push_str(&" ".repeat(pad));
+    text.push_str(&end);
+    text.push('┆');
+    text
 }
 
 /// Shift+F3: both files side by side, each headed by its path, with `diff -y`'s

@@ -2658,3 +2658,26 @@ msgstr Θέση {hex} ({decimal})
 
 msgid  Tab Hex/Text
 msgstr Tab Hex/Κείμενο
+
+# F3 on a sound: its waveform.
+
+msgid  X [Wave] Text Hex
+msgstr X [Κύμα] Κείμενο Hex
+
+msgid  X Wave [Text] Hex
+msgstr X Κύμα [Κείμενο] Hex
+
+msgid  X Wave Text [Hex]
+msgstr X Κύμα Κείμενο [Hex]
+
+msgid  mono
+msgstr μονοφωνικό
+
+msgid  stereo
+msgstr στερεοφωνικό
+
+msgid  Channels: {count}
+msgstr Κανάλια: {count}
+
+msgid  Reading the sound…
+msgstr Ανάγνωση του ήχου…

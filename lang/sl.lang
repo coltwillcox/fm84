@@ -2737,3 +2737,26 @@ msgstr Odmik {hex} ({decimal})
 
 msgid  Tab Hex/Text
 msgstr Tab Hex/Besedilo
+
+# F3 on a sound: its waveform.
+
+msgid  X [Wave] Text Hex
+msgstr X [Val] Besedilo Hex
+
+msgid  X Wave [Text] Hex
+msgstr X Val [Besedilo] Hex
+
+msgid  X Wave Text [Hex]
+msgstr X Val Besedilo [Hex]
+
+msgid  mono
+msgstr mono
+
+msgid  stereo
+msgstr stereo
+
+msgid  Channels: {count}
+msgstr Kanali: {count}
+
+msgid  Reading the sound…
+msgstr Berem zvok…
