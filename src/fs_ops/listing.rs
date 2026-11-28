@@ -195,7 +195,7 @@ pub fn load_flat_rows(path: &Path, options: &Options, cancel: &AtomicBool) -> Re
         }
     }
     let sort_start = usize::from(path.parent().is_some());
-    children[sort_start..].sort_by(|a, b| compare_rows(a, b, options));
+    sort_rows(&mut children[sort_start..], options);
     Ok((children, truncated))
 }
 
@@ -222,7 +222,7 @@ pub fn load_feed_rows(dir: &Path, feed: &[(PathBuf, bool)], options: &Options) -
         children.push(item);
     }
     let sort_start = usize::from(dir.parent().is_some());
-    children[sort_start..].sort_by(|a, b| compare_rows(a, b, options));
+    sort_rows(&mut children[sort_start..], options);
     children
 }
 
@@ -241,7 +241,7 @@ pub fn archive_flat_rows(index: &crate::archive::Index, inner: &Path, options: &
         let attributes = entry.mode.map(|mode| format!("{kind}{}", mode_string(mode))).unwrap_or_default();
         children.push(flat_row(relative.as_os_str().to_os_string(), entry.kind == EntryKind::Link, entry.size, entry.modified, attributes));
     }
-    children[1..].sort_by(|a, b| compare_rows(a, b, options));
+    sort_rows(&mut children[1..], options);
     children
 }
 
@@ -266,7 +266,7 @@ pub fn archive_rows(index: &crate::archive::Index, inner: &Path, options: &Optio
         let attributes = entry.mode.map(|mode| format!("{kind}{}", mode_string(mode))).unwrap_or_default();
         children.push(row(name_os, is_dir, is_symlink, entry.size, entry.modified, attributes));
     }
-    children[1..].sort_by(|a, b| compare_rows(a, b, options));
+    sort_rows(&mut children[1..], options);
     children
 }
 
@@ -306,7 +306,7 @@ pub fn load_directory_rows(path: &Path, options: &Options) -> Result<Vec<Item>, 
 
     // Sort on precomputed fields (no stat calls during the sort).
     let sort_start = usize::from(has_parent);
-    children[sort_start..].sort_by(|a, b| compare_rows(a, b, options));
+    sort_rows(&mut children[sort_start..], options);
 
     Ok(children)
 }
@@ -345,10 +345,40 @@ pub fn sort_dir_names(names: &mut [OsString], options: &Options) {
     });
 }
 
-/// Directories first whatever the order, unless F11 mixes them, then the
-/// chosen key, with the name breaking ties so equal sizes or dates list
-/// stably.
-fn compare_rows(a: &Item, b: &Item, options: &Options) -> std::cmp::Ordering {
+/// Sort `rows` per F11: directories first whatever the order, unless F11
+/// mixes them, then the chosen key, with the name breaking ties so equal sizes
+/// or dates list stably.
+///
+/// Ignoring case, each name and extension is lowered once beforehand, not at
+/// every comparison - which made two new strings each time, the most of a long
+/// listing's sort.
+fn sort_rows(rows: &mut [Item], options: &Options) {
+    if options.case_sensitive {
+        rows.sort_by(|a, b| compare_rows(a, (&a.name_full, &a.extension), b, (&b.name_full, &b.extension), options));
+        return;
+    }
+    let lowered: Vec<(String, String)> = rows.iter().map(|row| (row.name_full.to_lowercase(), row.extension.to_lowercase())).collect();
+    let key = |index: usize| (lowered[index].0.as_str(), lowered[index].1.as_str());
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_by(|&a, &b| compare_rows(&rows[a], key(a), &rows[b], key(b), options));
+    // Each row to its place, following the cycles of the order.
+    for start in 0..order.len() {
+        let mut at = start;
+        while order[at] != usize::MAX {
+            let from = order[at];
+            order[at] = usize::MAX;
+            if from == start {
+                break;
+            }
+            rows.swap(at, from);
+            at = from;
+        }
+    }
+}
+
+/// How `a` and `b` order, with `texts` the name and extension each is
+/// compared by - as they are, or lowered.
+fn compare_rows(a: &Item, a_texts: (&str, &str), b: &Item, b_texts: (&str, &str), options: &Options) -> std::cmp::Ordering {
     use std::cmp::Ordering;
 
     if options.dirs_first {
@@ -359,13 +389,12 @@ fn compare_rows(a: &Item, b: &Item, options: &Options) -> std::cmp::Ordering {
         }
     }
 
-    let text = |a: &str, b: &str| if options.case_sensitive { a.cmp(b) } else { a.to_lowercase().cmp(&b.to_lowercase()) };
     // Names differing only in case are ordered by their bytes, as Find does -
     // not left in readdir's order, which can change between reads.
-    let name = || text(&a.name_full, &b.name_full).then_with(|| a.name_os.cmp(&b.name_os));
+    let name = || a_texts.0.cmp(b_texts.0).then_with(|| a.name_os.cmp(&b.name_os));
     let order = match options.sort_key {
         SortKey::Name => name(),
-        SortKey::Extension => text(&a.extension, &b.extension).then_with(name),
+        SortKey::Extension => a_texts.1.cmp(b_texts.1).then_with(name),
         SortKey::Size => a.size_bytes.cmp(&b.size_bytes).then_with(name),
         SortKey::Modified => a.modified_at.cmp(&b.modified_at).then_with(name),
         // Not known yet: the commands run once the panel has the listing, which
@@ -659,12 +688,42 @@ mod sort_tests {
         let names = ["readme", "README", "Readme"];
         for first in 0..names.len() {
             let mut rows: Vec<Item> = names.iter().cycle().skip(first).take(names.len()).map(|name| flat_row(OsString::from(name), false, 0, None, String::new())).collect();
-            rows.sort_by(|a, b| compare_rows(a, b, &options));
+            sort_rows(&mut rows, &options);
             let order: Vec<&str> = rows.iter().map(|row| row.name_full.as_str()).collect();
             assert_eq!(order, ["README", "Readme", "readme"]);
         }
         let mut dirs: Vec<OsString> = names.iter().map(OsString::from).collect();
         sort_dir_names(&mut dirs, &options);
         assert_eq!(dirs, ["README", "Readme", "readme"]);
+    }
+
+    /// Every key, either direction, either case: the same order as comparing
+    /// lowered names afresh each time, as the sort once did.
+    #[test]
+    fn rows_sort_as_their_lowered_names_compare() {
+        let names = ["b.TXT", "B.txt", "a.rs", "Zeta", "alpha.Rs", "a.rs~", "ÉCOLE.md", "école.MD", "10.txt", "9.txt"];
+        let rows: Vec<Item> = names
+            .iter()
+            .enumerate()
+            .map(|(at, name)| row(OsString::from(name), at % 3 == 0, false, (at % 4) as u64, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs((at % 2) as u64)), String::new()))
+            .collect();
+        for sort_key in [SortKey::Name, SortKey::Extension, SortKey::Size, SortKey::Modified] {
+            for (case_sensitive, sort_descending, dirs_first) in [(false, false, true), (false, true, false), (true, false, true), (true, true, false)] {
+                let options = Options {
+                    sort_key,
+                    case_sensitive,
+                    sort_descending,
+                    dirs_first,
+                    ..Options::default()
+                };
+                let mut sorted = rows.clone();
+                sort_rows(&mut sorted, &options);
+                let lower = |text: &str| if case_sensitive { text.to_string() } else { text.to_lowercase() };
+                let mut expected = rows.clone();
+                expected.sort_by(|a, b| compare_rows(a, (&lower(&a.name_full), &lower(&a.extension)), b, (&lower(&b.name_full), &lower(&b.extension)), &options));
+                let names = |rows: &[Item]| rows.iter().map(|row| row.name_full.clone()).collect::<Vec<_>>();
+                assert_eq!(names(&sorted), names(&expected), "{options:?}");
+            }
+        }
     }
 }
