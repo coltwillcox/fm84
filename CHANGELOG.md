@@ -6,6 +6,12 @@ All notable changes to FM84 will be documented in this file.
 
 ---
 
+## [0.55.1] - 2026-11-28
+
+### 🐛 Fixed
+- 🔑 **A wrong password in Alt+L** - opening `.age` files with the wrong password asked to Retry the same one, which could never work; those files are set aside and, once the rest are done, the dialog opens again on them alone, saying **Wrong password**, for another
+- 🔤 **Names not in UTF-8** - a name whose bytes are not UTF-8 is kept as it is where it was changed or lost: the other panel's directory as the place Alt+L locks into, Alt+P packs into and archives extract into; a locked file opened again; the archive Alt+P names after what goes in; one file's checksum file; the pieces of a split file joined; and a path typed in Ctrl+L or a destination field, gone to or completed, under such a directory
+
 ## [0.55.0] - 2026-11-28
 
 ### ✨ Added

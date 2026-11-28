@@ -1,5 +1,5 @@
 .\" Manual page for fm84. View with: man ./doc/fm84.1
-.TH FM84 1 "2026-11-28" "fm84 0.55.0" "User Commands"
+.TH FM84 1 "2026-11-28" "fm84 0.55.1" "User Commands"
 .SH NAME
 fm84 \- a synthwave dual\-pane TUI file manager
 .SH SYNOPSIS
@@ -919,7 +919,8 @@ On
 files alone it opens them instead, the ending taken off, asking the password
 once.
 A job with the progress bar and Esc, each file put in place once whole; a
-wrong password is asked about and can be skipped, with nothing written.
+wrong password writes nothing, and the dialog opens again on those files,
+saying Wrong password, for another.
 A name already there goes by
 .BR "When destination exists" ;
 Ctrl+Z takes back what was made, and what was locked stays.
