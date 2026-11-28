@@ -1,11 +1,11 @@
-//! Alt+J: a directory gone to before, by a few letters of it.
+//! Alt+J: jump to a visited directory by a few letters of it.
 
 use super::*;
 use crate::app::Dialog;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// Go to `dir` and wait for the panel to land there.
+/// Go to `dir` and wait for the panel to get there.
 fn go(app_state: &mut AppState, dir: &std::path::Path) {
     app_state.open_dir(Side::Left, dir.to_path_buf(), None);
     let started = Instant::now();
@@ -34,7 +34,7 @@ fn alt_j_ranks_where_the_panels_go_and_jumps_by_a_few_letters() {
     let mut app_state = AppState::new();
     app_state.options = Options::default();
     go(&mut app_state, &root);
-    // fm84 the most gone to; music once, and last.
+    // fm84 visited most; music once, and last.
     for _ in 0..3 {
         go(&mut app_state, &fm84);
         go(&mut app_state, &programs);
@@ -42,7 +42,7 @@ fn alt_j_ranks_where_the_panels_go_and_jumps_by_a_few_letters() {
     go(&mut app_state, &fm84);
     go(&mut app_state, &music);
 
-    // Where the panel is now is no jump.
+    // The current directory is not a jump.
     app_state.open_jumps();
     let all = shown(&app_state);
     assert_eq!(all[..2], [fm84.clone(), programs], "{all:?}");
@@ -63,7 +63,7 @@ fn alt_j_ranks_where_the_panels_go_and_jumps_by_a_few_letters() {
     }
     assert_eq!(app_state.left.dir, fm84);
 
-    // One gone since is said to be, and forgotten.
+    // One deleted since is reported and forgotten.
     std::fs::remove_dir_all(&music).unwrap();
     app_state.open_jumps();
     let input = app_state.dialog_input().unwrap();

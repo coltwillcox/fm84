@@ -1,19 +1,18 @@
-//! F2 with a selection: every name chosen renamed at once, by a pattern -
-//! `[N]` the name, `[E]` the extension, `[C]` a counter - then a find and
-//! replace and a change of case, with the old names and the new side by
-//! side before anything happens.
+//! F2 with a selection: rename every chosen entry by a pattern - `[N]` the
+//! name, `[E]` the extension, `[C]` a counter - then find and replace and a
+//! case change, with old and new names side by side before anything happens.
 
 use super::*;
 
-/// What the case of each new name is changed to, last of all.
+/// The case change applied to each new name, last.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CaseChange {
     Unchanged,
     Lower,
     Upper,
-    /// The first letter a capital, the rest small.
+    /// The first letter capital, the rest lower case.
     First,
-    /// Each word's first letter a capital, the rest small.
+    /// Each word's first letter capital, the rest lower case.
     Title,
 }
 
@@ -56,33 +55,33 @@ impl CaseChange {
     }
 }
 
-/// One of the entries being renamed.
+/// One entry being renamed.
 pub struct RenameEntry {
-    /// Where it is now.
+    /// Its current path.
     pub path: PathBuf,
-    /// Its name as it is shown, and as the pattern reads it.
+    /// Its name as shown, and as the pattern reads it.
     pub old: String,
-    /// False for a name that is not valid UTF-8, which `old` only stands for:
-    /// a name made from it would lose what could not be read.
+    /// False for a non-UTF-8 name, which `old` only approximates: a name made
+    /// from it would lose the unreadable bytes.
     pub readable: bool,
-    /// What the file says of itself, read the first time a pattern asks -
-    /// and kept, as the table is made again at every key.
+    /// The file's metadata, read when a pattern first asks - and cached, as the
+    /// table is rebuilt on every key.
     pub meta: std::cell::OnceCell<crate::metadata::Fields>,
 }
 
-/// Why a new name cannot be had.
+/// Why a new name is not possible.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenameProblem {
-    /// Empty, `.` or `..`, or with a separator in it.
+    /// Empty, `.` or `..`, or containing a separator.
     NotPlain,
-    /// Two of the new names are the same.
+    /// Two new names are the same.
     Twice,
     /// Something else in the directory already has it.
     Taken,
-    /// The old name is not valid UTF-8, so the new one cannot be made of it.
+    /// The old name is not valid UTF-8, so no new one can be made from it.
     Unreadable,
-    /// The pattern asks for what the file does not say of itself - a
-    /// picture with no EXIF, a song with no tags.
+    /// The pattern asks for metadata the file lacks - a picture without EXIF, a
+    /// song without tags.
     NoMetadata,
 }
 
@@ -98,20 +97,20 @@ impl RenameProblem {
     }
 }
 
-/// The dialog, as it is filled in.
+/// The dialog, as filled in.
 pub struct MultiRename {
     pub entries: Vec<RenameEntry>,
-    /// The pattern, the text to find, and what replaces it.
+    /// The pattern, the search text, and its replacement.
     pub fields: [TextInput; 3],
-    /// Which of the fields is being typed into; one past them is the case.
+    /// The focused field; one past them is the case row.
     pub focus: usize,
     pub case: CaseChange,
-    /// The first row of the table shown, and how many it showed last.
+    /// The table's first shown row, and how many it last showed.
     pub scroll: usize,
     pub room: usize,
 }
 
-/// The row of the dialog that changes the case rather than being typed into.
+/// The dialog row that changes case instead of being typed into.
 pub const CASE_ROW: usize = 3;
 
 impl MultiRename {
@@ -128,10 +127,9 @@ impl MultiRename {
         }
     }
 
-    /// Each entry's new name, and what stands in its way, if anything.
+    /// Each entry's new name, and what blocks it, if anything.
     pub fn preview(&self) -> Vec<(String, Option<RenameProblem>)> {
-        // Each new name, and whether the pattern asked the file for what it
-        // does not say.
+        // Each new name, and whether the pattern asked for missing metadata.
         let (names, missing): (Vec<String>, Vec<bool>) = self
             .entries
             .iter()
@@ -148,8 +146,8 @@ impl MultiRename {
             })
             .unzip();
         let changing: Vec<bool> = self.entries.iter().zip(&names).map(|(entry, name)| *name != entry.old).collect();
-        // One left as it is stays at its own path - not one made again from
-        // its name as text, which for a name that is not UTF-8 is another.
+        // An unchanged entry stays at its own path - not one rebuilt from its
+        // name as text, which for a non-UTF-8 name is different.
         let targets: Vec<PathBuf> = self
             .entries
             .iter()
@@ -157,8 +155,8 @@ impl MultiRename {
             .zip(&changing)
             .map(|((entry, name), &changing)| if changing { entry.path.with_file_name(name) } else { entry.path.clone() })
             .collect();
-        // What is moving away frees its name for another to take - told
-        // apart as the filesystem tells names apart, as the rest are.
+        // What moves away frees its name for another - compared as the
+        // filesystem compares names, like the rest.
         let leaving: HashSet<OsString> = self.entries.iter().zip(&changing).filter(|(_, changing)| **changing).map(|(entry, _)| fold_for_fs(&entry.path)).collect();
         let mut seen: HashMap<OsString, usize> = HashMap::new();
         for target in &targets {
@@ -171,7 +169,7 @@ impl MultiRename {
             .zip(missing)
             .map(|(((entry, name), (target, changing)), lacking)| {
                 let problem = if !changing {
-                    // Left as it is, it is only in the way of another.
+                    // Unchanged, it only blocks another.
                     (seen[&fold_for_fs(target)] > 1).then_some(RenameProblem::Twice)
                 } else if !entry.readable {
                     Some(RenameProblem::Unreadable)
@@ -192,11 +190,11 @@ impl MultiRename {
     }
 }
 
-/// A path as the filesystem tells names apart: on Windows and macOS, in
-/// either case alike.
+/// A path as the filesystem compares names: case-insensitively on Windows and
+/// macOS.
 pub(super) fn fold_for_fs(path: &Path) -> OsString {
-    // There, names are text. Elsewhere they are bytes, compared as they are,
-    // so two that only read alike as text stay apart.
+    // There names are text. Elsewhere they are bytes, compared as such, so two
+    // that only read alike as text stay distinct.
     if cfg!(any(windows, target_os = "macos")) {
         path.to_string_lossy().to_lowercase().into()
     } else {
@@ -204,10 +202,10 @@ pub(super) fn fold_for_fs(path: &Path) -> OsString {
     }
 }
 
-/// `old`'s name and extension: the extension after the last dot, and none
-/// for a name whose only dot starts it, as `.bashrc`. One ending in a dot,
-/// as `file.`, has an extension with nothing in it - which is not none: the
-/// dot is part of the name, and `[N].[E]` keeps it.
+/// `old`'s name and extension: the extension follows the last dot, with none
+/// for a name whose only dot leads, like `.bashrc`. A name ending in a dot,
+/// like `file.`, has an empty extension - which is not none: the dot is part of
+/// the name, and `[N].[E]` keeps it.
 pub fn split_name(old: &str) -> (&str, Option<&str>) {
     match old.rsplit_once('.') {
         Some((name, extension)) if !name.is_empty() => (name, Some(extension)),
@@ -215,25 +213,24 @@ pub fn split_name(old: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// The new name for `old`, the `index`th of those chosen. In `pattern`:
+/// The new name for `old`, the `index`th chosen. In `pattern`:
 ///
-/// - `[N]` the name without its extension, `[E]` the extension, and either
-///   with a range of letters: `[N2-5]`, `[N3-]` from the third on, `[N4]`
-///   the fourth alone. `.[E]` with no extension leaves no dot behind.
-/// - `[C]` a counter from 1, or `[C10]` from 10, `[C10+5]` by fives, and
-///   `[C:3]` or `[C10+5:3]` at least three digits, from the front.
-///
+/// - `[N]` the name without extension, `[E]` the extension, either with a
+///   letter range: `[N2-5]`, `[N3-]` from the third on, `[N4]` the fourth
+///   alone. `.[E]` with no extension leaves no dot.
+/// - `[C]` a counter from 1, or `[C10]` from 10, `[C10+5]` in fives, and
+///   `[C:3]` or `[C10+5:3]` zero-padded to at least three digits.
 /// - `[Exif:date]`, `[Tag:artist]`, `[Pdf:title]` and the rest of
-///   metadata::KNOWN, what the file says of itself, as `metadata` gives it.
+///   metadata::KNOWN: the file's metadata, as `metadata` gives it.
 ///
-/// Anything else in brackets is kept as it is written. Then every `find` is
-/// replaced, and last the case changed.
+/// Anything else in brackets is kept as written. Then every `find` is replaced,
+/// and finally the case changed.
 #[cfg(test)]
 pub fn new_name(old: &str, index: usize, pattern: &str, find: &str, replace: &str, case: CaseChange) -> String {
     new_name_with(old, index, pattern, find, replace, case, &|_| None)
 }
 
-/// new_name, with what the file says of itself to hand.
+/// new_name, with the file's metadata available.
 pub fn new_name_with(old: &str, index: usize, pattern: &str, find: &str, replace: &str, case: CaseChange, metadata: &dyn Fn(&str) -> Option<String>) -> String {
     let (name, extension) = split_name(old);
     let mut out = String::new();
@@ -246,8 +243,8 @@ pub fn new_name_with(old: &str, index: usize, pattern: &str, find: &str, replace
             rest = "";
             break;
         };
-        // A bracket of the name's own just before a token, as `[[N]]` has,
-        // is kept as written, and the token after it read.
+        // A literal bracket just before a token, as in `[[N]]`, is kept as
+        // written, and the token after it read.
         if let Some(inner) = after[..close].rfind('[') {
             out.push_str(&rest[open..=open + inner]);
             rest = &after[inner..];
@@ -276,7 +273,7 @@ pub fn new_name_with(old: &str, index: usize, pattern: &str, find: &str, replace
     case.apply(&out)
 }
 
-/// What a bracketed token stands for; None for one that is not a token.
+/// What a bracketed token stands for; None for a non-token.
 fn expand(token: &str, name: &str, extension: &str, index: usize, metadata: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     if token.contains(':') && !token.starts_with('C') {
         let key = crate::metadata::KNOWN.iter().find(|key| key.eq_ignore_ascii_case(token))?;
@@ -293,15 +290,15 @@ fn expand(token: &str, name: &str, extension: &str, index: usize, metadata: &dyn
     }
 }
 
-/// A value as a name can hold it: what no filesystem takes in a name - a
-/// separator, Windows' reserved signs, a control character - made a dash.
+/// A value made name-safe: what no filesystem allows in a name (separators,
+/// Windows' reserved signs, control characters) turned into dashes.
 fn fit_for_name(value: &str) -> String {
     let fit: String = value.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
     fit.trim().trim_end_matches('.').to_string()
 }
 
-/// `text`, or the letters of it a range picks: `2-5`, `3-`, `4`. Counted
-/// from 1, and cut short where the text is.
+/// `text`, or the letters a range picks: `2-5`, `3-`, `4`. Counted from 1, cut
+/// short at the text's end.
 fn letters(text: &str, range: &str) -> Option<String> {
     if range.is_empty() {
         return Some(text.to_string());
@@ -321,12 +318,12 @@ fn letters(text: &str, range: &str) -> Option<String> {
 /// The longest name most filesystems allow, in bytes.
 const MAX_NAME: usize = 255;
 
-/// The counter for the `index`th entry: `[C]`, `[C10]`, `[C10+5]`, and any of
-/// them with `:3` for at least three digits.
+/// The counter for the `index`th entry: `[C]`, `[C10]`, `[C10+5]`, any of them
+/// with `:3` for at least three digits.
 fn counter(spec: &str, index: usize) -> Option<String> {
     let (numbers, width) = match spec.split_once(':') {
-        // No wider than a name can be: each keystroke and each frame makes
-        // one for every entry, and [C:1000000000] would be gigabytes.
+        // No wider than a name can be: every keystroke and frame builds one per
+        // entry, and [C:1000000000] would be gigabytes.
         Some((numbers, width)) => (numbers, width.parse::<usize>().ok().filter(|&width| width <= MAX_NAME)?),
         None => (spec, 0),
     };
@@ -339,7 +336,7 @@ fn counter(spec: &str, index: usize) -> Option<String> {
 }
 
 impl AppState {
-    /// F2 with a selection: the dialog, on what is selected.
+    /// F2 with a selection: the dialog, on the selection.
     pub fn open_multi_rename(&mut self, items: Vec<PathBuf>) {
         let entries = items
             .into_iter()
@@ -358,8 +355,8 @@ impl AppState {
         }
     }
 
-    /// Tab and Shift+Tab, or Down and Up: the next field, or the one before,
-    /// the case among them.
+    /// Tab/Shift+Tab or Down/Up: the next or previous field, the case row
+    /// included.
     pub fn multi_rename_switch_field(&mut self, forward: bool) {
         if let Some(Dialog::MultiRename(rename)) = &mut self.dialog {
             let count = CASE_ROW + 1;
@@ -367,7 +364,7 @@ impl AppState {
         }
     }
 
-    /// Left and Right, or Space, on the case row.
+    /// Left/Right or Space on the case row.
     pub fn multi_rename_case(&mut self, forward: bool) {
         if let Some(Dialog::MultiRename(rename)) = &mut self.dialog {
             let all = CaseChange::ALL;
@@ -384,11 +381,10 @@ impl AppState {
         }
     }
 
-    /// Enter: every name changed, unless any of them cannot be, which keeps
-    /// the dialog open on the table that says why. Names that go to where
-    /// another one is leaving - `a` to `b` while `b` goes to `c`, or two
-    /// swapped - are moved to a name of their own first and then on, so
-    /// that none is written over on the way.
+    /// Enter: rename everything, unless any name is impossible, which keeps the
+    /// dialog open on the table showing why. Names moving to where another is
+    /// leaving - `a` to `b` while `b` goes to `c`, or swaps - go through a
+    /// scratch name first, so none is overwritten on the way.
     pub fn apply_multi_rename(&mut self) {
         let Some(Dialog::MultiRename(rename)) = &self.dialog else {
             return;
@@ -428,7 +424,7 @@ impl AppState {
             }
         }
         self.feed_follow(&moves[..renamed]);
-        // The cursor stays on the entry it was on, under its new name.
+        // The cursor stays on its entry, under the new name.
         let side = self.active_side;
         let panel = self.panel(side);
         let (children, state, dir) = (&panel.children, &panel.state, &panel.dir);
@@ -448,7 +444,7 @@ impl AppState {
 }
 
 impl AppState {
-    /// Renames done, kept for Ctrl+Z to put back.
+    /// Journal the renames done, for Ctrl+Z.
     pub(crate) fn journal_renames(&mut self, moves: &[(PathBuf, PathBuf)]) {
         let steps: Vec<Done> = moves
             .iter()
@@ -463,20 +459,20 @@ impl AppState {
     }
 }
 
-/// Every one of `moves` renamed, through scratch names when one goes to
-/// where another is leaving. The error comes with how many were done.
+/// Rename all of `moves`, through scratch names when one goes where another is
+/// leaving. The error comes with how many were done.
 pub(super) fn rename_all(moves: &[(PathBuf, PathBuf)]) -> Result<(), (usize, std::io::Error)> {
-    // On a filesystem that does not tell case apart, `b` is in the way
-    // of `a` going to `B` until it has gone itself.
+    // On a case-insensitive filesystem, `b` blocks `a` going to `B` until it
+    // has moved itself.
     let sources: HashSet<OsString> = moves.iter().map(|(from, _)| fold_for_fs(from)).collect();
     let chained = moves.iter().any(|(from, to)| to != from && sources.contains(&fold_for_fs(to)));
     if chained { rename_through_scratch(moves) } else { rename_each(moves) }
 }
 
-/// `from` to `to`, refused when something else is there already. The preview
-/// has said nothing is, but it tells names apart as the system usually does,
-/// and a drive may not: a FAT stick on Linux takes `ax` and `Ax` for one
-/// name, and a rename would write over the one that got there first.
+/// Rename `from` to `to`, refusing if something is already there. The preview
+/// found nothing, but it compares names the usual way, and a drive may not: a
+/// FAT stick on Linux treats `ax` and `Ax` as one name, and a rename would
+/// overwrite whichever came first.
 fn rename_unless_taken(from: &Path, to: &Path) -> std::io::Result<()> {
     if path_exists(to) && !crate::fs_ops::is_same_entry(from, to) {
         return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, t!("{path} already exists", path = to.display())));
@@ -484,8 +480,8 @@ fn rename_unless_taken(from: &Path, to: &Path) -> std::io::Result<()> {
     crate::fs_ops::rename_path(from.to_path_buf(), to.to_path_buf())
 }
 
-/// Each straight to its new name, stopping at the first that fails. The
-/// error comes with how many were done.
+/// Each straight to its new name, stopping at the first failure. The error
+/// comes with how many were done.
 fn rename_each(moves: &[(PathBuf, PathBuf)]) -> Result<(), (usize, std::io::Error)> {
     for (done, (from, to)) in moves.iter().enumerate() {
         rename_unless_taken(from, to).map_err(|e| (done, e))?;
@@ -493,11 +489,11 @@ fn rename_each(moves: &[(PathBuf, PathBuf)]) -> Result<(), (usize, std::io::Erro
     Ok(())
 }
 
-/// Each to a name nothing has first, then all of them on to their new
-/// ones. One that fails on the way out puts back those already moved. One
-/// that fails on the way in puts the rest back only where their old names
-/// are still free - rename would write over whatever has moved in - and
-/// leaves any other under its scratch name, to be seen and seen to.
+/// Each to an unused name first, then all on to their new ones. A failure on
+/// the way out restores those already moved. A failure on the way in restores
+/// the rest only where their old names are still free - rename would overwrite
+/// whatever moved in - leaving others under their scratch names, to be noticed
+/// and fixed.
 fn rename_through_scratch(moves: &[(PathBuf, PathBuf)]) -> Result<(), (usize, std::io::Error)> {
     let mut parked: Vec<(PathBuf, &PathBuf, &PathBuf)> = Vec::new();
     for (index, (from, to)) in moves.iter().enumerate() {
@@ -540,14 +536,14 @@ mod tests {
     fn patterns_take_the_name_the_extension_and_a_counter() {
         assert_eq!(named("photo.JPG", 0, "[N].[E]"), "photo.JPG");
         assert_eq!(named("archive.tar.gz", 0, "[N]-old.[E]"), "archive.tar-old.gz");
-        // No extension, and no dot left behind for it.
+        // No extension, and no dot left for it.
         assert_eq!(named("Makefile", 0, "[N].[E]"), "Makefile");
         assert_eq!(named(".bashrc", 0, "[N].[E]"), ".bashrc");
-        // An extension with nothing in it keeps its dot.
+        // An empty extension keeps its dot.
         assert_eq!(named("file.", 0, "[N].[E]"), "file.");
         assert_eq!(named("file.", 0, "[N]_old.[E]"), "file_old.");
         assert_eq!(named("x.txt", 0, "[E]_[N]"), "txt_x");
-        // Letters by their place, counted from 1, cut short at the end.
+        // Letters by position, from 1, cut short at the end.
         assert_eq!(named("abcdefg.txt", 0, "[N2-4]"), "bcd");
         assert_eq!(named("abcdefg.txt", 0, "[N5-]"), "efg");
         assert_eq!(named("abcdefg.txt", 0, "[N3]"), "c");
@@ -563,15 +559,15 @@ mod tests {
         assert_eq!(named("a.txt", 0, "[C:255]").len(), 255);
         assert_eq!(named("a.txt", 0, "[C:256]"), "[C:256]");
         assert_eq!(named("a.txt", 0, "[C:99999999999]"), "[C:99999999999]");
-        // What is not a token is kept as written.
+        // A non-token is kept as written.
         assert_eq!(named("a.txt", 0, "[N] [x] [N0] [C+] [unclosed"), "a [x] [N0] [C+] [unclosed");
-        // A bracket of the name's own around a token.
+        // A literal bracket around a token.
         assert_eq!(named("a.txt", 2, "[[C]] [N]"), "[3] a");
         assert_eq!(named("a.txt", 0, "[x[N]]"), "[xa]");
     }
 
-    /// What the file says of itself goes where its token is, made fit for
-    /// a name; a token for nothing there is left as written.
+    /// The file's metadata fills its token, made name-safe; a token for missing
+    /// metadata is left as written.
     #[test]
     fn metadata_tokens_fill_from_the_file() {
         let lookup = |key: &str| match key {
@@ -586,8 +582,8 @@ mod tests {
         assert_eq!(named("[Pdf:title]x"), "x");
     }
 
-    /// A file that does not say what the pattern asks of it is refused, not
-    /// renamed to what is left - `.jpg`, for a picture with no EXIF.
+    /// A file lacking the metadata the pattern asks for is refused, not renamed
+    /// to what is left - `.jpg`, for a picture without EXIF.
     #[test]
     fn a_file_without_the_metadata_asked_for_is_refused() {
         let dir = std::env::temp_dir().join(format!("fm84-rename-meta-{}", std::process::id()));
@@ -616,10 +612,10 @@ mod tests {
         assert_eq!(new_name("hELLO wORLD.md", 0, "[N]", "", "", CaseChange::First), "Hello world");
         assert_eq!(new_name("it's done", 0, "[N]", "", "", CaseChange::Title), "It's Done");
     }
-    /// A rename never writes over what is at its new name: where the preview
-    /// could not see two clash - on a drive that does not tell case apart,
-    /// or names alike but for how their accents are made up - the second is
-    /// refused, and what the first put there stays.
+    /// A rename never overwrites what is at its new name: where the preview
+    /// could not see a clash - on a case-insensitive drive, or names differing
+    /// only in how accents are composed - the second is refused, and the first
+    /// stays.
     #[test]
     fn a_rename_never_writes_over_another() {
         let dir = std::env::temp_dir().join(format!("fm84-rename-no-clobber-{}", std::process::id()));
@@ -640,9 +636,8 @@ mod tests {
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
-    /// Two names that are not valid UTF-8 read alike as text, but are not the
-    /// same name: left as they are, they are in nobody's way, and the rest
-    /// can still be renamed.
+    /// Two non-UTF-8 names that read alike as text are still different names:
+    /// left unchanged, they block nobody, and the rest can still be renamed.
     #[cfg(unix)]
     #[test]
     fn names_alike_only_as_text_do_not_clash() {

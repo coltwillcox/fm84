@@ -1,11 +1,11 @@
-//! Alt+N's and Alt+Shift+N's popups: the fm84s found listening, to pick
-//! one to send to; and this one listening, with who is asking or sending.
+//! Alt+N and Alt+Shift+N popups: the fm84s listening, to pick one to send
+//! to; and this one listening, with who is asking or sending.
 
 use super::*;
 use crate::app::{ListenView, PickView};
 
-/// Alt+Shift+N: who this machine is to the others, where what they send
-/// goes, and how it is going - or the question to a sender asking.
+/// Alt+Shift+N: this machine's name, where received files go, the progress,
+/// or a sender's request.
 pub(super) fn render_null_modem_listen(f: &mut ratatui::Frame<'_>, area: Rect, view: &ListenView) {
     let popup_area = popup_rect(40, area);
     let block = Block::default()
@@ -60,8 +60,8 @@ pub(super) fn render_null_modem_listen(f: &mut ratatui::Frame<'_>, area: Rect, v
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// Alt+N: the fm84s listening, by who each is and where what is sent goes,
-/// as they are heard from - and how much is to go.
+/// Alt+N: the fm84s listening, their names and where files go, as they are
+/// found, and how much is to send.
 pub(super) fn render_null_modem_pick(f: &mut ratatui::Frame<'_>, area: Rect, view: &PickView) {
     let popup_area = popup_rect(50, area);
     let title = format!(" {} ", t!("Null modem"));

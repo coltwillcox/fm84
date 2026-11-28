@@ -5,21 +5,21 @@ use std::io::{Write, stdout};
 use std::path::Path;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-/// Width in terminal columns, which is what the layout needs. Not the byte
-/// length, and not the character count either: CJK characters take two columns.
+/// Width in terminal columns, as the layout needs. Not the byte length, nor the
+/// character count: CJK characters take two columns.
 pub fn display_width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
-/// A byte count as the panels write it, rounded to a whole number of KiB,
-/// MiB and so on - or of kB, MB, when F11 asks for powers of 1000.
+/// A byte count as the panels show it, rounded to whole KiB, MiB and so on (kB,
+/// MB when F11 picks powers of 1000).
 pub fn format_size(bytes: u64) -> String {
     let (step, units) = if crate::display::decimal_sizes() { (1000.0, DECIMAL_UNITS) } else { (1024.0, UNITS) };
     let mut size = bytes as f64;
     let mut unit_index = 0;
 
-    // Rounded before it is compared: 1023.6 KiB is written as a whole number,
-    // and as one it is the next unit up - not "1024 KiB".
+    // Rounded before comparing: 1023.6 KiB rounds to a whole number, which is
+    // the next unit up - not "1024 KiB".
     while size.round() >= step && unit_index < units.len() - 1 {
         size /= step;
         unit_index += 1;
@@ -28,10 +28,9 @@ pub fn format_size(bytes: u64) -> String {
     format!("{:.0} {}", size, units[unit_index])
 }
 
-/// A time on the local clock, or None for one so far off that a calendar
-/// cannot hold it: before the year 1 or after 9999. A file can carry one -
-/// tmpfs keeps any second there is - and the date library gives up on it,
-/// ending fm84, where nothing could be said of it anyway.
+/// A local time, or None for one beyond the calendar: before year 1 or after
+/// 9999. A file can carry one - tmpfs keeps any second - and the date library
+/// would panic on it, ending fm84, with nothing useful to show anyway.
 pub fn local_time(time: std::time::SystemTime) -> Option<chrono::DateTime<chrono::Local>> {
     // From 0001-01-01 to the end of 9999, in seconds from 1970.
     const RANGE: std::ops::RangeInclusive<i64> = -62_135_596_800..=253_402_300_799;
@@ -49,18 +48,18 @@ pub fn local_time(time: std::time::SystemTime) -> Option<chrono::DateTime<chrono
     chrono::DateTime::from_timestamp(seconds, nanoseconds).map(|utc| utc.with_timezone(&chrono::Local))
 }
 
-/// A modification time as the Modified column writes it. `now` is passed in
-/// so a relative date can be tested, and so one frame measures every row from
-/// the same moment.
+/// A modified time as the Modified column shows it. `now` is passed in so
+/// relative dates are testable, and so one frame measures every row from the
+/// same moment.
 pub fn format_modified(time: std::time::SystemTime, format: crate::options::DateFormat, now: std::time::SystemTime) -> String {
     use crate::options::DateFormat;
     match format {
-        // A time no calendar holds is not known.
+        // A time beyond the calendar is unknown.
         DateFormat::Short => local_time(time).map_or_else(|| "?".to_string(), |local| local.format("%d/%m/%y %H:%M").to_string()),
         DateFormat::Iso => local_time(time).map_or_else(|| "?".to_string(), |local| local.format("%Y-%m-%d %H:%M").to_string()),
         DateFormat::Relative => {
-            // A time ahead of the clock - a file from a machine set a little
-            // fast - reads as just now rather than as a negative age.
+            // A future time - a file from a machine with a fast clock - reads
+            // as just now instead of a negative age.
             let seconds = now.duration_since(time).map_or(0, |age| age.as_secs());
             match seconds {
                 0..60 => t!("just now").to_string(),
@@ -77,10 +76,9 @@ pub fn format_modified(time: std::time::SystemTime, format: crate::options::Date
     }
 }
 
-/// A time to the second, for the detail lines under the panels, in the
-/// order F11's date format puts day, month and year. Relative has no exact
-/// form of its own, and the column already says how long ago; the detail
-/// gives the time itself, as the short form does.
+/// A time to the second, for the detail lines, with day, month and year in
+/// F11's date order. Relative has no exact form, and the column already gives
+/// the age; the detail gives the time itself, as the short form does.
 pub fn format_exact(time: std::time::SystemTime, format: crate::options::DateFormat) -> String {
     use crate::options::DateFormat;
     let Some(local) = local_time(time) else {
@@ -92,8 +90,7 @@ pub fn format_exact(time: std::time::SystemTime, format: crate::options::DateFor
     }
 }
 
-/// A byte count with its thousands marked off, so a long figure can be read at
-/// a glance rather than counted.
+/// A byte count with thousands separators, so a long figure reads at a glance.
 pub fn grouped(value: u64) -> String {
     let digits = value.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
@@ -106,11 +103,10 @@ pub fn grouped(value: u64) -> String {
     out
 }
 
-/// The system clipboard as text, read by whichever of the desktop's own
-/// programs for it there is - OSC 52 only writes, as most terminals will not
-/// let a program read the clipboard through them. None where none of them
-/// is, or none answers in time, or what is on the clipboard is not text, or
-/// is longer than `most` bytes: over SSH, say, or with a picture copied.
+/// The system clipboard as text, read via whichever desktop clipboard tool
+/// exists - OSC 52 only writes, as most terminals do not let programs read the
+/// clipboard. None if no tool exists or answers in time, or the clipboard is
+/// not text or exceeds `most` bytes: over SSH, say, or with a picture copied.
 pub fn read_system_clipboard(most: usize) -> Option<String> {
     // Not from a test, which would read whatever its runner last copied.
     if cfg!(test) {
@@ -120,9 +116,9 @@ pub fn read_system_clipboard(most: usize) -> Option<String> {
     paste_commands(present("WAYLAND_DISPLAY"), present("DISPLAY")).into_iter().find_map(|command| run_paste(command, most, std::time::Duration::from_secs(2)))
 }
 
-/// The programs that print the system clipboard as text, likeliest first:
-/// the system's own on macOS and Windows; on Wayland its own, then X11's
-/// for a desktop running both.
+/// The programs printing the system clipboard as text, likeliest first: the
+/// system's own on macOS and Windows; on Wayland its own, then X11's for
+/// desktops running both.
 pub fn paste_commands(wayland: bool, x11: bool) -> Vec<&'static [&'static str]> {
     let mut commands: Vec<&'static [&'static str]> = Vec::new();
     if cfg!(target_os = "macos") {
@@ -141,17 +137,17 @@ pub fn paste_commands(wayland: bool, x11: bool) -> Vec<&'static [&'static str]> 
     commands
 }
 
-/// What `command` prints, as text, when it ends well within `wait` having
-/// printed no more than `most` bytes of UTF-8. One still going by then is
-/// stopped: a clipboard owner that has hung would otherwise hold this up.
+/// `command`'s output as text, when it exits within `wait` having printed at
+/// most `most` bytes of UTF-8. Still running by then, it is killed: a hung
+/// clipboard owner would otherwise block this.
 pub fn run_paste(command: &[&str], most: usize, wait: std::time::Duration) -> Option<String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let (program, args) = command.split_first()?;
     let mut child = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let stdout = child.stdout.take()?;
-    // Read as it comes, so a long clipboard cannot fill the pipe and leave
-    // the program waiting on us while we wait on it.
+    // Read as it comes, so a long clipboard cannot fill the pipe and deadlock
+    // us with the program.
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = stdout.take(most as u64 + 1).read_to_end(&mut bytes);
@@ -166,7 +162,7 @@ pub fn run_paste(command: &[&str], most: usize, wait: std::time::Duration) -> Op
                     return None;
                 }
                 let text = String::from_utf8(bytes).ok()?;
-                // PowerShell ends what it prints with a line end of its own.
+                // PowerShell ends its output with its own line end.
                 return Some(if cfg!(windows) { text.strip_suffix("\r\n").map(str::to_string).unwrap_or(text) } else { text });
             }
             Ok(None) if started.elapsed() < wait => std::thread::sleep(std::time::Duration::from_millis(10)),
@@ -179,10 +175,9 @@ pub fn run_paste(command: &[&str], most: usize, wait: std::time::Duration) -> Op
     }
 }
 
-/// One word of a command from F11, with each `{}` in it standing for `value`.
-/// Built as an OsString rather than with str::replace, which would need the
-/// path as text: a name that is not valid UTF-8 would come out with a
-/// replacement character in it, naming a file that is not there.
+/// One word of an F11 command, with each `{}` replaced by `value`. Built as an
+/// OsString instead of with str::replace, which needs the path as text: a
+/// non-UTF-8 name would gain a replacement character and name a missing file.
 pub fn substitute(word: &str, value: &OsStr) -> OsString {
     let mut pieces = word.split("{}");
     let mut out = OsString::from(pieces.next().unwrap_or_default());
@@ -193,12 +188,12 @@ pub fn substitute(word: &str, value: &OsStr) -> OsString {
     out
 }
 
-/// Ask the terminal to put `text` on the system clipboard (OSC 52). Terminals
-/// without support ignore it, and it travels over SSH, which is why this is
-/// preferred to linking a platform clipboard library.
+/// Ask the terminal to set the system clipboard to `text` (OSC 52).
+/// Unsupporting terminals ignore it, and it works over SSH, which is why it
+/// beats linking a platform clipboard library.
 pub fn set_system_clipboard(text: &str) {
-    // Not from a test: the terminal running it would take the escape, and
-    // the clipboard of whoever ran the tests would change under them.
+    // Not from a test: the terminal running it would take the escape, and the
+    // tester's clipboard would change.
     if cfg!(test) || text.len() > OSC52_MAX_BYTES {
         return;
     }
@@ -207,7 +202,7 @@ pub fn set_system_clipboard(text: &str) {
     let _ = out.flush();
 }
 
-/// Minimal base64, needed only for the escape above.
+/// Minimal base64, only for the escape above.
 fn base64(input: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -242,8 +237,8 @@ mod base64_tests {
 }
 
 /// Expand tabs and neutralise control characters. Files can contain escape
-/// sequences - a lossy text view of a binary almost certainly does - and
-/// passing those through to the terminal would execute them.
+/// sequences - a lossy view of a binary almost surely does - and passing them
+/// to the terminal would execute them.
 pub fn printable_line(line: &str) -> String {
     let mut text = String::with_capacity(line.len());
     for character in line.chars() {
@@ -259,7 +254,7 @@ pub fn printable_line(line: &str) -> String {
 }
 
 /// Columns one character takes as printable_line draws it: a tab expanded, a
-/// control character as the one '.' put in its place, and a wide one as two.
+/// control character as its replacement '.', and a wide one as two.
 pub fn char_display_width(character: char) -> usize {
     if character == '\t' {
         crate::display::tab_width()
@@ -270,24 +265,23 @@ pub fn char_display_width(character: char) -> usize {
     }
 }
 
-/// Width of a line as the viewer draws it: tabs expanded, columns not bytes.
+/// A line's width as the viewer draws it: tabs expanded, columns not bytes.
 pub fn line_display_width(line: &str) -> usize {
     line.chars().map(char_display_width).sum()
 }
 
-/// The column the character at `char_col` is drawn in, from the start of the
-/// line - what horizontal scrolling counts in. Not the character index: a
-/// line of CJK text is drawn twice as wide as it is long.
+/// The drawn column of the character at `char_col` - what horizontal scrolling
+/// counts in. Not the character index: CJK text is twice as wide as long.
 pub fn display_column(line: &str, char_col: usize) -> usize {
     line.chars().take(char_col).map(char_display_width).sum()
 }
 
-/// The colour hashed from an extension, for a light background or a dark one.
+/// The colour hashed from an extension, for a light or dark background.
 pub fn extension_color(ext: &str, light: bool) -> Color {
-    // Simple hash of extension bytes.
+    // A simple hash of the extension's bytes.
     let hash: u32 = ext.bytes().fold(5381u32, |h, b| h.wrapping_mul(33).wrapping_add(b as u32));
-    // Derive hue 0..360, keeping saturation and lightness high for a bright
-    // look on a dark background - or low enough to read on a light one.
+    // Hue from 0 to 360, with high saturation and lightness for a bright look
+    // on dark backgrounds - or low enough to read on light ones.
     let hue: f64 = (hash % 360) as f64;
     let (saturation, lightness): (f64, f64) = if light { (0.75, 0.32) } else { (0.7, 0.7) };
     // HSL to RGB.
@@ -305,12 +299,12 @@ pub fn extension_color(ext: &str, light: bool) -> Color {
     Color::Rgb(((r1 + m) * 255.0) as u8, ((g1 + m) * 255.0) as u8, ((b1 + m) * 255.0) as u8)
 }
 
-/// A name as it is safe to draw. A file name can hold any byte but '/' and NUL,
-/// escape sequences and tabs among them, and what a widget is given goes to the
-/// terminal as it is: a name carrying an escape sequence would recolour the
-/// screen, move the cursor or clear it, and a tab would shift everything drawn
-/// after it out of its column. Control characters become '.', as they do in the
-/// viewer, and one column stays one column so the layout still adds up.
+/// A name made safe to draw. A file name can hold any byte but '/' and NUL,
+/// escape sequences and tabs included, and widgets pass text to the terminal as
+/// is: an escape sequence would recolour the screen, move the cursor or clear
+/// it, and a tab would push everything after it out of column. Control
+/// characters become '.', as in the viewer, keeping one column per column so
+/// the layout adds up.
 pub fn printable_name(name: &str) -> String {
     if !name.chars().any(char::is_control) {
         return name.to_string();
@@ -318,11 +312,11 @@ pub fn printable_name(name: &str) -> String {
     name.chars().map(|character| if character.is_control() { '.' } else { character }).collect()
 }
 
-/// Shorten a path to the last `n` columns, marking the cut with "...". Walks
-/// back a character at a time: slicing to a byte offset splits multi-byte
-/// characters and panics.
+/// Shorten a path to its last `n` columns, marking the cut with "...". Walks
+/// back by character: slicing at a byte offset splits multi-byte characters and
+/// panics.
 pub fn limit_path_string(path: &Path, n: usize) -> String {
-    // A directory's own name is as free as a file's, and this is what draws it.
+    // A directory's name is as unrestricted as a file's, and this draws it.
     let path_string = printable_name(&path.display().to_string());
     if display_width(&path_string) <= n {
         return path_string;
@@ -346,9 +340,8 @@ pub fn limit_path_string(path: &Path, n: usize) -> String {
 mod text_tests {
     use super::*;
 
-    /// A time so far off the clock cannot write it - a file on tmpfs, which
-    /// keeps any second there is, touched to the year 318857 - is written
-    /// as not known, in every way a time is written, rather than ending fm84.
+    /// A time beyond the clock's range - a tmpfs file touched to the year
+    /// 318857 - is shown as unknown in every format, instead of crashing fm84.
     #[test]
     fn a_time_past_what_the_clock_can_write_is_not_known() {
         use crate::options::DateFormat;
@@ -369,7 +362,7 @@ mod text_tests {
 
     #[test]
     fn a_size_is_rounded_to_the_largest_unit_under_it() {
-        // Binary, as F11 starts out; no test turns decimal on.
+        // Binary, F11's default; no test turns decimal on.
         assert_eq!(format_size(0), "0 B");
         assert_eq!(format_size(1023), "1023 B");
         assert_eq!(format_size(1024), "1 KiB");
@@ -377,7 +370,7 @@ mod text_tests {
         assert_eq!(format_size(3 << 30), "3 GiB");
         // Past the last unit the figure just grows.
         assert_eq!(format_size(1u64 << 50), "1024 TiB");
-        // What rounds up to a whole unit is written in it.
+        // What rounds up to a whole unit is shown in it.
         assert_eq!(format_size(1024 * 1024 - 1), "1 MiB");
         assert_eq!(format_size(1023 * 1024 + 600), "1 MiB");
         assert_eq!(format_size(1023 * 1024 + 400), "1023 KiB");
@@ -406,10 +399,10 @@ mod text_tests {
         let path = Path::new("/home/user/projects");
         assert_eq!(limit_path_string(path, 40), "/home/user/projects");
         assert_eq!(limit_path_string(path, 8), "...projects");
-        // Wide characters are counted by the columns they take, and never cut.
+        // Wide characters count by their columns, and are never cut.
         assert_eq!(limit_path_string(Path::new("/日本語"), 4), "...本語");
         assert_eq!(limit_path_string(Path::new("/日本語"), 5), "...本語");
-        // A control character in it is made safe before it is measured.
+        // Control characters are made safe before measuring.
         assert_eq!(limit_path_string(Path::new("/tmp/a\x1bb"), 3), "...a.b");
     }
 
@@ -422,7 +415,7 @@ mod text_tests {
 
     #[test]
     fn a_line_is_made_safe_to_draw_and_measured_as_drawn() {
-        // A tab is four columns until F11 says otherwise.
+        // A tab is four columns unless F11 says otherwise.
         assert_eq!(printable_line("a\tb"), "a    b");
         assert_eq!(printable_line("\x1b[31mred"), ".[31mred");
         assert_eq!(line_display_width("a\tb"), 6);
@@ -455,7 +448,7 @@ mod format_tests {
         assert_eq!(ago(86_400 * 29), "29 days ago");
         assert_eq!(ago(86_400 * 60), "2 mo ago");
         assert_eq!(ago(86_400 * 800), "2 yr ago");
-        // Ahead of the clock.
+        // In the future.
         assert_eq!(format_modified(now + Duration::from_secs(90), DateFormat::Relative, now), "just now");
     }
 
@@ -503,8 +496,8 @@ mod column_tests {
     fn a_column_counts_what_each_character_is_drawn_as() {
         assert_eq!(display_column("abc", 2), 2);
         assert_eq!(display_column("日本語", 2), 4);
-        // A tab is four columns until F11 says otherwise, and a control
-        // character the one '.' drawn in its place.
+        // A tab is four columns unless F11 says otherwise, and a control
+        // character is the one '.' drawn for it.
         assert_eq!(display_column("\tx", 1), 4);
         assert_eq!(display_column("\x1bx", 1), 1);
         assert_eq!(display_column("ab", 10), 2);
@@ -527,8 +520,8 @@ mod paste_tests {
         assert!(first(false, false).is_empty());
     }
 
-    /// What a program prints, as text; nothing from one that fails, prints
-    /// too much or too little UTF-8, is not there, or does not end in time.
+    /// A program's output as text; nothing if it fails, prints too much or
+    /// non-UTF-8, is missing, or does not exit in time.
     #[cfg(unix)]
     #[test]
     fn a_paste_is_what_was_printed_in_time() {

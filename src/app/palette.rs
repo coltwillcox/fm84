@@ -1,23 +1,22 @@
-//! Ctrl+P, the command palette: every action of the panels with its
-//! key, narrowed as words are typed, and Enter runs the one chosen - by
-//! pressing its key, so it does just what the key does and nothing here
-//! can fall out of step with it.
+//! Ctrl+P, the command palette: every panel action with its key, narrowed as
+//! words are typed. Enter runs the chosen one by pressing its key, so it does
+//! exactly what the key does and cannot fall out of step.
 //!
-//! Each is said as F1 says it, key first, in the language shown; a line of
-//! F1 that tells of two keys at once is said here as two.
+//! Each is worded as F1 words it, key first, in the current language; an F1
+//! line covering two keys appears here as two.
 
 use super::*;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-/// One action: how it is shown, and the key that does it.
+/// One action: its label and its key.
 #[derive(Clone, Copy, Debug)]
 pub struct Command {
     pub text: &'static str,
     pub key: KeyEvent,
 }
 
-/// The palette open: what is typed, the commands it lets through - by their
-/// place in `all` - and the one the cursor is on among them.
+/// The open palette: the typed text, the commands it lets through (indices into
+/// `all`), and the one under the cursor.
 pub struct PaletteView {
     pub input: TextInput,
     all: Vec<Command>,
@@ -37,9 +36,9 @@ impl PaletteView {
         self.shown.iter().map(|&at| &self.all[at])
     }
 
-    /// Narrow to the commands with every word typed somewhere in them, in
-    /// any order, smart case as Find is: all in lower case matches either.
-    /// The cursor goes back to the first.
+    /// Narrow to commands containing every typed word, in any order, smart case
+    /// as in Find: all lower case matches either case. The cursor returns to
+    /// the first.
     fn narrow(&mut self) {
         let words: Vec<&str> = self.input.text.split_whitespace().collect();
         self.shown = (0..self.all.len()).filter(|&at| command_matches(self.all[at].text, &words)).collect();
@@ -47,7 +46,7 @@ impl PaletteView {
     }
 }
 
-/// Whether `text` has each of `words` in it, smart case.
+/// Whether `text` contains each of `words`, smart case.
 pub fn command_matches(text: &str, words: &[&str]) -> bool {
     let fold = !words.iter().any(|word| word.chars().any(char::is_uppercase));
     let folded = |text: &str| -> String { if fold { text.chars().map(crate::find::fold_char).collect() } else { text.to_string() } };
@@ -60,14 +59,14 @@ impl AppState {
         self.dialog = Some(Dialog::Palette(Box::new(PaletteView::new())));
     }
 
-    /// The field changed: the list narrowed to it.
+    /// The field changed: narrow the list.
     pub fn palette_typed(&mut self) {
         if let Some(Dialog::Palette(view)) = &mut self.dialog {
             view.narrow();
         }
     }
 
-    /// Up or Down by `delta`, held to the list's ends.
+    /// Up or Down by `delta`, clamped to the list.
     pub fn move_palette_cursor(&mut self, delta: isize) {
         if let Some(Dialog::Palette(view)) = &mut self.dialog {
             let last = view.shown.len().saturating_sub(1);
@@ -75,9 +74,8 @@ impl AppState {
         }
     }
 
-    /// Enter: the palette put away, and the key of the command chosen given
-    /// back to be pressed. None, and the palette left open, with nothing
-    /// shown to choose.
+    /// Enter: close the palette and return the chosen command's key to press.
+    /// None, and the palette stays open, when nothing is shown.
     pub fn take_palette_key(&mut self) -> Option<KeyEvent> {
         let Some(Dialog::Palette(view)) = &self.dialog else {
             return None;
@@ -173,8 +171,8 @@ pub fn commands() -> Vec<Command> {
 mod tests {
     use super::*;
 
-    /// Every word, in any order, anywhere; lower case matches either case,
-    /// a capital only itself.
+    /// Every word, any order, anywhere; lower case matches either case, a
+    /// capital only itself.
     #[test]
     fn words_narrow_in_any_order_smart_case() {
         let text = "Alt+D - Find duplicate files";
@@ -187,8 +185,8 @@ mod tests {
         assert!(!command_matches(text, &["find", "tabs"]));
     }
 
-    /// The key each command presses as its words name it - so the palette
-    /// can never say one key and press another.
+    /// The key each command presses, as its words name it - so the palette can
+    /// never show one key and press another.
     #[test]
     fn each_command_names_the_key_it_presses() {
         let name = |key: KeyEvent| {

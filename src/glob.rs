@@ -1,45 +1,42 @@
-//! Shell-style patterns, for selecting files by name with + and -, and for
-//! narrowing a panel with Ctrl+S. Small enough to write rather than bring in
-//! a crate for.
+//! Shell-style patterns, for selecting by name with + and -, and for Ctrl+S's
+//! filter. Small enough to write instead of adding a crate.
 
-/// One or more patterns, separated by `;` - "*.jpg;*.png". `*` is any run of
-/// characters, `?` any one, `[abc]` and `[a-z]` one of those, `[!abc]` one
-/// that is not. Unlike the shell's, `*` matches a leading dot too: hidden
-/// files are files like any other here.
+/// One or more patterns separated by `;` - "*.jpg;*.png". `*` is any run of
+/// characters, `?` any one, `[abc]` and `[a-z]` one of those, `[!abc]` one not.
+/// Unlike the shell's, `*` matches a leading dot: hidden files are ordinary
+/// here.
 ///
-/// Smart case, as Find is: all in lower case matches either case, and a
-/// capital anywhere makes the match exact.
+/// Smart case, as in Find: all lower case matches either case, and any capital
+/// makes the match exact.
 ///
-/// A pattern ending in `/` is for directories - `*/` is every one of them -
-/// and one without is for files, so that `+` then Enter on `*` takes the files
-/// and leaves the directories, whose selection would sweep whole trees into
-/// the next copy or delete.
+/// A pattern ending in `/` is for directories - `*/` matches all of them - and
+/// one without is for files, so `+` then Enter on `*` selects the files but not
+/// the directories, whose selection would sweep whole trees into the next copy
+/// or delete.
 ///
-/// Under Ctrl+B a name is a path through the directories below, as
-/// `sub/a.txt`, and a pattern is matched against the file's own name, as
-/// anywhere else: `test_*` is every test file, however deep. One with a `/` before
-/// its end, `src/*.rs`, is about the path, and is matched against all of it;
-/// so is a plain word typed into the filter, which looks anywhere.
+/// Under Ctrl+B a name is a relative path, like `sub/a.txt`, and a pattern
+/// matches the file's own name as elsewhere: `test_*` is every test file,
+/// however deep. One with a `/` before its end, `src/*.rs`, matches the whole
+/// path; so does a plain word typed into the filter, which matches anywhere.
 pub struct Glob {
     patterns: Vec<Pattern>,
     fold: bool,
-    /// A pattern without the `/` takes directories too, as the filter has it.
+    /// A pattern without `/` matches directories too, as in the filter.
     either: bool,
-    /// A path is looked for from the start of any of its names, not only
-    /// the first, as `tar --exclude` looks.
+    /// A path matches from the start of any of its components, not just the
+    /// first, as `tar --exclude` does.
     anywhere: bool,
 }
 
 impl Glob {
-    /// None when there is no pattern in it at all.
+    /// None when there is no pattern at all.
     pub fn new(text: &str) -> Option<Self> {
         Self::parse(text, false, &[])
     }
 
-    /// Ctrl+S's filter, which narrows a panel rather than picking from it: a
-    /// pattern without `/` keeps the directories it matches as well as the
-    /// files, and one with nothing wild in it - `rep` - is looked for
-    /// anywhere in the name, as `*rep*`.
+    /// Ctrl+S's filter, which narrows a panel instead of selecting: a pattern
+    /// without `/` keeps matching directories as well as files, and one with no
+    /// wildcards - `rep` - matches anywhere in the name, as `*rep*`.
     pub fn filter(text: &str) -> Option<Self> {
         let mut plain = Vec::new();
         let widened: Vec<String> = text
@@ -58,17 +55,17 @@ impl Glob {
         Self::parse(&widened.join(";"), true, &plain)
     }
 
-    /// What Pack leaves out, as `tar --exclude` has it: a pattern without
-    /// `/` is for files and directories alike - `.git`, `*.o` - and one
-    /// ending in `/` for directories alone. Nothing is widened: `o` is `o`.
-    /// One with a `/` before its end is looked for anywhere in a path, from
-    /// the start of one of its names: `src/*.rs` leaves out `proj/src/a.rs`.
+    /// What Pack leaves out, as `tar --exclude` has it: a pattern without `/`
+    /// matches files and directories alike - `.git`, `*.o` - and one ending in
+    /// `/` directories only. Nothing is widened: `o` is `o`. One with a `/`
+    /// before its end matches anywhere in a path, from the start of a
+    /// component: `src/*.rs` excludes `proj/src/a.rs`.
     pub fn exclude(text: &str) -> Option<Self> {
         Self::parse(text, true, &[]).map(|glob| Glob { anywhere: true, ..glob })
     }
 
-    /// `plain` says, pattern by pattern, which were plain words widened to
-    /// look anywhere - and so anywhere in a path too.
+    /// `plain` says, per pattern, which were plain words widened to match
+    /// anywhere - and so anywhere in a path too.
     fn parse(text: &str, either: bool, plain: &[bool]) -> Option<Self> {
         let fold = !text.chars().any(char::is_uppercase);
         let patterns: Vec<Pattern> = text
@@ -82,7 +79,7 @@ impl Glob {
             .filter(|(pattern, _)| !pattern.is_empty())
             .enumerate()
             .map(|(index, (pattern, for_dirs))| Pattern {
-                // Either separator, typed, stands for the one the names have.
+                // Either typed separator stands for the one names use.
                 chars: pattern.chars().map(|c| if std::path::is_separator(c) { '/' } else { fold_if(c, fold) }).collect(),
                 for_dirs,
                 whole: pattern.contains(std::path::is_separator) || plain.get(index).copied().unwrap_or(false),
@@ -94,8 +91,8 @@ impl Glob {
     pub fn matches(&self, name: &str, is_dir: bool) -> bool {
         let path: Vec<char> = name.chars().map(|c| if std::path::is_separator(c) { '/' } else { fold_if(c, self.fold) }).collect();
         let leaf = &path[path.iter().rposition(|&c| c == '/').map_or(0, |at| at + 1)..];
-        // Where a whole path may start: its beginning, and with `anywhere`
-        // just past each `/`.
+        // Where a whole path may start: its beginning, and with `anywhere` just
+        // after each `/`.
         let starts: Vec<usize> = std::iter::once(0).chain(path.iter().enumerate().filter(|_| self.anywhere).filter(|(_, c)| **c == '/').map(|(at, _)| at + 1)).collect();
         self.patterns
             .iter()
@@ -107,7 +104,7 @@ struct Pattern {
     chars: Vec<char>,
     /// Ended in `/`: for directories.
     for_dirs: bool,
-    /// Matched against the whole of a path, rather than its last name.
+    /// Matched against the whole path instead of its last component.
     whole: bool,
 }
 
@@ -116,8 +113,8 @@ fn fold_if(c: char, fold: bool) -> char {
 }
 
 /// The usual backtracking match: on a mismatch, let the last `*` take one more
-/// character and carry on from there. Linear in practice, and never worse
-/// than the pattern's length times the name's.
+/// character and continue. Linear in practice, and never worse than the
+/// pattern's length times the name's.
 fn matches(pattern: &[char], name: &[char]) -> bool {
     let (mut p, mut n) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
@@ -142,7 +139,7 @@ fn matches(pattern: &[char], name: &[char]) -> bool {
                             continue;
                         }
                     } else if name[n] == '[' {
-                        // Never closed, so it is only a bracket.
+                        // Never closed, so just a bracket.
                         p += 1;
                         n += 1;
                         continue;
@@ -169,7 +166,7 @@ fn matches(pattern: &[char], name: &[char]) -> bool {
 }
 
 /// Whether `c` is in the class opening at `pattern[open]`, and where the
-/// pattern goes on after it. None when the class is never closed.
+/// pattern continues after it. None when the class is never closed.
 fn class(pattern: &[char], open: usize, c: char) -> Option<(bool, usize)> {
     let mut index = open + 1;
     let negated = matches!(pattern.get(index), Some('!' | '^'));
@@ -180,7 +177,7 @@ fn class(pattern: &[char], open: usize, c: char) -> Option<(bool, usize)> {
     let mut first = true;
     loop {
         let &start = pattern.get(index)?;
-        // A ] straight after the opening is one of the class, not its end.
+        // A ] right after the opening is a member, not the end.
         if start == ']' && !first {
             return Some((hit != negated, index + 1));
         }
@@ -203,10 +200,9 @@ mod tests {
         Glob::new(pattern).unwrap().matches(name, false)
     }
 
-    /// A pattern to leave out with a `/` in it is looked for anywhere in a
-    /// path, from the start of any of its names, as `tar --exclude` looks:
-    /// `src/*.rs` leaves out `proj/src/a.rs`, deep ones too, and not
-    /// `proj/xsrc/a.rs`.
+    /// An exclude pattern containing `/` matches anywhere in a path, from the
+    /// start of any component, as `tar --exclude` does: `src/*.rs` excludes
+    /// `proj/src/a.rs` and deeper ones, but not `proj/xsrc/a.rs`.
     #[test]
     fn a_path_to_leave_out_is_found_anywhere_in_one() {
         let glob = Glob::exclude("src/*.rs").unwrap();
@@ -215,7 +211,7 @@ mod tests {
         assert!(glob.matches("proj/src/deep/b.rs", false));
         assert!(!glob.matches("proj/xsrc/a.rs", false));
         assert!(!glob.matches("proj/src/a.txt", false));
-        // Elsewhere a path is still matched whole.
+        // Elsewhere a path still matches whole.
         assert!(!Glob::new("src/*.rs").unwrap().matches("proj/src/a.rs", false));
     }
 
@@ -287,8 +283,8 @@ mod tests {
         assert!(dirs.matches("old-src", true));
         assert!(!dirs.matches("src", false));
 
-        // Under Ctrl+B: a pattern by the file's own name, one with a / in it
-        // or a plain word by the path.
+        // Under Ctrl+B: a pattern matches the file's own name; one with a / or
+        // a plain word matches the path.
         let sep = std::path::MAIN_SEPARATOR;
         let deep = format!("src{sep}tests{sep}test_one.rs");
         assert!(Glob::filter("test_*").unwrap().matches(&deep, false));

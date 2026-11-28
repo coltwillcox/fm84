@@ -1,58 +1,57 @@
-//! Alt+R: a directory summed up in one popup - what kinds of file take its
-//! room, the largest and the newest, the languages its code is in by lines,
-//! how busy git has been in it the last weeks, and how much of it is a copy
-//! of something else in it.
+//! Alt+R: a directory summed up in one popup - which file kinds take its space,
+//! the largest and newest files, its code's languages by lines, git activity in
+//! recent weeks, and how much is duplicated.
 
 use super::*;
 
-/// Weeks of git that the dossier looks back over.
+/// Weeks of git history the dossier covers.
 pub const DOSSIER_WEEKS: usize = 8;
 
-/// How many of the largest and of the newest files are listed.
+/// How many of the largest and newest files are listed.
 const LISTED: usize = 5;
 
-/// The largest file read for its lines: past it, a file of code is not one
-/// anybody wrote, and reading it would only hold the dossier up.
+/// The largest file whose lines are counted: past it, a code file is not
+/// hand-written, and reading it would only slow the dossier.
 const LINES_UP_TO: u64 = 8 * 1024 * 1024;
 
-/// Directories not looked into: git's own, whose objects would count as
-/// files of no extension and as copies of each other.
+/// Directories skipped: git's own, whose objects would count as extensionless
+/// files and as duplicates of each other.
 const PASSED_BY: [&str; 1] = [".git"];
 
-/// What Alt+R found.
+/// Alt+R's results.
 #[derive(Debug, Default)]
 pub struct Dossier {
     pub dir: PathBuf,
     pub files: u64,
     pub dirs: u64,
     pub bytes: u64,
-    /// Each extension, lower case and empty for none: its bytes and its
-    /// files, the most bytes first.
+    /// Each extension, lower case, empty for none: its bytes and files, most
+    /// bytes first.
     pub kinds: Vec<(String, u64, u64)>,
-    /// The largest files, by their paths from `dir`.
+    /// The largest files, by path from `dir`.
     pub largest: Vec<(PathBuf, u64)>,
-    /// The ones changed last.
+    /// The most recently changed.
     pub newest: Vec<(PathBuf, SystemTime)>,
-    /// Each language: its lines and its files, the most lines first.
+    /// Each language: its lines and files, most lines first.
     pub languages: Vec<(&'static str, u64, u64)>,
-    /// Commits a week, the oldest week first and this one last; None outside
-    /// a repository.
+    /// Commits per week, oldest first and this week last; None outside a
+    /// repository.
     pub weeks: Option<[u32; DOSSIER_WEEKS]>,
-    /// Files with the same content as one already counted, and their bytes.
+    /// Files duplicating one already counted, and their bytes.
     pub copies: u64,
     pub wasted: u64,
 }
 
-/// The dossier on screen, and how far down it is scrolled.
+/// The dossier on screen, and its scroll.
 #[derive(Debug)]
 pub struct DossierView {
     pub dossier: Box<Dossier>,
     pub scroll: usize,
-    /// Rows the popup showed last, for a page up or down.
+    /// Rows the popup last showed, for paging.
     pub room: usize,
 }
 
-/// The language a file is written in, told by its extension.
+/// A file's language, by extension.
 fn language(extension: &str) -> Option<&'static str> {
     Some(match extension {
         "rs" => "Rust",
@@ -100,7 +99,7 @@ fn language(extension: &str) -> Option<&'static str> {
 }
 
 impl AppState {
-    /// Alt+R: the active panel's directory, summed up as a job.
+    /// Alt+R: sum up the active panel's directory, as a job.
     pub fn open_dossier(&mut self) {
         let side = self.active_side;
         if self.refuse_in_archive(side) {
@@ -111,8 +110,8 @@ impl AppState {
     }
 }
 
-/// The worker thread behind Alt+R. The walk is counted in nothing; then
-/// the bar counts the bytes read, for the copies and for the lines.
+/// The worker behind Alt+R. The walk is not counted; then the bar counts bytes
+/// read, for duplicates and lines.
 fn run_dossier(dir: PathBuf, mut progress: JobProgress<'_>) {
     let mut dossier = Dossier { dir: dir.clone(), ..Default::default() };
     let mut kinds: HashMap<String, (u64, u64)> = HashMap::new();
@@ -138,7 +137,7 @@ fn run_dossier(dir: PathBuf, mut progress: JobProgress<'_>) {
             }
             continue;
         }
-        // A file with several names is counted once; a link is not a file.
+        // A hard-linked file counts once; a link is not a file.
         if !metadata.is_file() || !super::duplicates::first_name(&metadata, &mut seen) {
             continue;
         }
@@ -200,9 +199,9 @@ fn run_dossier(dir: PathBuf, mut progress: JobProgress<'_>) {
     progress.finish(Ok(Transfer::Done));
 }
 
-/// The lines of a file, as wc -l counts them, with one more for a last line
-/// that has no newline. Counted onto the bar as read; one that cannot be
-/// read has none. None when the job was stopped.
+/// A file's lines as wc -l counts them, plus one for a last line without a
+/// newline. Counted onto the bar as read; an unreadable file has none. None
+/// when the job was stopped.
 fn count_lines(path: &Path, progress: &mut JobProgress<'_>) -> Option<u64> {
     use std::io::Read;
     let Ok(mut file) = std::fs::File::open(path) else {
@@ -224,8 +223,8 @@ fn count_lines(path: &Path, progress: &mut JobProgress<'_>) -> Option<u64> {
     Some(lines + u64::from(last != b'\n'))
 }
 
-/// Commits counted into the week each was made in, back from `now`: the
-/// last of them this week, the first the week `DOSSIER_WEEKS - 1` before.
+/// Commits counted into their week, back from `now`: the last week is this one,
+/// the first is `DOSSIER_WEEKS - 1` weeks before.
 fn by_week(times: &[i64], now: SystemTime) -> [u32; DOSSIER_WEEKS] {
     const WEEK: i64 = 7 * 24 * 60 * 60;
     let now = now.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);

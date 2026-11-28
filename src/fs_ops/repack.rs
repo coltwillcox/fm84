@@ -1,9 +1,8 @@
-//! Writing into an archive - what is copied or moved in, deleted from it or
-//! made in it - by writing the archive again beside itself and putting it in
-//! its place whole, as Pack does. What stays is carried across as it is: a
-//! zip's entries copied still compressed, a tar's with their headers, a 7z's
-//! read out of its stream as the new one is written. A cancel, or a failure,
-//! leaves the archive as it was.
+//! Writing into an archive - copying or moving in, deleting, creating - by
+//! rewriting the archive beside itself and moving it into place whole, as Pack
+//! does. Kept entries are carried over as they are: a zip's copied still
+//! compressed, a tar's with their headers, a 7z's streamed out of the old one
+//! as the new one is written. A cancel or failure leaves the archive unchanged.
 
 use super::pack::{Compressor, Counted, Lazy, MemberKind, PackPlan, Shared, append_tar, append_zip, gather_7z, plan_named, sevenz_mode, sevenz_writer, text_name, zip_time};
 use super::transfer::place;
@@ -12,64 +11,63 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 
-/// What is to change in an archive. Every path is from its root.
+/// What changes in an archive. Every path is from its root.
 #[derive(Clone, Debug, Default)]
 pub struct Repack {
-    /// Taken out, with everything under them.
+    /// Removed, with everything under them.
     pub remove: Vec<PathBuf>,
-    /// Put in from the disk: each source, and the name it goes in under.
+    /// Added from disk: each source, and its name inside.
     pub add: Vec<(PathBuf, PathBuf)>,
-    /// Made new and empty: a directory, or a file.
+    /// Created empty: a directory, or a file.
     pub make: Vec<(PathBuf, bool)>,
 }
 
-/// The format an archive is written back in, or why it cannot be: a git
-/// commit is history.
+/// The format an archive is rewritten in, or why it cannot be: a git commit is
+/// history.
 pub fn writable_format(archive: &Path) -> Result<PackFormat, String> {
     PackFormat::of(archive).ok_or_else(|| t!("Archives are read-only").to_string())
 }
 
-/// Everything a rewrite needs, worked out before a byte is written.
+/// Everything a rewrite needs, worked out before writing a byte.
 pub struct RepackPlan {
     /// The archive itself, not a link to it.
     archive: PathBuf,
     format: PackFormat,
     remove: Vec<PathBuf>,
-    /// Files in the archive that a file coming in is put in place of.
+    /// Archive files that incoming files replace.
     replaced: HashSet<PathBuf>,
-    /// A tar's entries going that hard links staying name: each, by the
-    /// first of those links, which takes its contents in its place.
+    /// Removed tar entries that remaining hard links name: each mapped to the
+    /// first such link, which takes over its contents.
     heirs: HashMap<PathBuf, PathBuf>,
     added: PackPlan,
     make: Vec<(PathBuf, bool)>,
-    /// What an encrypted archive is opened with, and what goes into it
+    /// The password an encrypted archive is opened with and new entries are
     /// encrypted with.
     password: Option<String>,
-    /// What the bar goes to: the files kept and the files coming in.
+    /// The bar's total: kept files plus incoming ones.
     pub bytes: u64,
 }
 
 impl RepackPlan {
-    /// Whether the entry at `path` - None for a name fm84 will not take as
-    /// a path, kept as it is - is left out of the archive written again.
+    /// Whether the entry at `path` (None for a name fm84 will not take as a
+    /// path, kept as is) is dropped from the rewritten archive.
     fn drops(&self, path: Option<&Path>) -> bool {
         path.is_some_and(|path| !path.as_os_str().is_empty() && (self.replaced.contains(path) || self.remove.iter().any(|removed| path.starts_with(removed))))
     }
 }
 
-/// What a rewrite will do. What comes in is walked, as Pack walks it, and
-/// each name it would take that the archive has already asked about as a
-/// copy asks: a file over a file replaced, kept, or put beside it; a
-/// directory over a directory merged. A file and a directory in each
-/// other's place is asked about as a failure, and left out. None when
+/// Plan a rewrite. Incoming files are walked as Pack walks them, and each name
+/// already in the archive is asked about like a copy: a file over a file
+/// replaced, kept, or kept both; a directory over a directory merged. A file
+/// and a directory in each other's place are a failure, skipped. None when
 /// cancelled.
 pub fn plan_repack(archive: &Path, edits: &Repack, report: Report<'_>) -> Result<Option<RepackPlan>, Error> {
     let format = writable_format(archive).map_err(|message| Error::new(ErrorKind::Unsupported, message))?;
-    // Through a link it is the file the link points at that is written.
+    // Through a link, the link's target is what gets written.
     let archive = fs::canonicalize(archive)?;
     let index = crate::archive::index(&archive)?;
-    // New entries go in under the password the old ones have: a wrong one
-    // would leave the archive under two. Tried before anything is asked.
+    // New entries use the old ones' password: a wrong one would leave the
+    // archive under two. Tried before asking anything.
     let password = if crate::archive::is_encrypted(&archive) {
         crate::archive::check_password(&archive)?;
         crate::archive::password(&archive)
@@ -83,7 +81,7 @@ pub fn plan_repack(archive: &Path, edits: &Repack, report: Report<'_>) -> Result
     let mut replaced = HashSet::new();
     let mut blocked: Vec<PathBuf> = Vec::new();
     for member in &mut added.members {
-        // Left out already, two of one name coming in: nothing to ask.
+        // Already dropped, two incoming with one name: nothing to ask.
         if member.left_out.get() {
             continue;
         }
@@ -137,8 +135,8 @@ pub fn plan_repack(archive: &Path, edits: &Repack, report: Report<'_>) -> Result
         make: edits.make.clone(),
         bytes: 0,
     };
-    // Hard links in the order the tar has them, the first staying for each
-    // target going.
+    // Hard links in the tar's order, the first remaining one taking each
+    // removed target.
     let mut links: Vec<&crate::archive::Entry> = index.subtree(Path::new("")).into_iter().map(|at| index.entry(at)).filter(|entry| entry.kind == crate::archive::EntryKind::HardLink).collect();
     links.sort_by_key(|entry| entry.position);
     for link in links {
@@ -162,8 +160,8 @@ pub fn plan_repack(archive: &Path, edits: &Repack, report: Report<'_>) -> Result
     Ok(Some(plan))
 }
 
-/// Write the archive again as `plan` says and put it in its place - and,
-/// for a move, take what went into it off the disk once it is there.
+/// Rewrite the archive per `plan` and move it into place - and for a move,
+/// remove what went in from disk once it is there.
 pub fn repack(plan: &RepackPlan, move_after: bool, report: Report<'_>) -> Result<Transfer, Error> {
     let archive = &plan.archive;
     let (temp, file) = temp_beside(archive)?;
@@ -197,13 +195,12 @@ fn now() -> std::time::SystemTime {
     std::time::SystemTime::now()
 }
 
-/// The mode a directory or a file made in an archive is given.
+/// The mode for a directory or file created in an archive.
 fn made_mode(is_dir: bool) -> u32 {
     if is_dir { 0o755 } else { 0o644 }
 }
 
-/// Bytes counted onto the bar; false when it says to stop, which is then
-/// remembered.
+/// Count bytes onto the bar; false when it says stop, which is then remembered.
 fn advance(report: &Shared<'_, '_>, cancelled: &Cell<bool>, bytes: u64) -> Result<(), Error> {
     if report.borrow_mut().step(Step::Advanced(bytes)) {
         Ok(())
@@ -213,8 +210,8 @@ fn advance(report: &Shared<'_, '_>, cancelled: &Cell<bool>, bytes: u64) -> Resul
     }
 }
 
-/// A tar written again: each entry kept with its header - owner, mode,
-/// time, links of both kinds - and then what comes in.
+/// A tar rewritten: each kept entry with its header - owner, mode, time, both
+/// kinds of link - then what comes in.
 fn retar(plan: &RepackPlan, compressor: Compressor, report: &Shared<'_, '_>, cancelled: &Cell<bool>) -> Result<Compressor, Error> {
     let mut tar = tar::Builder::new(compressor);
     tar.follow_symlinks(false);
@@ -224,7 +221,7 @@ fn retar(plan: &RepackPlan, compressor: Compressor, report: &Shared<'_, '_>, can
         let raw = entry.path_bytes().into_owned();
         let inner = crate::archive::inner_path(&raw);
         let mut header = entry.header().clone();
-        // Going, but named by a hard link staying: its contents go in here,
+        // Removed, but named by a remaining hard link: its contents go in here,
         // under that link's name.
         if plan.drops(inner.as_deref()) {
             let Some(heir) = inner.as_ref().and_then(|inner| plan.heirs.get(inner)) else {
@@ -238,8 +235,8 @@ fn retar(plan: &RepackPlan, compressor: Compressor, report: &Shared<'_, '_>, can
             tar.append_data(&mut header, heir, Counted::new(&mut entry, size, report, cancelled))?;
             continue;
         }
-        // A link to what went: the heir has the contents already, and the
-        // rest name it.
+        // A link to a removed entry: the heir already has the contents, and the
+        // rest point to it.
         if header.entry_type() == tar::EntryType::Link
             && let Some(heir) = entry.link_name_bytes().and_then(|bytes| crate::archive::inner_path(&bytes)).and_then(|target| plan.heirs.get(&target))
         {
@@ -248,10 +245,10 @@ fn retar(plan: &RepackPlan, compressor: Compressor, report: &Shared<'_, '_>, can
             }
             continue;
         }
-        // Named and sized whole in its own header - nearly always - it goes
-        // back in byte for byte, a name fm84 would not take as a path with
-        // it. A size kept in a pax record, as past 8 GiB, is not in the
-        // header: copied as it is, the file would go in empty.
+        // Named and sized fully in its own header - almost always - it is
+        // copied byte for byte, along with names fm84 would not take as paths.
+        // A size in a pax record, as past 8 GiB, is not in the header: copied
+        // as is, the file would go in empty.
         let link = entry.link_name_bytes().map(|bytes| bytes.into_owned());
         let fits = *header.path_bytes() == *raw && link.as_deref() == header.link_name_bytes().as_deref() && header.entry_size().ok() == Some(entry.size());
         if fits && header.entry_type() != tar::EntryType::GNUSparse {
@@ -266,7 +263,7 @@ fn retar(plan: &RepackPlan, compressor: Compressor, report: &Shared<'_, '_>, can
                 tar.append_link(&mut header, &path, &target)?;
             }
             kind => {
-                // A sparse file is read out whole, and goes back in as one.
+                // A sparse file is read out whole and written back as one.
                 if kind == tar::EntryType::GNUSparse {
                     header.set_entry_type(tar::EntryType::Regular);
                 }
@@ -283,10 +280,10 @@ fn retar(plan: &RepackPlan, compressor: Compressor, report: &Shared<'_, '_>, can
         header.set_mode(made_mode(*is_dir));
         header.set_mtime(now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs()));
         header.set_size(0);
-        // Whoever makes it, as for what comes in from the disk.
+        // Owned by whoever makes it, as for files added from disk.
         #[cfg(unix)]
         {
-            // SAFETY: getuid and getgid cannot fail, and touch nothing.
+            // SAFETY: getuid and getgid cannot fail and touch nothing.
             let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
             header.set_uid(u64::from(uid));
             header.set_gid(u64::from(gid));
@@ -296,8 +293,8 @@ fn retar(plan: &RepackPlan, compressor: Compressor, report: &Shared<'_, '_>, can
     tar.into_inner()
 }
 
-/// A zip written again: each entry kept copied as it is stored, still
-/// compressed - or encrypted - and then what comes in.
+/// A zip rewritten: each kept entry copied as stored, still compressed or
+/// encrypted, then what comes in.
 fn rezip(plan: &RepackPlan, file: File, level: PackLevel, report: &Shared<'_, '_>, cancelled: &Cell<bool>) -> Result<File, Error> {
     use zip::write::SimpleFileOptions;
     let zip_error = crate::archive::zip_error;
@@ -327,9 +324,9 @@ fn rezip(plan: &RepackPlan, file: File, level: PackLevel, report: &Shared<'_, '_
     zip.finish().map_err(zip_error)?.into_inner().map_err(io::IntoInnerError::into_error)
 }
 
-/// A 7z written again, solid as Pack makes one: what it kept read out of
-/// the old one on a thread of its own, into the new one's stream as it
-/// reaches each, and then what comes in.
+/// A 7z rewritten, solid as Pack makes one: kept entries read from the old one
+/// on its own thread into the new one's stream as each is reached, then what
+/// comes in.
 fn re7z(plan: &RepackPlan, file: File, level: PackLevel, report: &Shared<'_, '_>, cancelled: &Cell<bool>) -> Result<File, Error> {
     use sevenz_rust2::{ArchiveEntry, SourceReader};
     let sevenz_error = crate::archive::sevenz_error;
@@ -344,7 +341,7 @@ fn re7z(plan: &RepackPlan, file: File, level: PackLevel, report: &Shared<'_, '_>
     let mut sources: Vec<SourceReader<Lazy<'_, '_, '_, '_>>> = Vec::new();
     let mut streamed = Vec::new();
     for (position, was) in old.iter().enumerate() {
-        // What an earlier update deleted: gone with this one.
+        // What an earlier update deleted: dropped now too.
         if was.is_anti_item || plan.drops(crate::archive::inner_path(was.name.replace('\\', "/").as_bytes()).as_deref()) {
             continue;
         }
@@ -396,20 +393,19 @@ fn re7z(plan: &RepackPlan, file: File, level: PackLevel, report: &Shared<'_, '_>
     let archive = plan.archive.clone();
     let reading = std::thread::spawn(move || feed_7z(&archive, &streamed, &sender));
     let pushed = if entries.is_empty() { Ok(()) } else { writer.push_archive_entries(entries, sources).map(|_| ()).map_err(sevenz_error) };
-    // Done with, the feed is let go of, and the thread stops at its next send.
+    // Done, the feed is dropped, and the thread stops at its next send.
     drop(feed);
     let _ = reading.join();
     pushed?;
     writer.finish()
 }
 
-/// A piece of an entry being carried across, by its position; an empty
-/// piece ends it.
+/// A chunk of an entry being carried over, by position; an empty chunk ends it.
 type Piece = io::Result<(usize, Vec<u8>)>;
 
-/// The thread side of re7z: the entries at `positions` read in the old
-/// archive's own order - the order the new one takes them in - and sent in
-/// pieces, each ended with an empty one. Stops when nobody takes them.
+/// re7z's thread side: the entries at `positions` read in the old archive's
+/// order (which the new one takes them in) and sent in chunks, each ended by an
+/// empty one. Stops when nobody receives.
 fn feed_7z(archive: &Path, positions: &[usize], sender: &mpsc::SyncSender<Piece>) {
     let mut gone = false;
     let read = crate::archive::read_entries(archive, crate::archive::Kind::SevenZ, positions, &mut |position, contents| {
@@ -442,15 +438,15 @@ fn feed_7z(archive: &Path, positions: &[usize], sender: &mpsc::SyncSender<Piece>
     }
 }
 
-/// Where re7z's entries come in from the thread reading them.
+/// Where re7z's entries arrive from the reading thread.
 pub(super) struct Feed {
     receiver: mpsc::Receiver<Piece>,
-    /// The piece being read from, and how far into it.
+    /// The chunk being read, and the position in it.
     chunk: RefCell<(Vec<u8>, usize)>,
 }
 
-/// One entry of the old 7z, as the new one's stream reads it: exactly as
-/// long as the old one said, counted onto the bar.
+/// One old 7z entry as the new stream reads it: exactly its old length, counted
+/// onto the bar.
 pub(super) struct Fed<'s, 'r, 'p> {
     feed: &'s Feed,
     position: usize,
@@ -480,8 +476,8 @@ impl Read for Fed<'_, '_, '_> {
         buf[..room].copy_from_slice(&piece[*at..*at + room]);
         *at += room;
         self.left -= room as u64;
-        // The empty piece that ends it, taken now so the next entry starts
-        // on its own first.
+        // The empty chunk that ends it, taken now so the next entry starts on
+        // its own first chunk.
         if self.left == 0 && *at >= piece.len() {
             match self.feed.receiver.recv() {
                 Ok(Ok((position, end))) if position == self.position && end.is_empty() => {}

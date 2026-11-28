@@ -1,7 +1,7 @@
-//! Archives read as directories. A panel goes into one by a path that runs
-//! through it - `/home/me/photos.zip/2024/june` - so tabs, history, bookmarks
-//! and the session file all go on holding a plain path, and only what reads
-//! the disk has to know that part of it lies inside a file.
+//! Archives read as directories. A panel enters one by a path running through
+//! it - `/home/me/photos.zip/2024/june` - so tabs, history, bookmarks and the
+//! session file all keep plain paths, and only disk readers need to know part
+//! of it lies inside a file.
 //!
 //! Read-only: nothing here writes into an archive.
 
@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-/// The kinds of archive that can be gone into.
+/// The kinds of archive that can be entered.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Zip,
@@ -32,48 +32,46 @@ pub enum Kind {
     TarXz,
     TarBz2,
     SevenZ,
-    /// A git commit - a branch, a tag, a stash - as its tree was: a folder
-    /// at `<top of the repository>/@git:<revision>`, which is not on the disk.
+    /// A git commit - branch, tag or stash - as its tree was: a folder at `<top
+    /// of the repository>/@git:<revision>`, which is not on disk.
     Git,
-    /// The system's trash, at `~/@trash`, which is not on the disk either.
+    /// The system trash, at `~/@trash`, which is not on disk either.
     Trash,
-    /// A Debian package: an ar of tars, each tar a folder named for it.
+    /// A Debian package: an ar of tars, each tar a folder named after it.
     Deb,
-    /// A CD or DVD image, ISO 9660, with the long names Rock Ridge or
-    /// Joliet give it.
+    /// A CD or DVD image, ISO 9660, with Rock Ridge's or Joliet's long names.
     Iso,
 }
 
-/// Zips by other names: programs, books, comics and office documents. Gone
-/// into as a zip is, and read-only: rewritten, a signed .apk or .jar would
-/// lose its signature, and an .epub the order its first entry must keep.
+/// Zips under other names: programs, books, comics and office documents.
+/// Entered as zips, and read-only: rewriting would strip a signed .apk or
+/// .jar's signature, and break the entry order an .epub requires.
 const ZIP_ALIKES: &[&str] = &[".jar", ".war", ".apk", ".aab", ".xpi", ".whl", ".epub", ".cbz", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"];
 
-/// Whether `path` is a zip by its name, .zip itself - one that can be
-/// written into.
+/// Whether `path` is named as a plain .zip - one that can be written into.
 pub fn named_zip(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name.to_string_lossy().to_lowercase().ends_with(".zip"))
 }
 
-/// What a git commit's folder is named with, the revision after it.
+/// The prefix of a git commit folder's name, followed by the revision.
 pub const GIT_PREFIX: &str = "@git:";
 
-/// The folder for `revision` of the repository whose top is `top`. A slash
-/// in a revision - `feature/tabs` - would make it two folders, so it is
-/// written `%2F`, and a `%` as `%25`.
+/// The folder for `revision` of the repository at `top`. A slash in a revision
+/// (`feature/tabs`) would make two folders, so it is written `%2F`, and `%` as
+/// `%25`.
 pub fn git_folder(top: &Path, revision: &str) -> PathBuf {
     top.join(format!("{GIT_PREFIX}{}", revision.replace('%', "%25").replace('/', "%2F")))
 }
 
-/// The repository and the revision a commit's folder stands for.
+/// The repository and revision a commit folder stands for.
 pub fn git_revision(folder: &Path) -> Option<(PathBuf, String)> {
     let name = folder.file_name()?.to_str()?;
     let revision = name.strip_prefix(GIT_PREFIX).filter(|revision| !revision.is_empty())?;
     Some((folder.parent()?.to_path_buf(), revision.replace("%2F", "/").replace("%2f", "/").replace("%25", "%")))
 }
 
-/// The kind of archive a file is, by its name. The name is only a claim:
-/// what is not one fails to read, and says so.
+/// An archive's kind, by its name. The name is only a claim: a non-archive
+/// fails to read, and says so.
 pub fn kind_of(path: &Path) -> Option<Kind> {
     if git_revision(path).is_some() {
         return Some(Kind::Git);
@@ -106,28 +104,28 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
     }
 }
 
-/// A path that runs through an archive: the archive file, and where inside
-/// it, from its root - empty for the root itself.
+/// A path through an archive: the archive file, and the position inside it from
+/// its root - empty for the root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Located {
     pub archive: PathBuf,
     pub inner: PathBuf,
 }
 
-/// The archive `path` is in, or is. None for anything on the disk itself -
-/// a directory, or a file that is not an archive - and for a path that leads
-/// nowhere. It stats its way up from `path` until something is there, so it
-/// belongs on a thread wherever a dead mount could be in the way.
+/// The archive `path` is in, or is. None for anything really on disk - a
+/// directory, or a non-archive file - and for a path leading nowhere. It stats
+/// its way up from `path` until something exists, so it belongs on a thread
+/// wherever a dead mount could be in the way.
 pub fn locate(path: &Path) -> Option<Located> {
-    // A separator on the end - `box.zip/`, typed as a directory is - would
-    // have the disk say the archive is not a directory, and the climb go
-    // past it. Put together again from its parts, the path has none.
+    // A trailing separator - `box.zip/`, as directories are typed - would make
+    // the disk say the archive is not a directory, and the climb pass it.
+    // Rebuilt from its components, the path has none.
     let path: PathBuf = path.components().collect();
     let mut inner = Vec::new();
     let mut here = path.as_path();
     loop {
-        // A commit's folder is not on the disk, but the repository it is in
-        // is; nor is the trash's.
+        // A commit folder is not on disk, but its repository is; nor is the
+        // trash's.
         if (git_revision(here).is_some() && here.parent().is_some_and(Path::is_dir)) || trash::is_trash_folder(here) {
             return Some(Located {
                 archive: here.to_path_buf(),
@@ -141,7 +139,8 @@ pub fn locate(path: &Path) -> Option<Located> {
                     inner: inner.iter().rev().collect(),
                 });
             }
-            // Something real, and not an archive: nothing under it can be in one.
+            // Something real and not an archive: nothing under it can be in
+            // one.
             Ok(_) => return None,
             Err(_) => {}
         }
@@ -150,13 +149,11 @@ pub fn locate(path: &Path) -> Option<Located> {
     }
 }
 
-/// Indexes read lately, so going in and out of a directory inside a large
-/// .tar.gz does not decompress the whole of it each time. Keyed by the
-/// archive's size, modified time and - on Unix - inode as well as its path:
-/// one written since is read again. The time alone is too coarse for that:
-/// one written over within the same tick of the clock, the same size, has
-/// the same one. Written by a rename, as fm84 and most tools write one, it
-/// is another inode.
+/// Recently read indexes, so moving around inside a large .tar.gz does not
+/// decompress it all each time. Keyed by the archive's size, modified time and
+/// (on Unix) inode as well as its path: one rewritten since is reread. Time
+/// alone is too coarse: a same-size rewrite within one clock tick keeps it.
+/// Written by a rename, as fm84 and most tools do, it gets a new inode.
 const CACHED: usize = 4;
 type Key = (PathBuf, Option<SystemTime>, u64, u64);
 
@@ -171,8 +168,8 @@ fn inode(_metadata: &fs::Metadata) -> u64 {
     0
 }
 
-/// Let go of what is kept of `archive`, by whatever path it was read: it
-/// has just been written, and is to be read again.
+/// Drop what is cached of `archive`, by whatever path it was read: it was just
+/// written, and must be reread.
 pub fn forget_index(archive: &Path) {
     let real = fs::canonicalize(archive).ok();
     CACHE
@@ -182,13 +179,12 @@ pub fn forget_index(archive: &Path) {
 }
 static CACHE: Mutex<Vec<(Key, Arc<Index>)>> = Mutex::new(Vec::new());
 
-/// The index of `archive`, read on first asking.
+/// `archive`'s index, read on first request.
 pub fn index(archive: &Path) -> io::Result<Arc<Index>> {
     let kind = kind_of(archive).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, t!("Not an archive: {path}", path = archive.display())))?;
-    // A commit never changes; a branch moves on, and is read again once it
-    // names another commit.
-    // The trash changes whenever anything goes to it: read afresh when what
-    // is in it is not what was.
+    // A commit never changes; a branch moves, and is reread once it names
+    // another commit. The trash changes whenever anything is trashed: reread
+    // when its contents differ.
     if kind == Kind::Trash {
         let items = trash::list()?;
         let hash = items.iter().fold(items.len() as u64, |hash, item| {
@@ -224,8 +220,8 @@ pub fn index(archive: &Path) -> io::Result<Arc<Index>> {
     if let Some((_, index)) = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().find(|(cached, _)| *cached == key) {
         return Ok(Arc::clone(index));
     }
-    // Read without the lock held: another archive asked for meanwhile need
-    // not wait on this one.
+    // Read without holding the lock: another archive requested meanwhile need
+    // not wait for this one.
     let index = Arc::new(match commit {
         Some((top, commit)) => Index::read_git(&top, &commit)?,
         None => Index::read(archive, kind)?,
@@ -239,9 +235,9 @@ pub fn index(archive: &Path) -> io::Result<Arc<Index>> {
     Ok(index)
 }
 
-/// The entry a path names, for whoever has only the path: the preview, the
-/// detail lines, the question about a file in the way. None when it does not
-/// run through an archive, or names nothing in it.
+/// The entry a path names, for callers with only the path: the preview, detail
+/// lines, clash question. None when it is not through an archive, or names
+/// nothing in it.
 pub fn entry_at(path: &Path) -> Option<(Arc<Index>, usize)> {
     let located = locate(path)?;
     let index = index(&located.archive).ok()?;
@@ -249,12 +245,12 @@ pub fn entry_at(path: &Path) -> Option<(Arc<Index>, usize)> {
     Some((index, at))
 }
 
-/// Where a link points, from the bytes an archive keeps for it.
+/// A link's target, from the bytes an archive stores for it.
 pub fn link_target(bytes: &[u8]) -> PathBuf {
     index::path_from_bytes(bytes)
 }
 
-/// What the archive's entries are read through.
+/// How the archive's entries are read.
 fn open(archive: &Path) -> io::Result<BufReader<File>> {
     Ok(BufReader::new(File::open(archive)?))
 }
@@ -268,19 +264,18 @@ pub(crate) fn zip_error(error: zip::result::ZipError) -> io::Error {
     }
 }
 
-/// What a visit to an entry asks for next.
+/// What an entry visit asks for next.
 pub enum Next {
-    /// On to the next one.
+    /// The next one.
     Go,
-    /// This one again from its start - after a disk was freed, say.
+    /// This one again from its start - after freeing disk space, say.
     Again,
     /// No more.
     Stop,
 }
 
-/// An archive that wants a password fm84 has not got - none given, or
-/// the one given not right. Carried inside an io::Error, so what asks for
-/// one can tell it from any other failure.
+/// An archive needing a password fm84 lacks - none given, or a wrong one.
+/// Carried inside an io::Error, so callers can tell it from other failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Locked {
     pub wrong: bool,
@@ -294,7 +289,7 @@ impl std::fmt::Display for Locked {
 
 impl std::error::Error for Locked {}
 
-/// The Locked an error is, if it is one.
+/// The Locked inside an error, if any.
 pub fn locked(error: &io::Error) -> Option<Locked> {
     error.get_ref().and_then(|inner| inner.downcast_ref::<Locked>()).copied()
 }
@@ -307,14 +302,14 @@ fn wrong_password() -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, Locked { wrong: true })
 }
 
-/// Passwords given this run, by the archive they open. Kept in memory
-/// only, and forgotten when one turns out wrong.
+/// Passwords given this run, by archive. Kept in memory only, and forgotten
+/// when found wrong.
 static PASSWORDS: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
 
-/// The archive itself, whichever way it is named: a link to it, or a path
-/// that is not its shortest, finds the same password. One not made yet -
-/// Pack gives the password before the job writes it - by the directory it
-/// will be in, so it is the same key once it is there.
+/// The archive itself, however its path is spelled: a link to it, or a
+/// non-canonical path, finds the same password. One not yet made (Pack sets the
+/// password before the job writes it) is keyed by its future directory, so the
+/// key matches once it exists.
 fn password_key(archive: &Path) -> PathBuf {
     fs::canonicalize(archive)
         .or_else(|_| match (archive.parent(), archive.file_name()) {
@@ -341,8 +336,8 @@ pub fn forget_password(archive: &Path) {
     PASSWORDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|(path, _)| *path != key);
 }
 
-/// `error` as it is, the password it was read with forgotten when that was
-/// the wrong one, so the next try asks again.
+/// `error` unchanged, forgetting the password it was read with if that was
+/// wrong, so the next try asks again.
 fn forgetting(archive: &Path, error: io::Error) -> io::Error {
     if locked(&error).is_some_and(|locked| locked.wrong) {
         forget_password(archive);
@@ -350,21 +345,21 @@ fn forgetting(archive: &Path, error: io::Error) -> io::Error {
     error
 }
 
-/// The 7z password for `archive`, or none.
+/// The 7z password for `archive`, if any.
 pub(crate) fn sevenz_password(archive: &Path) -> sevenz_rust2::Password {
     password(archive).map_or_else(sevenz_rust2::Password::empty, |password| sevenz_rust2::Password::from(password.as_str()))
 }
 
-/// Whether `archive` is a kind that can be encrypted at all: a zip or a
-/// 7z. Asked by name, so a tar - whose index means reading it all through,
-/// too slow for the UI thread these are asked on - is never read for it.
+/// Whether `archive` is a kind that can be encrypted: a zip or 7z. Decided by
+/// name, so a tar - whose index needs a full read, too slow for the UI thread
+/// asking - is never read for it.
 fn lockable(archive: &Path) -> bool {
     matches!(kind_of(archive), Some(Kind::Zip | Kind::SevenZ))
 }
 
-/// Whether the entries at `inners`, or anything under them, need a
-/// password fm84 has not been given - all of a 7z that will not even list
-/// its names without one. False for an archive it cannot read otherwise.
+/// Whether the entries at `inners`, or anything under them, need a password
+/// fm84 lacks - all of a 7z that will not list its names without one. False for
+/// an archive otherwise unreadable.
 pub fn needs_password(archive: &Path, inners: &[PathBuf]) -> bool {
     if !lockable(archive) || password(archive).is_some() {
         return false;
@@ -376,10 +371,10 @@ pub fn needs_password(archive: &Path, inners: &[PathBuf]) -> bool {
     inners.iter().any(|inner| index.subtree(inner).into_iter().any(|at| index.entry(at).encrypted))
 }
 
-/// Whether the password kept for a zip opens it, tried on one of its
-/// encrypted entries - which checks it from the entry's header, before a
-/// byte is read. Wrong, it is let go of and said so. A 7z needs nothing of
-/// the kind: what is read of it with the wrong one fails on its own.
+/// Whether the stored password opens a zip, tried on one encrypted entry -
+/// which checks it from the entry header, before reading a byte. A wrong one is
+/// forgotten and reported. A 7z needs no such check: reading with a wrong
+/// password fails by itself.
 pub fn check_password(archive: &Path) -> io::Result<()> {
     let Some(password) = password(archive).filter(|_| kind_of(archive) == Some(Kind::Zip)) else {
         return Ok(());
@@ -403,19 +398,19 @@ pub fn is_encrypted(archive: &Path) -> bool {
 pub(crate) fn sevenz_error(error: sevenz_rust2::Error) -> io::Error {
     match error {
         sevenz_rust2::Error::Io(error, _) | sevenz_rust2::Error::FileOpen(error, _) => error,
-        // Built without AES, an encrypted 7z reads as one packed by a method
-        // fm84 does not have - which is so, and says nothing useful.
+        // Built without AES, an encrypted 7z reads as one using an unknown
+        // method: true, but unhelpful.
         sevenz_rust2::Error::PasswordRequired => encrypted(),
         sevenz_rust2::Error::MaybeBadPassword(_) => wrong_password(),
         other => io::Error::new(io::ErrorKind::InvalidData, other.to_string()),
     }
 }
 
-/// Hand each entry at `positions` its contents, or the reason they cannot be
-/// read. In the order given for a zip, which reads any entry at once; in the
-/// archive's own order for a tar or a 7z, which have to be read through from
-/// the start to reach one - a 7z a block at a time. Again, for those, goes
-/// round once more for what was asked to be read again.
+/// Give each entry at `positions` its contents, or why they cannot be read. In
+/// the given order for a zip, which reads any entry directly; in the archive's
+/// order for a tar or 7z, which must be read from the start to reach one (a 7z
+/// block by block). For those, Again makes another pass for the entries asked
+/// to be reread.
 pub fn read_entries(archive: &Path, kind: Kind, positions: &[usize], visit: &mut dyn FnMut(usize, io::Result<&mut dyn Read>) -> Next) -> io::Result<()> {
     match kind {
         Kind::Zip => {
@@ -448,10 +443,9 @@ pub fn read_entries(archive: &Path, kind: Kind, positions: &[usize], visit: &mut
     }
 }
 
-/// Go through a tar from its start - `open` gives it, from the start again
-/// for what is asked to be read again - handing `visit` each entry wanted:
-/// `wanted` maps where one is in the tar to the position it is known by.
-/// True when `visit` said to stop.
+/// Read through a tar from the start - `open` provides it, again from the start
+/// for rereads - giving `visit` each wanted entry: `wanted` maps tar positions
+/// to known positions. True when `visit` said stop.
 fn walk_tar(open: &dyn Fn() -> io::Result<Box<dyn Read>>, mut wanted: std::collections::BTreeMap<usize, usize>, visit: &mut dyn FnMut(usize, io::Result<&mut dyn Read>) -> Next) -> io::Result<bool> {
     while !wanted.is_empty() {
         let mut again = std::collections::BTreeMap::new();
@@ -480,8 +474,8 @@ fn walk_tar(open: &dyn Fn() -> io::Result<Box<dyn Read>>, mut wanted: std::colle
                 break;
             }
         }
-        // Asked for and never met: the archive changed under us, or is cut
-        // short. Nothing more to be had from it.
+        // Requested but never met: the archive changed underneath, or is
+        // truncated. Nothing more can be read from it.
         for (_, position) in std::mem::take(&mut wanted) {
             let missing = io::Error::new(io::ErrorKind::UnexpectedEof, t!("The archive ends before it"));
             if let Next::Stop = visit(position, Err(missing)) {
@@ -493,14 +487,13 @@ fn walk_tar(open: &dyn Fn() -> io::Result<Box<dyn Read>>, mut wanted: std::colle
     Ok(false)
 }
 
-/// The side of read_entries for a .deb and an .iso, whose files are pieces
-/// of the archive file where the index found them: read from there, or out
-/// of the tar in the .deb they are in - each tar gone through once for all
-/// that is wanted of it.
+/// read_entries for a .deb or .iso, whose files are extents of the archive file
+/// located by the index: read from there, or from the .deb tar holding them -
+/// each tar read once for everything wanted from it.
 fn read_piece_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut(usize, io::Result<&mut dyn Read>) -> Next) -> io::Result<()> {
     use index::Piece;
     let index = index(archive)?;
-    // Each tar by where it is, and what is wanted of it.
+    // Each tar by position, with what is wanted from it.
     type Wanted = std::collections::BTreeMap<usize, usize>;
     let mut tars: Vec<((u64, u64, Kind), Wanted)> = Vec::new();
     for &position in positions {
@@ -537,7 +530,7 @@ fn read_piece_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut
     Ok(())
 }
 
-/// The `length` bytes of `archive` from `at` on.
+/// The `length` bytes of `archive` from `at`.
 pub(crate) fn piece_reader(archive: &Path, at: u64, length: u64) -> io::Result<BufReader<io::Take<File>>> {
     use io::Seek;
     let mut file = File::open(archive)?;
@@ -545,8 +538,8 @@ pub(crate) fn piece_reader(archive: &Path, at: u64, length: u64) -> io::Result<B
     Ok(BufReader::new(file.take(length)))
 }
 
-/// One piece after another of `archive`, as one file: a file on a disc
-/// image can be kept in more than one.
+/// Extents of `archive` read in turn as one file: a disc image can store a file
+/// in several.
 fn spans_reader(archive: &Path, spans: &[(u64, u64)]) -> io::Result<Box<dyn Read>> {
     let mut reader: Box<dyn Read> = Box::new(io::empty());
     for &(at, length) in spans {
@@ -555,9 +548,7 @@ fn spans_reader(archive: &Path, spans: &[(u64, u64)]) -> io::Result<Box<dyn Read
     Ok(reader)
 }
 
-/// The git side of read_entries: each file read out of the repository by
-/// the object it is, in the order asked.
-/// What is in the trash, each file read from where the trash keeps it.
+/// The trash's contents, each file read from where the trash stores it.
 fn read_trash_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut(usize, io::Result<&mut dyn Read>) -> Next) -> io::Result<()> {
     let index = index(archive)?;
     for &position in positions {
@@ -577,6 +568,8 @@ fn read_trash_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut
     Ok(())
 }
 
+/// read_entries for a git commit: each file read from the repository by
+/// its object, in the requested order.
 fn read_git_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut(usize, io::Result<&mut dyn Read>) -> Next) -> io::Result<()> {
     let index = index(archive)?;
     let (top, _) = git_revision(archive).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, t!("Not an archive: {path}", path = archive.display())))?;
@@ -586,7 +579,7 @@ fn read_git_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut(u
                 Some(Ok(mut child)) => {
                     let mut stdout = child.stdout.take().expect("piped");
                     let next = visit(position, Ok(&mut stdout));
-                    // Not read to its end, git would wait to write the rest.
+                    // Unless read to the end, git would block writing the rest.
                     drop(stdout);
                     let _ = child.wait();
                     next
@@ -604,11 +597,10 @@ fn read_git_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut(u
     Ok(())
 }
 
-/// The 7z side of read_entries. The archive hands out its entries in its
-/// own order, each by reference into its list of them, which is how each is
-/// known again. All of them share one stream per block: one not read to its
-/// end - not wanted, cut short by a failure - is read past, or the next would
-/// start in the middle of it.
+/// read_entries for a 7z. The archive yields entries in its own order, each by
+/// reference into its entry list, which identifies it. Each block shares one
+/// stream: an entry not read to its end (unwanted, or cut short by a failure)
+/// is skipped over, or the next would start mid-entry.
 fn read_7z_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut(usize, io::Result<&mut dyn Read>) -> Next) -> io::Result<()> {
     let mut pending: std::collections::BTreeSet<usize> = positions.iter().copied().collect();
     while !pending.is_empty() {
@@ -636,8 +628,8 @@ fn read_7z_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut(us
         if stopped {
             return Ok(());
         }
-        // The rest could not be reached: a block that would not decode, a
-        // method fm84 does not have, a password it was not given.
+        // The rest was unreachable: an undecodable block, an unsupported
+        // method, or a missing password.
         if let Err(error) = walked {
             let error = forgetting(archive, sevenz_error(error));
             for position in std::mem::take(&mut pending) {
@@ -657,14 +649,14 @@ fn read_7z_entries(archive: &Path, positions: &[usize], visit: &mut dyn FnMut(us
     Ok(())
 }
 
-/// A tar read through whatever it was compressed with. Every one of them
-/// reads on past the end of its first stream: files joined end to end, as
-/// pigz, pzstd and pbzip2 write them, are one archive.
+/// A tar read through its compressor. Each reads past the end of its first
+/// stream: files concatenated, as pigz, pzstd and pbzip2 write them, form one
+/// archive.
 pub(crate) fn tar_reader(archive: &Path, kind: Kind) -> io::Result<Box<dyn Read>> {
     decompressed(open(archive)?, kind)
 }
 
-/// A tar's bytes, from `file`, uncompressed as `kind` says.
+/// A tar's bytes from `file`, decompressed as `kind` says.
 pub(crate) fn decompressed<R: io::BufRead + 'static>(file: R, kind: Kind) -> io::Result<Box<dyn Read>> {
     Ok(match kind {
         Kind::TarGz => Box::new(flate2::read::MultiGzDecoder::new(file)),
@@ -675,8 +667,8 @@ pub(crate) fn decompressed<R: io::BufRead + 'static>(file: R, kind: Kind) -> io:
     })
 }
 
-/// zstd, a frame after another until the input ends. ruzstd's own reader
-/// stops at the end of the first.
+/// zstd, frame after frame until the input ends. ruzstd's own reader stops
+/// after the first.
 struct ZstdFrames<R: io::BufRead> {
     frame: Option<ruzstd::decoding::StreamingDecoder<R, ruzstd::decoding::FrameDecoder>>,
 }
@@ -708,9 +700,9 @@ impl<R: io::BufRead> Read for ZstdFrames<R> {
     }
 }
 
-/// A directory where entries opened from an archive are put to be viewed or
-/// handed to another program, emptied when fm84 quits. Each gets one of its
-/// own, so two entries of the same name never meet.
+/// A directory for archive entries extracted for viewing or for other programs,
+/// emptied when fm84 quits. Each gets its own, so same-named entries never
+/// collide.
 pub fn scratch_dir() -> io::Result<PathBuf> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -723,8 +715,8 @@ fn scratch_root() -> PathBuf {
     std::env::temp_dir().join(format!("fm84-{}", std::process::id()))
 }
 
-/// Remove what scratch_dir made. A program still holding a file in it keeps
-/// what it opened on Unix; on Windows what it holds is left behind.
+/// Remove what scratch_dir made. On Unix a program still holding a file there
+/// keeps what it opened; on Windows held files are left behind.
 pub fn clean_scratch() {
     let _ = fs::remove_dir_all(scratch_root());
 }

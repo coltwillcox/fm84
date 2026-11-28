@@ -1,24 +1,24 @@
-//! The two panels and what sits above them: the top bar, the drive and tab
-//! strips, the path bar, the file tables, and the preview F12 puts in one.
+//! The two panels and what sits above them: the top bar, drive and tab strips,
+//! path bar, file tables, and F12's preview.
 
 use super::*;
 use ratatui::style::Color;
 
-/// The columns beside Name. Name is never dropped, so it is not one of them.
+/// The columns beside Name. Name is never dropped, so it is not listed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Column {
     Ext,
     Size,
     Modified,
     Attributes,
-    /// What the `columns` file's commands say.
+    /// The `columns` file commands' output.
     Info,
 }
 
-/// Widest-priority first: as a panel narrows they are given up from the end.
+/// Highest priority first: as a panel narrows they drop from the end.
 const OPTIONAL_COLUMNS: [Column; 5] = [Column::Ext, Column::Size, Column::Modified, Column::Attributes, Column::Info];
 
-/// Below this, a filename is no longer worth reading, so the next column goes.
+/// Below this a filename is no longer readable, so the next column goes.
 const MIN_NAME_WIDTH: u16 = 12;
 
 impl Column {
@@ -32,7 +32,7 @@ impl Column {
         }
     }
 
-    /// What a click on its heading sorts by. Attributes are not a key.
+    /// What clicking its heading sorts by. Attributes are not a key.
     fn sort_key(self) -> Option<SortKey> {
         match self {
             Column::Ext => Some(SortKey::Extension),
@@ -43,8 +43,8 @@ impl Column {
         }
     }
 
-    /// Wide enough for what it holds, and for its title with the arrow
-    /// beside it - which in another language may be the wider.
+    /// Wide enough for its content and for its title plus arrow - which may be
+    /// wider in another language.
     fn width(self, options: &Options) -> u16 {
         let titled = display_width(self.title()) as u16 + if self.sort_key().is_some() { 2 } else { 0 };
         let held = match self {
@@ -53,11 +53,11 @@ impl Column {
             Column::Modified => match options.date_format {
                 DateFormat::Short => 14,
                 DateFormat::Iso => 16,
-                // "29 days ago", the longest a relative date gets.
+                // "29 days ago", the longest relative date.
                 DateFormat::Relative => 11,
             },
             Column::Attributes => 10,
-            // "1920x1080", "3 weeks ago", "128 pages" - the longer is cut.
+            // "1920x1080", "3 weeks ago", "128 pages" - longer is cut.
             Column::Info => 12,
         };
         held.max(titled)
@@ -74,9 +74,9 @@ impl Column {
     }
 }
 
-/// The optional columns a panel of this width can carry, of those F11 leaves
-/// on. Each costs its own width plus the separator and the spacing either side
-/// of it; whatever is left over belongs to Name.
+/// The optional columns a panel this wide can hold, of those F11 enables. Each
+/// costs its width plus the separator and spacing around it; the rest goes to
+/// Name.
 fn visible_columns(options: &Options, panel_width: u16) -> Vec<Column> {
     let mut used = 3; // icon plus the gap after it
     let mut columns = Vec::with_capacity(OPTIONAL_COLUMNS.len());
@@ -91,10 +91,10 @@ fn visible_columns(options: &Options, panel_width: u16) -> Vec<Column> {
     columns
 }
 
-/// What the Name column is left with. It is a Fill(1), so it gets whatever the
-/// icon, the columns beside it, the spacing between them and the panel's left
-/// border have not taken. The rename box needs the figure to keep its cursor in
-/// view; `visible_columns` already counts the same three columns per entry.
+/// The Name column's remaining width. It is a Fill(1), getting whatever the
+/// icon, other columns, spacing and left border leave. The rename box needs it
+/// to keep its cursor visible; `visible_columns` counts the same three columns
+/// per entry.
 fn name_width(options: &Options, panel_width: u16) -> u16 {
     let mut used = 3; // icon plus the gap after it
     for column in visible_columns(options, panel_width) {
@@ -103,16 +103,16 @@ fn name_width(options: &Options, panel_width: u16) -> u16 {
     panel_width.saturating_sub(used + 1) // the panel's left border
 }
 
-/// The left / separator / right split every full-width row shares, so the rows
-/// that line up with the panels all derive their columns the same way.
+/// The left / separator / right split shared by every full-width row, so all
+/// rows aligned with the panels compute their columns the same way.
 fn panel_split(area: Rect) -> std::rc::Rc<[Rect]> {
     Layout::default().direction(Direction::Horizontal).constraints([Constraint::Percentage(50), Constraint::Length(1), Constraint::Percentage(50)]).split(area)
 }
 
-/// F11's glow, over the panels as drawn in `area` - from the path bar over
-/// them down to the status bar under them: the lines around the panel in
-/// use drawn brighter, and the other panel dimmed a shade. Not a preview in
-/// the other's place, which is there to be read.
+/// F11's glow over the panels drawn in `area` - from the path bar above down to
+/// the status bar below: the active panel's borders brightened, the other panel
+/// dimmed a shade. Not a preview in the other's place, which is there to be
+/// read.
 pub(super) fn glow_active_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState) {
     if !app_state.options.focus_glow || area.height < 3 {
         return;
@@ -127,7 +127,7 @@ pub(super) fn glow_active_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_stat
     };
     let buffer = f.buffer_mut();
 
-    // Only the lines: the path and the counts along them keep their colours.
+    // Only the lines: the path and counts on them keep their colours.
     let lit = Style::new().fg(palette().title).add_modifier(Modifier::BOLD).remove_modifier(Modifier::DIM);
     let edges = (from..=to).flat_map(|x| [(x, top), (x, bottom)]).chain((top + 1..bottom).flat_map(|y| [(from, y), (to, y)]));
     for (x, y) in edges {
@@ -144,8 +144,8 @@ pub(super) fn glow_active_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_stat
     for y in top + 1..bottom {
         for x in other.0..other.1 {
             let cell = &mut buffer[(x, y)];
-            // A colour of the terminal's own - named or numbered in the
-            // colors file - has nothing to mix: the terminal dims it.
+            // A terminal colour - named or numbered in the colors file - cannot
+            // be mixed: the terminal dims it.
             match cell.fg {
                 Color::Reset => {
                     cell.set_fg(blend(palette().file, behind, 0.45));
@@ -184,14 +184,14 @@ fn mount_icon(kind: crate::fs_ops::MountKind, style: IconStyle) -> &'static str 
     }
 }
 
-/// The icon cell of a file row. Plain marks directories the way MC does and
-/// leaves files blank; the brackets and colours already tell them apart.
-/// What stands beside a row in Alt+Shift+G's ghost hunt: a ghost, or with
-/// plain icons a wisp of one.
+/// The mark beside a row in Alt+Shift+G's ghost hunt: a ghost, or with plain
+/// icons a wisp of one.
 fn ghost_icon(style: IconStyle) -> &'static str {
     if style == IconStyle::Plain { "~" } else { ICON_GHOST }
 }
 
+/// A file row's icon cell. Plain marks directories as MC does and leaves
+/// files blank; brackets and colours already tell them apart.
 fn row_icon(is_dir: bool, style: IconStyle) -> &'static str {
     match (style, is_dir) {
         (IconStyle::Plain, true) => "/",
@@ -205,14 +205,13 @@ pub(super) fn logo_icon(style: IconStyle) -> &'static str {
     if style == IconStyle::Plain { "84" } else { ICON_LOGO }
 }
 
-/// Lay out a strip of `items` across `area`, recording in `strip` where each
-/// one is drawn - measured from the text actually drawn, so a click cannot
-/// land anywhere but where it looks.
+/// Lay out a strip of `items` across `area`, recording in `strip` where each is
+/// drawn - measured from the drawn text, so a click lands exactly where it
+/// looks.
 ///
-/// When they do not all fit, it shows as many as do, with `<` and `>` at the
-/// ends while there are more that way - clicked, or under the wheel, they
-/// move a page along. The window follows `focus`, so the keys reach every
-/// item without them.
+/// When they do not all fit, as many as fit show, with `<` and `>` at ends that
+/// have more - clicked, or under the wheel, they scroll a page. The window
+/// follows `focus`, so keys reach every item without them.
 fn lay_strip(strip: &mut Strip, area: Rect, items: Vec<Span<'static>>, focus: Option<usize>) -> Vec<Span<'static>> {
     let widths: Vec<usize> = items.iter().map(|item| display_width(&item.content)).collect();
     let room = area.width as usize;
@@ -230,8 +229,8 @@ fn lay_strip(strip: &mut Strip, area: Rect, items: Vec<Span<'static>>, focus: Op
         spans.push(Span::raw(" "));
         column = 1; // past the space the strip opens with
     } else {
-        // The arrows take their columns there or not, so the items stay put
-        // as they come and go.
+        // The arrows reserve their columns either way, so items stay put as
+        // they come and go.
         let back = first > 0;
         spans.push(Span::styled(if back { " <" } else { "  " }, style_dir_dark()));
         if back {
@@ -263,11 +262,10 @@ fn lay_strip(strip: &mut Strip, area: Rect, items: Vec<Span<'static>>, focus: Op
     spans
 }
 
-/// One panel's row of drive icons: the mount it is on sits in a block of colour, and while
-/// that panel is choosing, the candidate is highlighted and named. The window
-/// onto them, when they do not all fit, follows the candidate while choosing
-/// and the panel's own drive otherwise. Gives back the strip as laid out,
-/// for the state to keep after the frame.
+/// One panel's drive icons: its mount in a colour block, and while choosing,
+/// the candidate highlighted and named. When they do not all fit, the window
+/// follows the candidate while choosing, else the panel's drive. Returns the
+/// laid-out strip, for the state to keep after the frame.
 pub(super) fn drive_strip(app_state: &AppState, side: Side, area: Rect) -> (Line<'static>, Strip) {
     let current = app_state.current_mount(side);
     let picking = match app_state.dialog {
@@ -282,14 +280,14 @@ pub(super) fn drive_strip(app_state: &AppState, side: Side, area: Rect) -> (Line
         .iter()
         .enumerate()
         .map(|(index, mount)| {
-            // A block of colour marks the mount this panel is on, and a brighter
-            // one the candidate while choosing - drawn like the row under a
-            // panel's cursor, with its foreground and pair of backgrounds. Every
-            // slot is the same width, so switching drives moves nothing but the
-            // block, and all of it is clickable. Nerd Font glyphs count as one
-            // cell but most fonts draw them across two, so there each icon gets a
-            // blank cell after it to spill into - otherwise it sits half a cell
-            // right of centre. Mono fonts and plain letters fit in the one.
+            // A colour block marks this panel's mount, and a brighter one the
+            // candidate while choosing - drawn like a panel's cursor row, with
+            // its foreground and pair of backgrounds. Every slot is equally
+            // wide, so switching drives moves only the block, and all of it is
+            // clickable. Nerd Font glyphs count as one cell but most fonts draw
+            // them across two, so there each icon gets a blank cell to spill
+            // into - otherwise it sits half a cell right of centre. Mono fonts
+            // and plain letters fit in one.
             let style = if Some(index) == picking {
                 Style::new().fg(palette().selected_foreground).bg(palette().selected_background)
             } else if Some(index) == current {
@@ -304,15 +302,15 @@ pub(super) fn drive_strip(app_state: &AppState, side: Side, area: Rect) -> (Line
     let mut strip = app_state.drive_strips[side].clone();
     let mut spans = lay_strip(&mut strip, area, items, picking.or(current));
 
-    // Name whichever is under consideration, else the one this panel is on.
+    // Name the candidate if any, else this panel's drive.
     if let Some(mount) = picking.or(current).and_then(|index| app_state.mounts.get(index)) {
         spans.push(Span::styled(format!(" {}", printable_name(&mount.label)), style_columns()));
     }
     (Line::from(spans), strip)
 }
 
-/// A tab is named for its directory, cut short past a point so a few fit
-/// side by side - the path bar below has the whole of the one shown.
+/// A tab is named after its directory, shortened so a few fit side by side; the
+/// path bar below shows the full one.
 pub(super) fn tab_label(dir: &Path) -> String {
     const LONGEST: usize = 16;
     let name = dir.file_name().map_or_else(|| dir.display().to_string(), |name| name.to_string_lossy().into_owned());
@@ -331,9 +329,9 @@ pub(super) fn tab_label(dir: &Path) -> String {
     format!("{kept}…")
 }
 
-/// One panel's row of tabs, under its drives. The tab it shows sits in a
-/// block of colour, the brighter one in the active panel, as the drives do.
-/// Gives back the strip as laid out, as `drive_strip` does.
+/// One panel's tab row, under its drives. The shown tab sits in a colour block,
+/// brighter in the active panel, as for drives. Returns the laid-out strip, as
+/// `drive_strip` does.
 pub(super) fn tab_strip(app_state: &AppState, side: Side, area: Rect) -> (Line<'static>, Strip) {
     let (dirs, active) = app_state.tab_dirs(side);
     let panel_active = app_state.active_side == side;
@@ -357,8 +355,8 @@ pub(super) fn tab_strip(app_state: &AppState, side: Side, area: Rect) -> (Line<'
     (line, strip)
 }
 
-/// The drive light as drawn: a dot, dark in the border's colour, lit green,
-/// or amber while a question waits.
+/// The drive light as drawn: a dot, dark in the border colour, lit green, or
+/// amber while a question waits.
 pub(super) fn drive_led_span(led: crate::app::DriveLed) -> Span<'static> {
     let (lit, waiting) = crate::display::drive_led_colors();
     let color = match led {
@@ -369,32 +367,30 @@ pub(super) fn drive_led_span(led: crate::app::DriveLed) -> Span<'static> {
     Span::styled(" ● ", Style::new().fg(color))
 }
 
-/// Gives back the drive strips and the tab strips as laid out, left then
-/// right, for the state to keep after the frame - and where the remote's
-/// mark was drawn, for a click to find.
+/// Returns the drive and tab strips as laid out, left then right, for the state
+/// to keep after the frame - and where the remote's mark was drawn, for clicks.
 pub(super) fn render_top_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState, drawn: &Drawn) -> (([Strip; 2], [Strip; 2]), Option<Rect>) {
     let cached_clock = drawn.cached_clock.as_str();
     let logo = Span::styled(format!(" {} ", logo_icon(app_state.options.icon_style)), style_title());
     let title = Span::styled(format!(" {} v{} ", TITLE, VERSION), style_title());
     let clock = Span::styled(cached_clock, style_title());
-    // Alt+W's remote, running with its code put away: said beside the clock,
-    // so a screen a phone can drive never looks like one nobody can.
+    // Alt+W's remote, running with its code hidden: shown beside the clock, so
+    // a phone-drivable screen never looks unattended.
     let remote = app_state.remote.as_ref().map(|_| Span::styled(format!(" {} ", tc!("phone", "Remote")), style_title().add_modifier(Modifier::REVERSED)));
     let remote_width = remote.as_ref().map_or(0, |remote| display_width(&remote.content)) as u16;
     // F11's drive light, between the mark and the clock.
     let led = app_state.drive_led(std::time::Instant::now()).map(drive_led_span);
     let led_width = led.as_ref().map_or(0, |led| display_width(&led.content));
     let clock_width = display_width(&clock.content) + remote_width as usize + led_width;
-    // Right-aligned, the clock's line ends against the corner: the mark is
-    // the start of it.
+    // The clock's line is right-aligned against the corner: the mark starts it.
     let remote_hit = remote.as_ref().map(|_| Rect::new(area.right().saturating_sub(1 + clock_width as u16).max(area.x), area.y, remote_width, 1).intersection(area));
-    // Who and where, beside the logo - reversed as root, which is worth
-    // seeing before a delete. Left off where it would run into the title.
+    // User and host, beside the logo - reversed for root, worth noticing before
+    // a delete. Left out where it would run into the title.
     let (user_at_host, root) = &app_state.user_at_host;
     let user_style = if *root { style_title().add_modifier(Modifier::REVERSED) } else { style_title() };
     let user = Span::styled(format!(" {} ", printable_name(user_at_host)), user_style);
-    // A title of its own, so the border runs between it and the logo as it
-    // does between the F-keys.
+    // Its own title, so the border runs between it and the logo as between the
+    // F-keys.
     let left_width = display_width(&logo.content) + 1 + display_width(&user.content);
     let fits = left_width.max(clock_width) * 2 + display_width(&title.content) + 4 <= area.width as usize;
 
@@ -412,8 +408,8 @@ pub(super) fn render_top_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_state
     let inner = block_top.inner(area);
     f.render_widget(block_top, area);
 
-    // Each strip hands its real geometry to the mouse handler, as the panels
-    // do. One not drawn this frame has nothing to click either.
+    // Each strip gives its real geometry to the mouse handler, as the panels
+    // do. One not drawn this frame has nothing to click.
     let unplaced = |strip: &Strip| {
         let mut strip = strip.clone();
         strip.area = Rect::default();
@@ -442,18 +438,18 @@ pub(super) fn render_top_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_state
     ((drives, tabs), remote_hit)
 }
 
-/// The directory each panel is in, along the line over them. Ctrl+L edits
-/// the active one's in place: `going_to` is what is being typed there.
+/// Each panel's directory, on the line above them. Ctrl+L edits the active one
+/// in place: `going_to` is the typed text.
 ///
-/// After each path, the git branch its directory is on, while the path keeps
-/// room enough to read; it is the branch that goes first. Gives back where
-/// each side's branch was drawn, left then right, for a click to find.
+/// After each path, its directory's git branch, while the path keeps enough
+/// room to read; the branch is dropped first. Returns where each side's branch
+/// was drawn, left then right, for clicks.
 pub(super) fn render_path_bar(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState, going_to: Option<&TextInput>) -> [Option<Rect>; 2] {
     let total_width = area.width;
     let active_side = app_state.active_side;
     let length_left = ((total_width as usize).saturating_sub(3)) / 2;
     let length_right = ((total_width as usize).saturating_sub(2)) / 2;
-    // Fewer columns than this for the path, and the branch is left off.
+    // With fewer columns than this for the path, the branch is left out.
     const PATH_ROOM: usize = 12;
 
     let (color_left, color_right) = if active_side.is_left() { (style_dir(), style_dir_dark()) } else { (style_dir_dark(), style_dir()) };
@@ -463,19 +459,18 @@ pub(super) fn render_path_bar(f: &mut ratatui::Frame<'_>, area: Rect, app_state:
             _ => format!(" {ICON_BRANCH} {} ", printable_name(branch)),
         })
     };
-    // One side's path, padded and followed by the border up to where the next
-    // part of the line starts. With which of the spans is the branch, if
-    // there is one.
+    // One side's path, padded and followed by the border up to the line's next
+    // part. With which span is the branch, if any.
     let side = |dir: &std::path::Path, filter: Option<String>, branch: Option<String>, length: usize, style: Style, editing: Option<&TextInput>, end: &'static str| -> (Vec<Span<'static>>, Option<usize>) {
         let mut spans = vec![Span::styled(" ", style)];
-        // The filter, then the branch, each with a dash before it. The
-        // filter goes on first: what is not shown matters more than where.
+        // The filter, then the branch, each after a dash. The filter first:
+        // what is hidden matters more than where.
         let filter = filter.filter(|label| editing.is_none() && length.saturating_sub(8 + display_width(label) + 1) >= PATH_ROOM);
         let filter_width = filter.as_ref().map_or(0, |label| display_width(label) + 1);
         let branch = branch.filter(|label| editing.is_none() && length.saturating_sub(8 + filter_width + display_width(label) + 1) >= PATH_ROOM);
         let branch_width = branch.as_ref().map_or(0, |label| display_width(label) + 1);
         match editing {
-            // As wide as the side has room for, the cursor kept in view.
+            // As wide as the side allows, the cursor kept visible.
             Some(input) => spans.extend(input.cursor_spans_within(length.saturating_sub(7), style_input(), style_input_cursor())),
             None => spans.push(Span::styled(limit_path_string(dir, length.saturating_sub(8 + filter_width + branch_width)), style)),
         }
@@ -498,7 +493,7 @@ pub(super) fn render_path_bar(f: &mut ratatui::Frame<'_>, area: Rect, app_state:
     let mut border_line = vec![Span::styled("├──", style_border())];
     let mut branches = [None, None];
     // How the panel is narrowed or widened: Ctrl+B's flat list, Ctrl+S's
-    // pattern - kept short, as a long one would push the path off the line.
+    // pattern - kept short, since a long one would push the path off the line.
     let filter_label = |side: Side| {
         let parts: Vec<String> = [
             app_state.flat(side).map(|flat| if flat.feed.is_some() { t!("found") } else { t!("flat") }.to_string()),
@@ -516,7 +511,7 @@ pub(super) fn render_path_bar(f: &mut ratatui::Frame<'_>, area: Rect, app_state:
     for (branch, (dir, filter, label, length, style, editing, end)) in branches.iter_mut().zip(sides) {
         let (spans, label_at) = side(dir, filter, branch_label(label), length, style, editing, end);
         if let Some(label_at) = label_at {
-            // Measured from what is drawn before it, as the strips are.
+            // Measured from what is drawn before it, as for strips.
             let before: usize = border_line.iter().chain(&spans[..label_at]).map(|span| display_width(&span.content)).sum();
             let width = display_width(&spans[label_at].content);
             *branch = Some(Rect::new(area.x + before as u16, area.y, width as u16, 1).intersection(area));
@@ -550,12 +545,12 @@ pub(super) fn render_file_tables(f: &mut ratatui::Frame<'_>, chunk: Rect, app_st
             .add_modifier(Modifier::BOLD)
     };
 
-    // Viewport height (subtract 1 for header row)
+    // Viewport height (minus 1 for the header row).
     let viewport_height = chunks[0].height.saturating_sub(1) as usize;
 
     let header = make_header_row(&columns, &app_state.options);
 
-    // Build only visible rows for left panel
+    // Build only the left panel's visible rows.
     let field = name_width(&app_state.options, chunks[0].width);
     let now = std::time::Instant::now();
     let (rows_left, offset_left) = build_viewport_rows(app_state, Side::Left, viewport_height, &columns, field);
@@ -565,8 +560,8 @@ pub(super) fn render_file_tables(f: &mut ratatui::Frame<'_>, chunk: Rect, app_st
 
     let block_left = Block::default().borders(Borders::LEFT).border_type(crate::display::border_type()).border_style(style_border());
     let block_right = Block::default().borders(Borders::RIGHT).border_type(crate::display::border_type()).border_style(style_border());
-    // Where each heading lands, laid out as the table lays out its columns,
-    // for a click to sort by. Not under the preview, which covers one panel.
+    // Where each heading lands, laid out as the table lays out columns, for
+    // click-to-sort. Not under the preview, which covers one panel.
     drawn.sort_headers.clear();
     for (area, block, side) in [(chunks[0], &block_left, Side::Left), (chunks[2], &block_right, Side::Right)] {
         if app_state.preview.is_some() && side != app_state.active_side {
@@ -597,7 +592,7 @@ pub(super) fn render_file_tables(f: &mut ratatui::Frame<'_>, chunk: Rect, app_st
     drawn.tree_rows[Side::Left] = draw_tree(f, inner_left, app_state, Side::Left);
     animate_panel(f, inner_left, app_state, Side::Left, &moving_left, table_style(app_state.active_side.is_left()), now);
 
-    // Cache the separator string based on height
+    // Cache the separator string by height.
     let separator_height = chunks[0].height;
     if drawn.cached_separator_height != separator_height {
         drawn.cached_separator_height = separator_height;
@@ -606,7 +601,7 @@ pub(super) fn render_file_tables(f: &mut ratatui::Frame<'_>, chunk: Rect, app_st
     let separator_vertical = Paragraph::new(Text::raw(&drawn.cached_separator)).style(style_border());
     f.render_widget(separator_vertical, chunks[1]);
 
-    // Build only visible rows for right panel
+    // Build only the right panel's visible rows.
     let (rows_right, offset_right) = build_viewport_rows(app_state, Side::Right, viewport_height, &columns, field);
     let moving_right = panel_motion(app_state, Side::Right, offset_right, rows_right.len(), &mut drawn.motion, now);
     let mut state_right_view = TableState::default();
@@ -625,23 +620,23 @@ pub(super) fn render_file_tables(f: &mut ratatui::Frame<'_>, chunk: Rect, app_st
     drawn.tree_rows[Side::Right] = draw_tree(f, inner_right, app_state, Side::Right);
     animate_panel(f, inner_right, app_state, Side::Right, &moving_right, table_style(!app_state.active_side.is_left()), now);
 
-    // Preview takes over the panel the cursor is not in.
+    // The preview takes over the panel without the cursor.
     if let Some(preview) = &app_state.preview {
         let area = if app_state.active_side.is_left() { chunks[2] } else { chunks[0] };
         render_preview(f, area, preview, !app_state.active_side);
     }
 
-    // Hand the real geometry to the mouse handlers.
+    // Give the real geometry to the mouse handlers.
     drawn.table_areas = [chunks[0], chunks[2]];
     drawn.table_starts = [offset_left, offset_right];
 
     chunks[0].height
 }
 
-/// F11's full-height column lines: the line between each pair of columns
-/// carried through the heading and the empty rows under the last entry, down
-/// to the bottom of the panel - laid out as the table lays out its columns.
-/// The `entries` rows under the heading are left as they were drawn.
+/// F11's full-height column lines: each column separator continued through the
+/// heading and the empty rows below the last entry, to the panel's bottom -
+/// laid out as the table lays out columns. The `entries` rows under the heading
+/// are left as drawn.
 fn draw_full_height_lines(f: &mut ratatui::Frame<'_>, inner: Rect, entries: u16, widths: &[Constraint], app_state: &AppState) {
     if !app_state.options.full_height_lines || inner.height == 0 {
         return;
@@ -658,19 +653,19 @@ fn draw_full_height_lines(f: &mut ratatui::Frame<'_>, inner: Rect, entries: u16,
     }
 }
 
-/// Alt+F10's tree, over the table just drawn in `inner`, when the panel is
-/// showing it.
+/// Alt+F10's tree, over the table just drawn in `inner`, when the panel shows
+/// it.
 fn draw_tree(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: &AppState, side: Side) -> Option<(Rect, usize)> {
     let panel = app_state.panel(side);
     let tree = panel.tree.as_ref()?;
     Some(render_tree(f, inner, tree, app_state.active_side == side, &panel.dir, app_state.options.icon_style == IconStyle::Plain))
 }
 
-/// Alt+Shift+Enter's space map, behind the rows just drawn in `inner` - the
-/// table inside its border, heading first. Each entry's bar runs from the
-/// left as far as its size goes against the largest, the text left as it
-/// is on top. Not on the cursor's row, whose colour is the cursor; the
-/// lines under the panels give its share instead.
+/// Alt+Shift+Enter's space map, behind the rows just drawn in `inner` (the
+/// table inside its border, heading first). Each entry's bar runs from the left
+/// in proportion to its size against the largest, text untouched on top. Not on
+/// the cursor row, whose colour is the cursor; the lines below the panels give
+/// its share instead.
 fn draw_space_map(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: &AppState, side: Side, offset: usize) {
     let Some(map) = app_state.space_map(side) else {
         return;
@@ -689,7 +684,7 @@ fn draw_space_map(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: &AppState,
     }
 }
 
-/// Build only the rows visible in the viewport, returns (rows, start_offset)
+/// Build only the rows visible in the viewport; returns (rows, start_offset).
 fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize, columns: &[Column], name_width: u16) -> (Vec<Row<'static>>, usize) {
     let children = &app_state.panel(side).children;
     let state = &app_state.panel(side).state;
@@ -702,7 +697,7 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
         return (Vec::new(), 0);
     }
 
-    // Calculate viewport window centered on selection
+    // Viewport window centred on the selection.
     let half_view = viewport_height / 2;
     let start = if selected <= half_view {
         0
@@ -721,22 +716,22 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
     let border_cell = Cell::from(Span::styled("│", style_border()));
 
     let mut rows = Vec::with_capacity(end - start);
-    // One moment for every row, so a relative date reads the same across them.
+    // One moment for all rows, so relative dates agree.
     let now = std::time::SystemTime::now();
     let date_format = app_state.options.date_format;
-    // Name leaves the extension to its own column. Without one - turned off, or
-    // given up to a narrow panel - it shows the whole name, or Cargo.lock and
+    // Name leaves the extension to its own column. Without that column (off, or
+    // dropped in a narrow panel) it shows the full name, or Cargo.lock and
     // Cargo.toml would read the same.
     let has_ext_column = columns.contains(&Column::Ext);
     let git = app_state.git_status(side);
-    // A ghost hunt's rows are drawn faded, with a ghost beside each.
+    // A ghost hunt's rows are drawn faded, each with a ghost.
     let ghosts = app_state.flat(side).is_some_and(|flat| flat.kind == crate::app::FeedKind::Ghosts);
 
     for (index, child) in children.iter().enumerate().take(end).skip(start) {
         let is_renaming_current_item = is_renaming_current_side && (index == selected);
         let is_selected = selected_set.contains(&child.name_os);
 
-        // Keep original icon, change color if selected
+        // Keep the icon, change its colour if selected.
         let icon = if ghosts && !child.is_parent() {
             ghost_icon(app_state.options.icon_style)
         } else {
@@ -757,9 +752,9 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
 
         let (name_cell, extension) = if is_renaming_current_item {
             // The mark survives Table's row_highlight_style, which adds to a
-            // cell's modifiers rather than replacing them.
+            // cell's modifiers instead of replacing them.
             let cursor_style = text_style.add_modifier(FIELD_CURSOR);
-            // The brackets around a directory sit inside the same column.
+            // A directory's brackets sit in the same column.
             let field = name_width as usize - (dir_prefix.len() + dir_suffix.len()).min(name_width as usize);
             let mut spans = vec![Span::styled(dir_prefix, bracket_style)];
             if let Some(input) = rename_input {
@@ -770,8 +765,8 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
         } else {
             let mut name = printable_name(if has_ext_column { &child.name } else { &child.name_full });
             let mark = git.and_then(|git| git.mark(&child.name_os, child.is_dir)).map(git_mark);
-            // The mark at the far end of the column, a space before it, the
-            // name cut short to make room for both when it has to be.
+            // The mark at the column's far end, a space before it, the name
+            // shortened to fit both when needed.
             let mut trailing = Vec::new();
             if let Some((letter, color)) = mark {
                 let room = (name_width as usize).saturating_sub(dir_prefix.len() + dir_suffix.len() + 2);
@@ -785,12 +780,11 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
             (Cell::from(Line::from(spans)), printable_name(&child.extension))
         };
 
-        // Get size - for directories, show calculated size if available
+        // Size: for directories, the computed size if available.
         let size = if child.is_dir && !child.is_parent() {
             let path = child.path_in(current_dir);
-            // Still counting, or waiting to be: what it has found so far,
-            // marked as not the whole of it - ahead of a size from before,
-            // which a count under way is there to bring up to date.
+            // Still counting, or queued: the size so far, marked as partial -
+            // ahead of an older size, which the running count is updating.
             if let Some(so_far) = app_state.dir_size_so_far(&path) {
                 if so_far == 0 { "…".to_string() } else { format!("{}…", format_size(so_far)) }
             } else if let Some(&calculated_size) = app_state.dir_sizes.get(&path) {
@@ -802,8 +796,7 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
             child.size.clone()
         };
 
-        // Deleted for good: the row bursting, every cell of it, in place of
-        // what it showed.
+        // Deleted for good: the whole row bursting, in place of its content.
         if let Some(explosion) = app_state.explosion.as_ref().filter(|explosion| explosion.side == side && explosion.names.contains(&child.name_os)) {
             let colours = [palette().selected_marker, palette().rename_background, palette().directory];
             let (progress, frame) = (explosion.progress(), explosion.started.elapsed().as_millis() as u64 / 100);
@@ -842,7 +835,7 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
     (rows, start)
 }
 
-/// How each of git's marks is drawn at the end of an entry's name.
+/// How each git mark is drawn after an entry's name.
 fn git_mark(mark: crate::git::Mark) -> (&'static str, ratatui::style::Color) {
     use crate::git::Mark;
     match mark {
@@ -854,7 +847,7 @@ fn git_mark(mark: crate::git::Mark) -> (&'static str, ratatui::style::Color) {
     }
 }
 
-/// `text` no wider than `room` columns, cut from the end.
+/// `text` at most `room` columns, cut from the end.
 fn cut_to_width(text: &str, room: usize) -> String {
     let mut used = 0;
     text.chars()
@@ -891,26 +884,24 @@ fn render_preview(f: &mut ratatui::Frame<'_>, area: Rect, preview: &crate::app::
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// The hexdump layouts the preview can fall back through, widest first: sixteen
-/// bytes a row as the viewer writes them, then eight, then eight with no offset
-/// at all - by then it is a third of the row - and finally four, which fits the
-/// narrowest panel fm84 will draw.
+/// The hexdump layouts the preview falls back through, widest first: sixteen
+/// bytes a row as in the viewer, then eight, then eight without an offset (by
+/// then a third of the row), and finally four, fitting the narrowest panel fm84
+/// draws.
 ///
-/// Four digits of offset throughout, where the viewer writes eight: a preview
-/// reads PREVIEW_HEX_BYTES and stops, so the other four would be zeroes in
-/// every row, and dropping them is what lets a 160-column terminal show all
-/// sixteen bytes.
+/// Four offset digits throughout, where the viewer uses eight: a preview reads
+/// PREVIEW_HEX_BYTES and stops, so the other four would always be zeros, and
+/// dropping them lets a 160-column terminal show all sixteen bytes.
 const PREVIEW_HEX_LAYOUTS: [(usize, usize); 4] = [(16, 4), (8, 4), (8, 0), (4, 0)];
 
-// Which holds only while a preview reads little enough to be offset in four.
+// Valid only while a preview reads little enough for a four-digit offset.
 const _: () = assert!(crate::constants::PREVIEW_HEX_BYTES <= 0xffff);
 
-/// The head of a binary file as a hexdump, in the widest layout the pane holds.
-/// Laid out here rather than where the bytes were read, because a pane changes
-/// width without the cursor moving, and the cursor moving is what gathers a
-/// preview again.
+/// A binary file's head as a hexdump, in the widest layout the pane fits. Laid
+/// out here, not where the bytes were read, since a pane can resize without the
+/// cursor moving, and cursor movement is what regathers a preview.
 pub(super) fn hex_preview(bytes: &[u8], width: u16, rows: usize) -> Vec<String> {
-    // Every preview line opens with a space.
+    // Every preview line starts with a space.
     let room = width.saturating_sub(1) as usize;
     let (per_line, digits) = PREVIEW_HEX_LAYOUTS
         .into_iter()
@@ -920,8 +911,8 @@ pub(super) fn hex_preview(bytes: &[u8], width: u16, rows: usize) -> Vec<String> 
     bytes.chunks(per_line).take(rows).enumerate().map(|(index, chunk)| crate::viewer::hex_row(index * per_line, chunk, per_line, digits)).collect()
 }
 
-/// The headings, the one the panels are sorted by marked with which way.
-/// Every column is wide enough for its title and the arrow.
+/// The headings, the sorted one marked with its direction. Every column is wide
+/// enough for its title and the arrow.
 fn make_header_row(columns: &[Column], options: &Options) -> Row<'static> {
     let arrow = if options.sort_descending { " ↓" } else { " ↑" };
     let heading = |title: &str, key: Option<SortKey>| {

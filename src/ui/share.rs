@@ -1,19 +1,18 @@
-//! Alt+Q's and Alt+Shift+Q's popups: the code a phone scans, the address it
-//! opens, and how the download, or what is being sent, is going.
+//! Alt+Q and Alt+Shift+Q popups: the code a phone scans, the address it opens,
+//! and the progress of the download or upload.
 
 use super::*;
 use crate::app::{ClipboardStatus, ClipboardView, ReceiveView, RemoteView, ShareStatus, ShareView};
 use ratatui::style::Color;
 
-/// Light modules round the code on each side, which a camera needs to find
-/// where it starts.
+/// Light modules around the code, which a camera needs to find its edges.
 const QUIET: usize = 2;
 
 /// Blank rows between the title and the code.
 const MARGIN: usize = 1;
 
-/// Alt+Q: the code, then the name of the download, the address, how it is
-/// going and the key that stops it.
+/// Alt+Q: the code, then the download's name, the address, the status and the
+/// key that stops it.
 pub(super) fn render_share_popup(f: &mut ratatui::Frame<'_>, area: Rect, view: &ShareView) {
     let name = t!("Scan to download {name}", name = printable_name(&view.serving.name));
     let status = match &view.status {
@@ -25,16 +24,16 @@ pub(super) fn render_share_popup(f: &mut ratatui::Frame<'_>, area: Rect, view: &
         ShareStatus::Done(to) => t!("Sent to {to}", to),
         ShareStatus::Failed(message) => t!("Cannot share: {e}", e = printable_name(message)),
     };
-    // Sent, it goes on answering - a phone may ask again - until Esc; only a
-    // server that could not go on is over.
+    // Once sent it keeps answering - a phone may ask again - until Esc; only a
+    // failed server is finished.
     let finished = matches!(view.status, ShareStatus::Failed(_));
     let hint = keys(finished, view.addresses.len(), t!("Esc - Stop sharing"));
     let url = numbered(view.url(), view.chosen, view.addresses.len());
     render_code_popup(f, area, t!("Share over the network"), &view.code, [name, url, status], &hint);
 }
 
-/// Alt+Shift+Q: the code, then where the files go, the address, what has
-/// come or is coming, and the key that stops it.
+/// Alt+Shift+Q: the code, then the target directory, the address, what has
+/// arrived or is arriving, and the key that stops it.
 pub(super) fn render_receive_popup(f: &mut ratatui::Frame<'_>, area: Rect, view: &ReceiveView) {
     let dir = view.receiving.dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| view.receiving.dir.display().to_string());
     let into = t!("Scan to send files into {dir}", dir = printable_name(&dir));
@@ -59,8 +58,8 @@ pub(super) fn render_receive_popup(f: &mut ratatui::Frame<'_>, area: Rect, view:
     render_code_popup(f, area, t!("Receive from a phone"), &view.code, [into, url, status], &hint);
 }
 
-/// Alt+V: the code, then what it is for, the address, what last happened
-/// and the key that stops it.
+/// Alt+V: the code, then its purpose, the address, the last event and the key
+/// that stops it.
 pub(super) fn render_phone_clipboard_popup(f: &mut ratatui::Frame<'_>, area: Rect, view: &ClipboardView) {
     let status = match &view.status {
         ClipboardStatus::Waiting => t!("Waiting for the phone…").to_string(),
@@ -75,8 +74,8 @@ pub(super) fn render_phone_clipboard_popup(f: &mut ratatui::Frame<'_>, area: Rec
     render_code_popup(f, area, t!("Clipboard with a phone"), &view.code, [t!("Scan to share the clipboard").to_string(), url, status], &hint);
 }
 
-/// Alt+W: the code, then what it is for, the address, whether a phone has
-/// found it, and the keys that put it away or stop it.
+/// Alt+W: the code, then its purpose, the address, whether a phone has
+/// connected, and the keys that hide or stop it.
 pub(super) fn render_remote_popup(f: &mut ratatui::Frame<'_>, area: Rect, view: &RemoteView) {
     let status = match (&view.failed, view.phone) {
         (Some(message), _) => t!("Cannot share: {e}", e = printable_name(message)),
@@ -88,8 +87,8 @@ pub(super) fn render_remote_popup(f: &mut ratatui::Frame<'_>, area: Rect, view: 
     render_code_popup(f, area, t!("Remote control"), &view.code, [t!("Scan to drive fm84 from the phone").to_string(), url, status], &hint);
 }
 
-/// The keys under a code: Esc to close it once it can do no more, or to stop
-/// it, with Tab before it when there is another address to show.
+/// The keys under a code: Esc to close it once finished, or to stop it, with
+/// Tab first when there is another address.
 fn keys(finished: bool, addresses: usize, stop: &str) -> String {
     match (finished, addresses > 1) {
         (true, _) => t!("Esc - Close").to_string(),
@@ -98,29 +97,27 @@ fn keys(finished: bool, addresses: usize, stop: &str) -> String {
     }
 }
 
-/// The address, and which of the machine's it is when it has more than one.
+/// The address, and which of the machine's it is when there are several.
 fn numbered(url: String, chosen: usize, count: usize) -> String {
     if count > 1 { format!("{url}  {}/{count}", chosen + 1) } else { url }
 }
 
-/// A popup of a code for a phone to scan: `title` over it, the code a row
-/// below, then `text` - what it is for, the address, how it is going - and
-/// `hint`'s keys. Over the whole screen rather than the panels: a code of an
-/// address takes more rows than a popup there has. A terminal too small for
-/// it shows the address alone, to be typed in.
+/// A popup with a QR code: `title` above, the code a row below, then `text`
+/// (purpose, address, status) and `hint`'s keys. Full screen, not over the
+/// panels: an address's code needs more rows than a panel popup has. A
+/// terminal too small shows only the address, to type in.
 fn render_code_popup(f: &mut ratatui::Frame<'_>, area: Rect, title: &str, code: &(usize, Vec<bool>), text: [String; 3], hint: &str) {
     let (modules_wide, modules) = (&code.0, &code.1);
     let side = modules_wide + 2 * QUIET;
-    // Two rows of modules to a row of text, each a half block.
+    // Two rows of modules per row of text, as half blocks.
     let code_rows = side.div_ceil(2);
 
     let width = (area.width as usize * POPUP_WIDTH as usize / 100).max(side + 4).min(area.width as usize);
     let inner_width = width.saturating_sub(4);
     let hints = hint_rows(&[hint], inner_width);
-    // The code with a blank row between it and the title above. Then the
-    // text and the keys - with a blank row above and one before the keys,
-    // where the screen has the rows: an 80 by 24 terminal has the code's
-    // but not theirs.
+    // The code, a blank row below the title. Then the text and keys - with a
+    // blank row above and one before the keys, if the screen has the rows: an
+    // 80x24 terminal fits the code but not those.
     let code_height = MARGIN + code_rows;
     let roomy = |rows: usize| 5 + hints.len() + rows + 2 <= area.height as usize;
     let shows_code = area.width as usize >= side + 4 && 3 + hints.len() + code_height + 2 <= area.height as usize;
@@ -142,7 +139,7 @@ fn render_code_popup(f: &mut ratatui::Frame<'_>, area: Rect, title: &str, code: 
 
     let mut lines = Vec::new();
     if shows_code {
-        // Black on white, whatever the theme: what a camera reads best.
+        // Black on white, whatever the theme: best for cameras.
         let (dark, light) = (Color::Rgb(0, 0, 0), Color::Rgb(255, 255, 255));
         let module = |row: usize, column: usize| -> bool {
             let (row, column) = (row.wrapping_sub(QUIET), column.wrapping_sub(QUIET));

@@ -1,32 +1,32 @@
-//! Alt+V: fm84's clipboard shared with a phone, the address drawn as a QR
-//! code to scan. The serving is crate::phone_clipboard's; here is the
-//! popup's state, and how what the phone sends reaches the clipboard - and
-//! the terminal's, as Ctrl+C's paths go - or the panels, as a note saved.
+//! Alt+V: share fm84's clipboard with a phone, the address shown as a QR code.
+//! crate::phone_clipboard does the serving; this is the popup's state and how
+//! the phone's text reaches the clipboard (and the terminal's, like Ctrl+C) or
+//! the panels, as a saved note.
 
 use super::*;
 use crate::phone_clipboard::{Sharing, Update};
 
-/// The popup: the clipboard served, the addresses it can be reached at, the
-/// code of the one shown, and what last happened.
+/// The popup: the served clipboard, its addresses, the QR code of the one
+/// shown, and the last event.
 pub struct ClipboardView {
     pub sharing: Sharing,
-    /// The machine's addresses, likeliest for a phone first; Tab goes on.
+    /// The machine's addresses, likeliest first; Tab cycles them.
     pub addresses: Vec<std::net::IpAddr>,
     pub chosen: usize,
-    /// The code's width in modules, and whether each is dark, row by row.
+    /// The code's width in modules, and each module's darkness, row by row.
     pub code: (usize, Vec<bool>),
     pub status: ClipboardStatus,
-    /// Notes saved, for Ctrl+Z to take back once the popup is put away.
+    /// Saved notes, for Ctrl+Z once the popup closes.
     done: Vec<Done>,
 }
 
-/// What last happened, for the popup to say.
+/// The last event, for the popup.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipboardStatus {
     Waiting,
     /// Text from the phone, now on the clipboard: its first line.
     Received(String),
-    /// Text from the phone, kept in a file of this name.
+    /// Text from the phone, saved to a file of this name.
     Saved(String),
     /// The phone took fm84's clipboard.
     Taken,
@@ -34,12 +34,12 @@ pub enum ClipboardStatus {
 }
 
 impl ClipboardView {
-    /// What a phone opens, at the address shown.
+    /// The URL a phone opens, at the address shown.
     pub fn url(&self) -> String {
         self.sharing.url(self.addresses[self.chosen])
     }
 
-    /// Tab or Shift+Tab: the next address, or the one before, and its code.
+    /// Tab or Shift+Tab: the next or previous address, and its code.
     pub fn step_address(&mut self, forward: bool) {
         let count = self.addresses.len();
         if count < 2 {
@@ -53,9 +53,9 @@ impl ClipboardView {
 }
 
 impl AppState {
-    /// Alt+V: the clipboard, shared with a phone; a note it saves goes into
-    /// the active panel's directory. Not inside an archive, a git commit or
-    /// the trash, which are not written to so.
+    /// Alt+V: share the clipboard with a phone; notes it saves go into the
+    /// active panel's directory. Not in an archive, a git commit or the trash,
+    /// which cannot be written this way.
     pub fn open_phone_clipboard(&mut self) {
         let side = self.active_side;
         if self.refuse_in_archive(side) {
@@ -82,8 +82,8 @@ impl AppState {
         })));
     }
 
-    /// Once a loop: what the phone sent or took, and fm84's clipboard as it
-    /// is now, for the phone to be given.
+    /// Each loop: what the phone sent or took, and fm84's current clipboard for
+    /// the phone.
     pub fn poll_phone_clipboard(&mut self) {
         let Some(Dialog::PhoneClipboard(view)) = &mut self.dialog else {
             return;
@@ -123,8 +123,8 @@ impl AppState {
         }
     }
 
-    /// Esc: the sharing stops, and the notes saved are one step for Ctrl+Z
-    /// to take back - each only as it came, unchanged since.
+    /// Esc: stop sharing; saved notes are one Ctrl+Z step - each only if
+    /// unchanged since.
     pub fn close_phone_clipboard(&mut self) {
         if let Some(Dialog::PhoneClipboard(view)) = self.dialog.take() {
             let mut view = *view;
@@ -142,7 +142,7 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
 
-    /// A request as the page makes it; what comes back after the head.
+    /// A request as the page makes it; returns the body after the head.
     fn ask(url: &str, method: &str, path: &str, body: &str) -> String {
         let rest = url.strip_prefix("http://").unwrap();
         let (host, base) = rest.split_at(rest.find('/').unwrap());
@@ -168,9 +168,9 @@ mod tests {
         }
     }
 
-    /// The phone's text on fm84's clipboard, fm84's clipboard as it is now
-    /// given to the phone, and a note saved into the panel - for Ctrl+Z to
-    /// take back once the popup is put away.
+    /// The phone's text lands on fm84's clipboard, fm84's clipboard reaches the
+    /// phone, and a note is saved into the panel - undoable with Ctrl+Z once
+    /// the popup closes.
     #[test]
     fn the_clipboard_goes_both_ways_and_a_note_can_be_undone() {
         let dir = std::env::temp_dir().join(format!("fm84-phone-clipboard-app-{}", std::process::id()));

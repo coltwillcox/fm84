@@ -1,9 +1,10 @@
-//! F12 and the detail lines: what is under the cursor, read in the background.
+//! F12 and the detail lines: the entry under the cursor, read in the
+//! background.
 
 use super::*;
 
-/// What the preview shows of an entry, read on the preview thread: the head
-/// of a file, or how many entries a directory holds.
+/// What the preview shows, read on the preview thread: a file's head, or a
+/// directory's entry count.
 pub(super) fn read_preview(path: &Path, is_dir: bool) -> Preview {
     if path.symlink_metadata().is_err()
         && let Some(preview) = read_archive_preview(path)
@@ -19,8 +20,8 @@ pub(super) fn read_preview(path: &Path, is_dir: bool) -> Preview {
     }])
 }
 
-/// The preview of an entry inside an archive: the head of a file, read out
-/// of it, or what a directory holds. None for a path not in one.
+/// The preview of an entry inside an archive: a file's head, or a directory's
+/// contents. None for a path not in one.
 fn read_archive_preview(path: &Path) -> Option<Preview> {
     use crate::archive::{EntryKind, Next};
     let (index, at) = crate::archive::entry_at(path)?;
@@ -48,11 +49,11 @@ fn read_archive_preview(path: &Path) -> Option<Preview> {
     })
 }
 
-/// What the two lines under the panels say about the entry the cursor is on.
-/// Held rather than worked out while drawing, because gathering it stats the
-/// file, and a stat on an unresponsive mount would take the whole frame with it.
+/// The two lines under the panels about the entry under the cursor. Cached
+/// instead of computed while drawing, since gathering stats the file, and a
+/// stat on a dead mount would stall the frame.
 pub struct CursorDetail {
-    /// What it describes, so it is only gathered again when the cursor moves.
+    /// What it describes, so it is regathered only when the cursor moves.
     pub path: Option<PathBuf>,
     pub name: String,
     pub size: String,
@@ -60,26 +61,26 @@ pub struct CursorDetail {
     pub owner: String,
     pub attributes: String,
     pub link: Option<String>,
-    /// Asked for and not yet in: only the name is known so far.
+    /// Requested, not yet in: only the name is known.
     pub(super) awaiting: bool,
 }
 
-/// What the opposite panel is showing while preview mode is on.
+/// What the opposite panel shows in preview mode.
 pub struct PreviewState {
-    /// None for the parent entry, which has nothing to show but still holds
-    /// the pane so it doesn't flicker back to a table as the cursor passes.
+    /// None for the parent entry, which shows nothing but keeps the pane, so it
+    /// does not flicker back to a table as the cursor passes.
     pub path: Option<PathBuf>,
     pub label: String,
     pub lines: Vec<String>,
-    /// The head of a binary file, laid out as a hexdump by whatever draws it.
-    /// Empty for everything else, which comes as lines.
+    /// A binary file's head, laid out as a hexdump by the renderer. Empty
+    /// otherwise, as text comes as lines.
     pub bytes: Vec<u8>,
-    /// Asked for and not yet in: only the name is shown so far.
+    /// Requested, not yet in: only the name is shown.
     pub(super) awaiting: bool,
 }
 
 impl AppState {
-    /// Full path of the entry under the cursor, unless that is the parent entry.
+    /// Full path of the entry under the cursor, unless it is the parent entry.
     pub(super) fn cursor_target(&self) -> Option<(PathBuf, String, bool)> {
         let panel = self.panel(self.active_side);
         let (children, state, dir) = (&panel.children, &panel.state, &panel.dir);
@@ -90,11 +91,10 @@ impl AppState {
         Some((item.path_in(dir), item.name_full.clone(), item.is_dir))
     }
 
-    /// Gather what the detail lines say, when the cursor has moved to something
-    /// else. Asked of a thread, since it stats the file, reads a link and looks
-    /// the owner up, and any of those can wait for good on a dead mount. The
-    /// name is known already, and shows at once; the rest follows, at once on
-    /// a disk that answers.
+    /// Gather the detail lines when the cursor moves to something new. Done on
+    /// a thread, since it stats the file, reads a link and looks up the owner,
+    /// any of which can hang on a dead mount. The name shows at once; the rest
+    /// follows, instantly on a responsive disk.
     pub fn refresh_cursor_detail(&mut self) {
         let target = self.cursor_target();
         let path = target.as_ref().map(|(path, _, _)| path.clone());
@@ -131,8 +131,8 @@ impl AppState {
             return;
         };
         detail.awaiting = false;
-        // The exact count, since the column rounds it to something like
-        // "9 MiB" and the difference is the point of showing it again.
+        // The exact count, since the column rounds it to something like "9 MiB"
+        // and the difference is the point.
         detail.size = described.as_ref().and_then(|described| described.size_bytes).map(|bytes| format!("{} bytes", crate::utils::grouped(bytes))).unwrap_or_default();
         // To the second, which the column has no room for either.
         detail.modified = described.as_ref().and_then(|described| described.modified).map(|at| crate::utils::format_exact(at, date_format)).unwrap_or_default();
@@ -141,9 +141,9 @@ impl AppState {
         detail.link = described.and_then(|described| described.link);
     }
 
-    /// Keep the preview pointed at whatever the cursor is on. Reads only when
-    /// the target actually changed, so holding an arrow key stays cheap - and
-    /// on a thread, like the detail lines, for the same reason.
+    /// Keep the preview on whatever the cursor is on. Reads only when the
+    /// target changes, so holding an arrow key stays cheap - and on a thread,
+    /// like the detail lines, for the same reason.
     pub fn refresh_preview(&mut self) {
         if !self.show_preview {
             self.preview = None;

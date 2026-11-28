@@ -1,21 +1,20 @@
-//! F1's high-score table: what has been done with fm84, all told, and the
-//! achievements it has come to. Counted as the jobs finish, and kept in the
-//! `scores` file beside the config.
+//! F1's high-score table: lifetime totals and achievements, counted as jobs
+//! finish and saved in `scores` beside the config.
 
 use super::*;
 
-/// Everything counted, from the first run on.
+/// Everything counted since the first run.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scores {
     pub bytes_copied: u64,
     pub bytes_moved: u64,
     pub files_renamed: u64,
-    /// Entries deleted for good, and items moved to the trash.
+    /// Entries deleted for good, and items trashed.
     pub deleted: u64,
-    /// Files Alt+D found to be copies of another, and their bytes.
+    /// Files Alt+D found to be duplicates, and their bytes.
     pub copies_found: u64,
     pub copy_bytes_found: u64,
-    /// The longest a job ran, in seconds - finished, not cancelled.
+    /// The longest a finished job ran, in seconds.
     pub longest_job: u64,
     pub jobs: u64,
     pub undos: u64,
@@ -23,12 +22,11 @@ pub struct Scores {
     pub revisions: u64,
 }
 
-/// A terabyte, as a drive's box counts one.
+/// A terabyte, as a drive's box counts it.
 const TERABYTE: u64 = 1_000_000_000_000;
 const GIGABYTE: u64 = 1_000_000_000;
 
-/// One achievement: what it is called and how it is had, and whether
-/// `scores` have it.
+/// One achievement: its name, how to earn it, and whether `scores` has it.
 pub struct Achievement {
     pub name: &'static str,
     pub unlocked: bool,
@@ -40,7 +38,7 @@ impl Scores {
         *self == Scores::default()
     }
 
-    /// Every achievement, had or not, in the order they are listed.
+    /// Every achievement, earned or not, in listing order.
     pub fn achievements(&self) -> Vec<Achievement> {
         let had = |name, unlocked| Achievement { name, unlocked };
         vec![
@@ -55,13 +53,13 @@ impl Scores {
         ]
     }
 
-    /// What the `scores` file holds; nothing yet for a file not there.
+    /// What the `scores` file holds; empty if there is no file.
     pub fn load() -> Self {
         let text = config_path("scores").and_then(|path| fs::read_to_string(path).ok()).unwrap_or_default();
         Self::parse(&text)
     }
 
-    /// The `scores` file's figures; any it does not know are passed over.
+    /// The `scores` file's figures; unknown ones are skipped.
     pub fn parse(text: &str) -> Self {
         let mut scores = Scores::default();
         for (key, value) in key_values(text) {
@@ -83,7 +81,7 @@ impl Scores {
         scores
     }
 
-    /// Kept for next time. A failed write costs only the counts since.
+    /// Saved for next time. A failed write loses only the counts since.
     pub fn save(&self) {
         let _ = write_config_file(
             "scores",

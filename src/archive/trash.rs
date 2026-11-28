@@ -1,9 +1,9 @@
-//! The system's trash read as a folder: `~/@trash`, which is not on the
-//! disk, as a git commit's folder is not. What went to the trash is listed
-//! by the name it had, each file read from where the trash keeps it.
+//! The system trash read as a folder: `~/@trash`, which is not on disk, like a
+//! git commit's folder. Trashed items are listed by original name, each read
+//! from where the trash stores it.
 //!
-//! Under test the trash is a stand-in of the test's own, so no test ever
-//! lists, restores or empties the trash of whoever runs them.
+//! Under test the trash is a fake of the test's own, so no test ever lists,
+//! restores or empties the tester's real trash.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 /// The trash folder's name, in the home directory.
 pub const TRASH_NAME: &str = "@trash";
 
-/// Where the trash folder is: `@trash` in the home directory.
+/// The trash folder's path: `@trash` in the home directory.
 pub fn trash_folder() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).filter(|home| !home.is_empty())?;
     Some(PathBuf::from(home).join(TRASH_NAME))
@@ -23,27 +23,26 @@ pub fn is_trash_folder(path: &Path) -> bool {
     path.file_name() == Some(OsStr::new(TRASH_NAME)) && trash_folder().is_some_and(|folder| folder == path)
 }
 
-/// When the trash last changed - something put in, put back or emptied -
-/// as the latest time of the directories that change with it, for the
-/// panel showing it to be read again. The folder itself is not on the disk
-/// to have a time of its own.
+/// When the trash last changed - something trashed, restored or emptied - as
+/// the latest time of the directories that change with it, so the showing panel
+/// rereads. The folder has no time of its own, not being on disk.
 pub fn changed() -> Option<std::time::SystemTime> {
     system::watched().iter().filter_map(|dir| std::fs::metadata(dir).and_then(|metadata| metadata.modified()).ok()).max()
 }
 
-/// Whether what is in the trash can be put back where it came from: not on
-/// macOS, which does not say where that was.
+/// Whether trashed items can be restored: not on macOS, which does not record
+/// their origin.
 pub fn can_put_back() -> bool {
     cfg!(test) || !cfg!(target_os = "macos")
 }
 
-/// Why it cannot.
+/// Why not.
 pub fn cannot_put_back() -> &'static str {
     t!("macOS does not say where things in the trash came from: copy it out with F5")
 }
 
-/// One thing in the trash: what the system knows it by, the name it had and
-/// where it was, when it went, and where its bytes are now.
+/// One trashed item: its system id, original name and location, when it was
+/// trashed, and where its bytes are now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trashed {
     pub id: OsString,
@@ -54,10 +53,10 @@ pub struct Trashed {
     pub real: PathBuf,
 }
 
-/// A failure the system gave the trash, as the error it is: its kind -
-/// denied, not found - and the system's own words for it. On Windows the
-/// code is an HRESULT, a Win32 error wrapped as `0x8007xxxx`; anything else
-/// there is left to the description, which the crate starts with a tag.
+/// A system trash failure as a proper error: its kind - denied, not found - and
+/// the system's message. On Windows the code is an HRESULT, a Win32 error
+/// wrapped as `0x8007xxxx`; anything else there falls back to the description,
+/// which the crate prefixes with a tag.
 #[cfg(any(test, windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
 fn os_error(code: i32, description: String) -> io::Error {
     let raw = if cfg!(windows) { win32_code(code) } else { Some(code).filter(|&code| code > 0) };
@@ -81,7 +80,7 @@ mod system {
     fn error(error: trash::Error) -> io::Error {
         match error {
             trash::Error::RestoreCollision { path, .. } => io::Error::new(io::ErrorKind::AlreadyExists, t!("{path} already exists", path = path.display())),
-            // Only the freedesktop trash has this one: not on Windows.
+            // Only the freedesktop trash has this: not on Windows.
             #[cfg(unix)]
             trash::Error::FileSystem { source, .. } => source,
             trash::Error::Os { code, description } => os_error(code, description),
@@ -90,9 +89,9 @@ mod system {
         }
     }
 
-    /// Where the trash keeps an item's bytes. On Linux its id is its
+    /// Where the trash stores an item's bytes. On Linux its id is its
     /// `.trashinfo` file, `Trash/info/<name>.trashinfo`, and the item is
-    /// `Trash/files/<name>`; on Windows its id is where it is.
+    /// `Trash/files/<name>`; on Windows its id is its location.
     fn real_path(item: &trash::TrashItem) -> PathBuf {
         let id = Path::new(&item.id);
         if cfg!(windows) {
@@ -130,15 +129,15 @@ mod system {
         trash::os_limited::restore_all([find(id)?]).map_err(error)
     }
 
-    /// Each trash's `info` directory - the home one's and each drive's -
-    /// which gains a file for each thing put in and loses it as it goes.
+    /// Each trash's `info` directory - home's and each drive's - which gains a
+    /// file per trashed item and loses it on removal.
     #[cfg(unix)]
     pub fn watched() -> Vec<PathBuf> {
         trash::os_limited::trash_folders().map(|folders| folders.into_iter().map(|folder| folder.join("info")).collect()).unwrap_or_default()
     }
 
-    /// Each drive's recycle bin, a folder in it for each user, whose time
-    /// moves as things go in and out.
+    /// Each drive's recycle bin, with a folder per user, whose time changes as
+    /// items come and go.
     #[cfg(windows)]
     pub fn watched() -> Vec<PathBuf> {
         (b'A'..=b'Z')
@@ -153,16 +152,15 @@ mod system {
     }
 }
 
-/// The trash on macOS: `~/.Trash`, and `.Trashes/<uid>` on each other
-/// drive, read as the folders they are. Nothing there says where each thing
-/// came from - the Finder keeps that to itself - so it can be looked at,
-/// copied out and emptied, but not put back. Reading the home one at all
-/// takes Full Disk Access for the terminal fm84 runs in.
+/// The macOS trash: `~/.Trash`, and `.Trashes/<uid>` on other drives, read as
+/// plain folders. Nothing records where items came from - the Finder keeps that
+/// private - so they can be viewed, copied and emptied, but not restored.
+/// Reading the home one needs Full Disk Access for fm84's terminal.
 #[cfg(all(not(test), target_os = "macos"))]
 mod system {
     use super::*;
 
-    /// The home trash first, then each drive's, those there.
+    /// The home trash first, then each drive's that exists.
     fn trashes() -> Vec<PathBuf> {
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
@@ -171,7 +169,7 @@ mod system {
         home.into_iter().chain(drives).filter(|trash| trash.is_dir()).collect()
     }
 
-    /// What the Finder keeps in a trash for itself, not anything thrown away.
+    /// The Finder's own files in a trash, not trashed items.
     fn is_finders(name: &OsStr) -> bool {
         name == ".DS_Store" || name == ".localized"
     }
@@ -182,8 +180,8 @@ mod system {
         for (at, trash) in trashes().into_iter().enumerate() {
             let entries = match std::fs::read_dir(&trash) {
                 Ok(entries) => entries,
-                // The home trash is the one that says why; a drive's that
-                // cannot be read is passed over.
+                // The home trash explains failures; an unreadable drive trash
+                // is skipped.
                 Err(error) if at == 0 && error.kind() == io::ErrorKind::PermissionDenied => {
                     return Err(io::Error::new(io::ErrorKind::PermissionDenied, t!("Reading the trash needs Full Disk Access for this terminal, in System Settings, Privacy & Security")));
                 }
@@ -195,8 +193,8 @@ mod system {
                     continue;
                 }
                 let real = entry.path();
-                // Moved in, a thing's status changes: as near as there is to
-                // when it went.
+                // Moving in changes an item's status time: the nearest thing to
+                // when it was trashed.
                 let deleted = std::fs::symlink_metadata(&real).map(|metadata| metadata.ctime()).unwrap_or(0);
                 found.push(Trashed {
                     id: real.clone().into_os_string(),
@@ -210,7 +208,7 @@ mod system {
         Ok(found)
     }
 
-    /// The thing in the trash that `id` - where it is - still names.
+    /// The trashed item `id` (its location) still names.
     fn find(id: &OsStr) -> io::Result<PathBuf> {
         let path = PathBuf::from(id);
         if path.symlink_metadata().is_err() {
@@ -228,13 +226,13 @@ mod system {
         if path.symlink_metadata()?.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) }
     }
 
-    /// The trashes themselves, which change as things go in and out.
+    /// The trash directories, which change as items come and go.
     pub fn watched() -> Vec<PathBuf> {
         trashes()
     }
 }
 
-/// Elsewhere the trash can be put into but not looked through.
+/// Elsewhere items can be trashed but the trash cannot be browsed.
 #[cfg(all(not(test), not(any(windows, target_os = "macos", all(unix, not(target_os = "ios"), not(target_os = "android"))))))]
 mod system {
     use super::*;
@@ -262,8 +260,8 @@ mod system {
 
 pub use system::{list, purge, restore};
 
-/// The stand-in under test: items whose bytes are in a directory of the
-/// test's own, restored by a rename and purged by a delete.
+/// The fake trash under test: items stored in the test's own directory,
+/// restored by rename and purged by delete.
 #[cfg(test)]
 pub mod system {
     use super::*;
@@ -271,7 +269,7 @@ pub mod system {
 
     static ITEMS: Mutex<Vec<Trashed>> = Mutex::new(Vec::new());
 
-    /// `path` put in the stand-in trash, its bytes moved into `keep`.
+    /// Put `path` in the fake trash, moving its bytes into `keep`.
     pub fn throw(path: &Path, keep: &Path, deleted: i64) {
         *KEPT.lock().unwrap() = Some(keep.to_path_buf());
         let mut items = ITEMS.lock().unwrap();
@@ -306,8 +304,7 @@ pub mod system {
         std::fs::rename(&item.real, to)
     }
 
-    /// The directory the stand-in keeps its bytes in, which changes as
-    /// they come and go.
+    /// The fake's storage directory, which changes as items come and go.
     static KEPT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
     pub fn watched() -> Vec<PathBuf> {
@@ -324,8 +321,8 @@ pub mod system {
 mod os_error_tests {
     use super::*;
 
-    /// A Win32 error comes out of its HRESULT; anything else is no Win32
-    /// error, and is left to the description, its tag taken off.
+    /// A Win32 error comes out of its HRESULT; anything else is not Win32, and
+    /// falls back to the description, minus its tag.
     #[test]
     fn a_systems_failure_reads_as_the_error_it_is() {
         // E_ACCESSDENIED, ERROR_FILE_NOT_FOUND wrapped.

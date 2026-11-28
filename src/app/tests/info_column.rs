@@ -1,4 +1,4 @@
-//! The Info column: values from commands, cached, and sorted by.
+//! The Info column: values from commands, cached and sortable.
 
 use super::*;
 use crate::options::{Association, SortKey};
@@ -23,7 +23,7 @@ fn a_command_fills_the_column_and_the_panel_sorts_by_it() {
     let dir = std::env::temp_dir().join(format!("fm84-info-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    // Their line counts, by name, run against what the files hold.
+    // Their line counts, by name, checked against the files.
     std::fs::write(dir.join("a.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n").unwrap();
     std::fs::write(dir.join("b.txt"), "1\n").unwrap();
     std::fs::write(dir.join("c.txt"), "1\n2\n").unwrap();
@@ -45,7 +45,7 @@ fn a_command_fills_the_column_and_the_panel_sorts_by_it() {
     assert_eq!(value(&app_state, "a.txt").as_deref(), Some("10"));
     assert_eq!(value(&app_state, "d.bin"), None);
 
-    // 1, 2, 10 - as numbers - and the one with no value last.
+    // 1, 2, 10 as numbers, and the one with no value last.
     let started = Instant::now();
     let order = |app_state: &AppState| app_state.left.children.iter().filter(|item| !item.is_parent()).map(|item| item.name_full.clone()).collect::<Vec<_>>();
     while order(&app_state)[0] != "b.txt" {
@@ -55,10 +55,10 @@ fn a_command_fills_the_column_and_the_panel_sorts_by_it() {
     }
     assert_eq!(order(&app_state), ["b.txt", "c.txt", "a.txt", "d.bin"]);
 
-    // Asked again, nothing runs: what was worked out is kept.
+    // Asked again, nothing runs: the cached value is used.
     app_state.fill_info(Side::Left, &count);
     assert_eq!(app_state.left.info.values.len(), 3);
-    // A file changed is asked again.
+    // A changed file is asked again.
     std::fs::write(dir.join("b.txt"), "1\n2\n3\n4\n").unwrap();
     app_state.reload_panel(Side::Left, None);
     app_state.fill_info(Side::Left, &count);
@@ -67,7 +67,7 @@ fn a_command_fills_the_column_and_the_panel_sorts_by_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A command that takes too long is stopped, and gives nothing.
+/// A command that takes too long is stopped and gives nothing.
 #[cfg(unix)]
 #[test]
 fn a_slow_command_is_stopped() {

@@ -1,17 +1,16 @@
-//! Shift+F2 compares the panels, and = or Shift+F3 two files side by side.
+//! Shift+F2 compares the panels; = or Shift+F3 compares two files side by side.
 
 use super::*;
 
-// Modified times this close count as the same. FAT and exFAT keep them only
-// to two seconds, so a file copied there and back would otherwise always
-// read as newer on one side. Alt+S and a copy's "overwrite all older" go by
-// the same.
+// Modified times this close count as equal. FAT and exFAT keep only two
+// seconds, so a file copied there and back would always look newer on one side.
+// Alt+S and "overwrite all older" use the same.
 use crate::sync::SAME_TIME;
 
-/// What Shift+F2 selects on each side, by name: an entry only that side has;
-/// a file and a directory under one name, on both; and of a file both have,
-/// the one modified later, or both when the times agree and the sizes do not.
-/// A file without a modified time is judged by its size alone.
+/// What Shift+F2 selects on each side, by name: entries only that side has; a
+/// file and a directory sharing a name, on both; and of a shared file, the
+/// newer one, or both when the times match but the sizes differ. A file with no
+/// modified time is judged by size alone.
 pub(super) fn differences(left: &[Item], right: &[Item]) -> (HashSet<OsString>, HashSet<OsString>) {
     fn entries(items: &[Item]) -> HashMap<OsString, &Item> {
         items.iter().filter(|item| !item.is_parent()).map(|item| (item.name_os.clone(), item)).collect()
@@ -48,8 +47,8 @@ pub(super) fn differences(left: &[Item], right: &[Item]) -> (HashSet<OsString>, 
 }
 
 impl AppState {
-    /// Shift+F3 on two files: side by side when they are text that differs,
-    /// and otherwise a word in the status bar about how they compare.
+    /// Shift+F3 on two files: side by side if they are differing text,
+    /// otherwise a status-bar note on how they compare.
     pub fn compare_files(&mut self, left: PathBuf, right: PathBuf) {
         use crate::diff::Compared;
         match crate::diff::compare(&left, &right, self.options.large_file_bytes()) {
@@ -75,8 +74,7 @@ impl AppState {
         self.screen = Screen::Panels;
     }
 
-    /// Scroll the two columns by `rows`, down or up, or sideways by
-    /// `columns`, within what there is to see.
+    /// Scroll both columns by `rows`, or sideways by `columns`, within bounds.
     pub fn diff_scroll(&mut self, rows: isize, columns: isize) {
         let height = self.drawn.diff_viewport_height;
         let width = self.drawn.diff_viewport_width;
@@ -89,10 +87,10 @@ impl AppState {
     }
 
     /// Shift+F2, as in Total Commander: select in each panel what differs from
-    /// the other - what only it has, and of a file both have, the newer, or
-    /// both when only the size tells them apart. Whatever was selected before
-    /// is replaced, ready for F5 to copy across. Directories both have are
-    /// not gone into. What the status bar says is how many differ.
+    /// the other - what only it has, and of shared files the newer, or both
+    /// when only the size differs. The selection is replaced, ready for F5.
+    /// Shared directories are not entered. The status bar shows how many
+    /// differ.
     pub fn compare_dirs(&mut self) {
         if self.panel_busy(Side::Left) || self.panel_busy(Side::Right) {
             return;

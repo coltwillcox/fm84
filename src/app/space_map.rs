@@ -1,23 +1,22 @@
-//! Alt+Shift+Enter's space map: each entry's share of what the directory
-//! holds, drawn as a bar behind its row, as ncdu draws it.
+//! Alt+Shift+Enter's space map: each entry's share of the directory, drawn as
+//! a bar behind its row, as in ncdu.
 
 use super::*;
 
-/// The bytes behind each entry of a panel with its space map on.
+/// The bytes of each entry of a panel with the space map on.
 pub struct SpaceMap {
-    /// Each entry's, in the panel's order; nothing for `..`, a link, or a
-    /// directory not counted.
+    /// Per entry, in panel order; none for `..`, a link, or an uncounted
+    /// directory.
     pub sizes: Vec<u64>,
-    /// The largest of them, which a full bar stands for.
+    /// The largest, which a full bar stands for.
     pub largest: u64,
-    /// All of them, which a share is of.
+    /// The total, which shares are of.
     pub total: u64,
 }
 
 impl SpaceMap {
-    /// How many of `width` cells the bar of the entry at `index` takes: at
-    /// least one for anything at all, so a small file is not taken for an
-    /// empty one.
+    /// How many of `width` cells the bar at `index` takes: at least one for
+    /// anything non-empty, so a small file does not look empty.
     pub fn bar(&self, index: usize, width: u16) -> u16 {
         let size = self.sizes.get(index).copied().unwrap_or(0);
         if size == 0 || self.largest == 0 {
@@ -27,7 +26,7 @@ impl SpaceMap {
         (cells as u16).clamp(1, width)
     }
 
-    /// The share of the whole the entry at `index` is, in whole percent.
+    /// The entry at `index`'s share of the total, in whole percent.
     pub fn percent(&self, index: usize) -> Option<u64> {
         let size = *self.sizes.get(index)?;
         (self.total > 0).then(|| (size as u128 * 100 / self.total as u128) as u64)
@@ -35,9 +34,9 @@ impl SpaceMap {
 }
 
 impl AppState {
-    /// The space map of `side`, while it is on and the panel is where it was
-    /// asked for. A directory still being counted stands at what it has
-    /// found so far, so the bars grow as the counting goes.
+    /// The space map of `side`, while it is on and the panel has not moved. A
+    /// directory still being counted shows its size so far, so bars grow as
+    /// counting goes.
     pub fn space_map(&self, side: Side) -> Option<SpaceMap> {
         let panel = self.panel(side);
         if panel.space_map.as_ref() != Some(&panel.dir) {
@@ -67,8 +66,8 @@ impl AppState {
 mod tests {
     use super::*;
 
-    /// A bar is as long against the largest as its size is, and never less
-    /// than a cell for something; a share is of the whole.
+    /// A bar's length is relative to the largest, never under a cell for
+    /// anything; a share is of the total.
     #[test]
     fn bars_go_against_the_largest_and_shares_against_the_whole() {
         let map = SpaceMap {

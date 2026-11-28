@@ -7,8 +7,8 @@ fn names(index: &Index, inner: &str) -> Vec<String> {
     names
 }
 
-/// A zip that never names its directories still has them, and what each holds
-/// is listed a directory at a time, sized without reading a byte.
+/// A zip that never names its directories still has them, listed one at a time
+/// and sized without reading a byte.
 #[test]
 fn a_zip_lists_as_a_tree_with_its_implied_directories() {
     let dir = scratch("zip-tree");
@@ -28,7 +28,7 @@ fn a_zip_lists_as_a_tree_with_its_implied_directories() {
 }
 
 /// A tar keeps owner, mode and time; a gzipped one reads the same; a later
-/// entry of the same name replaces the earlier, as extracting it would.
+/// entry with the same name replaces the earlier, as extraction would.
 #[test]
 fn a_tar_gz_lists_with_what_tar_keeps() {
     let dir = scratch("tar-tree");
@@ -46,9 +46,9 @@ fn a_tar_gz_lists_with_what_tar_keeps() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What would land outside the directory it is extracted to never enters the
-/// tree, nor does anything that would be written through a link. A leading
-/// slash is only dropped, as tar drops it.
+/// Anything that would land outside the extraction directory, or be written
+/// through a link, never enters the tree. A leading slash is just dropped, as
+/// tar does.
 #[test]
 fn names_that_reach_outside_are_refused() {
     let dir = scratch("refused");
@@ -76,8 +76,8 @@ fn names_that_reach_outside_are_refused() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A commit made by hand can hold a tree named `..`, which git lists what
-/// is in as `../x`: refused as an archive's would be.
+/// A hand-made commit can hold a tree named `..`, whose contents git lists as
+/// `../x`: refused as in an archive.
 #[test]
 fn a_commits_names_that_reach_outside_are_refused() {
     let dir = scratch("git-dots");
@@ -96,7 +96,7 @@ fn a_commits_names_that_reach_outside_are_refused() {
         let output = child.wait_with_output().ok()?;
         output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
     };
-    // No git to run, nothing to test.
+    // No git, nothing to test.
     if git(&["init", "--quiet"], "").is_none() {
         return;
     }
@@ -111,7 +111,7 @@ fn a_commits_names_that_reach_outside_are_refused() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A tar name need not be UTF-8, and comes through as the bytes it is.
+/// A tar name need not be UTF-8, and comes through as its bytes.
 #[cfg(unix)]
 #[test]
 fn a_tar_name_need_not_be_utf8() {
@@ -125,8 +125,8 @@ fn a_tar_name_need_not_be_utf8() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A path through an archive is found from the archive up; anything really
-/// on the disk is not in one.
+/// A path through an archive is found from the archive up; a real path on disk
+/// is not in one.
 #[test]
 fn a_path_through_an_archive_is_located() {
     let dir = scratch("locate");
@@ -139,13 +139,13 @@ fn a_path_through_an_archive_is_located() {
     assert_eq!(located(&path), Some((path.clone(), PathBuf::new())));
     assert_eq!(located(&dir), None);
     assert_eq!(located(&dir.join("gone").join("deeper")), None);
-    // A file that is not an archive has nothing inside it.
+    // A non-archive file has nothing inside.
     std::fs::write(dir.join("plain.txt"), "").unwrap();
     assert_eq!(located(&dir.join("plain.txt").join("x")), None);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The index is read once, and again when the archive has been written.
+/// The index is read once, and again after the archive is rewritten.
 #[test]
 fn an_index_is_kept_until_its_archive_changes() {
     let dir = scratch("cache");
@@ -160,8 +160,8 @@ fn an_index_is_kept_until_its_archive_changes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Entries are read out as asked: a zip in the order given, a tar in its
-/// own, and Again reads one from its start once more.
+/// Entries are read as asked: a zip in the given order, a tar in its own, and
+/// Again rereads one from its start.
 #[test]
 fn entries_are_read_and_read_again() {
     let dir = scratch("read");
@@ -194,7 +194,7 @@ fn entries_are_read_and_read_again() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What is not an archive, though named like one, says so.
+/// A non-archive named like one says so.
 #[test]
 fn a_file_named_like_an_archive_that_is_not_one_fails_to_read() {
     let dir = scratch("fake");
@@ -205,8 +205,8 @@ fn a_file_named_like_an_archive_that_is_not_one_fails_to_read() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// One archive made in every format fm84 reads: a 7z both solid, every file
-/// in one block, and not.
+/// One archive in every readable format: a 7z both solid (every file in one
+/// block) and not.
 fn every_format(dir: &Path) -> Vec<PathBuf> {
     let mut made = Vec::new();
     for name in ["a.zip", "a.tar", "a.tar.gz", "a.tar.zst", "a.tar.xz", "a.tar.bz2"] {
@@ -227,7 +227,7 @@ fn every_format(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Every format lists the same tree and reads the same contents - asked for
-/// last first, which in a solid 7z means reading through what comes before.
+/// last first, which in a solid 7z means reading through what precedes.
 #[test]
 fn every_format_lists_and_reads_alike() {
     let dir = scratch("formats");
@@ -256,8 +256,8 @@ fn every_format_lists_and_reads_alike() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A wanted entry that is only partly read, or not at all, does not throw the
-/// next one in its block off: what was left of it is read past.
+/// A wanted entry read partly or not at all does not derail the next in its
+/// block: its remainder is skipped.
 #[test]
 fn a_solid_7z_entry_left_half_read_does_not_spoil_the_next() {
     let dir = scratch("7z-drain");
@@ -281,8 +281,8 @@ fn a_solid_7z_entry_left_half_read_does_not_spoil_the_next() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// zstd written a frame at a time - by pzstd, or two files joined - is one
-/// archive, read on past the end of the first frame.
+/// zstd written frame by frame - by pzstd, or two files joined - is one
+/// archive, read past the first frame's end.
 #[test]
 fn a_tar_zst_of_several_frames_reads_whole() {
     let dir = scratch("zst-frames");
@@ -298,9 +298,8 @@ fn a_tar_zst_of_several_frames_reads_whole() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A 7z made on Windows names its directories with backslashes; one that
-/// would reach outside is refused as in any other format; a link written by
-/// Unix is a link.
+/// A Windows-made 7z names directories with backslashes; one escaping the
+/// archive is refused as in any format; a Unix-written link is a link.
 #[test]
 fn a_7z_reads_either_separator_and_refuses_what_reaches_out() {
     let dir = scratch("7z-names");
@@ -314,9 +313,9 @@ fn a_7z_reads_either_separator_and_refuses_what_reaches_out() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Archives 7-Zip itself made: `7z a -mx=9` of a directory and a file, both
-/// dated 2024-01-02 03:04:05; and one file encrypted with `-p`, its names
-/// with `-mhe=on` too.
+/// Archives made by 7-Zip itself: `7z a -mx=9` of a directory and a file, both
+/// dated 2024-01-02 03:04:05; and one file encrypted with `-p`, its names with
+/// `-mhe=on` too.
 fn seven_zip_made(dir: &Path, name: &str) -> PathBuf {
     let bytes: &[u8] = match name {
         "plain.7z" => include_bytes!("testdata/plain.7z"),
@@ -328,8 +327,8 @@ fn seven_zip_made(dir: &Path, name: &str) -> PathBuf {
     path
 }
 
-/// What 7-Zip writes - solid, LZMA2, a mode in the top of the attributes -
-/// lists and reads as written.
+/// What 7-Zip writes - solid, LZMA2, a mode in the attributes' top bits - lists
+/// and reads correctly.
 #[test]
 fn a_7z_from_7_zip_reads_as_it_was_made() {
     use chrono::TimeZone;
@@ -357,9 +356,9 @@ fn a_7z_from_7_zip_reads_as_it_was_made() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// An encrypted 7z says so: its files when read, if its names can be listed,
-/// and the archive itself when they are encrypted too - not that it is packed
-/// by a method fm84 does not know.
+/// An encrypted 7z says so: its files when read, if its names are listable, and
+/// the archive itself when they are encrypted too - not that it uses an unknown
+/// method.
 #[test]
 fn an_encrypted_7z_says_it_needs_the_password() {
     let dir = scratch("7z-secret");
@@ -382,8 +381,8 @@ fn an_encrypted_7z_says_it_needs_the_password() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A tar's times are what its headers say, and a header can say anything:
-/// one past what the clock can hold is no time, not a crash.
+/// A tar's times are whatever its headers say: one past what the clock can hold
+/// is no time, not a crash.
 #[test]
 fn a_tar_time_past_the_clock_is_no_time() {
     let dir = scratch("tar-time");
@@ -406,8 +405,8 @@ fn a_tar_time_past_the_clock_is_no_time() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A tar is never encrypted, and asking whether one needs a password does
-/// not read it - which for a large one would hold the UI still.
+/// A tar is never encrypted, and checking whether one needs a password does not
+/// read it - which for a large one would freeze the UI.
 #[test]
 fn a_tar_is_never_asked_for_a_password() {
     let dir = scratch("never-locked");
@@ -420,9 +419,9 @@ fn a_tar_is_never_asked_for_a_password() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// An archive written over by a rename - as fm84 writes one - is read
-/// again, even the same size and in the same tick of the clock as the one
-/// before it, which is all the modified time can tell apart.
+/// An archive replaced by a rename - as fm84 writes one - is reread, even at
+/// the same size and in the same clock tick as before, which is all the
+/// modified time can distinguish.
 #[test]
 fn an_archive_written_over_is_read_again_however_soon() {
     let dir = scratch("written-over");
@@ -445,9 +444,9 @@ fn an_archive_written_over_is_read_again_however_soon() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A password given for an archive not made yet - as Pack gives it, before
-/// the job writes the file - is found by the archive once it is there,
-/// whichever way it is named, through a link to its directory or not.
+/// A password given for an archive not yet made - as Pack does, before the job
+/// writes it - is found once the archive exists, however its path is spelled,
+/// through a link to its directory or not.
 #[cfg(unix)]
 #[test]
 fn a_password_given_before_the_archive_is_made_is_found_after() {
@@ -463,8 +462,8 @@ fn a_password_given_before_the_archive_is_made_is_found_after() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A path into an archive typed with a separator on the end - `box.zip/`,
-/// as a directory is typed, and as F5 opens on one - is still into it.
+/// A path into an archive with a trailing separator - `box.zip/`, as
+/// directories are typed and F5 opens on one - still goes into it.
 #[test]
 fn a_path_ending_in_a_separator_is_into_the_archive() {
     let dir = scratch("trailing-separator");
@@ -483,7 +482,7 @@ fn a_path_ending_in_a_separator_is_into_the_archive() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Everything under `inner`, read out in full, by path.
+/// Everything under `inner`, fully read, by path.
 fn read_all(path: &Path, inner: &str) -> Vec<(String, String)> {
     let index = super::index(path).unwrap();
     let files: Vec<&Entry> = index.subtree(Path::new(inner)).into_iter().map(|at| index.entry(at)).filter(|entry| entry.kind == EntryKind::File).collect();
@@ -501,8 +500,8 @@ fn read_all(path: &Path, inner: &str) -> Vec<(String, String)> {
     read
 }
 
-/// A jar, an epub, a docx are zips, gone into as one; but only a .zip is
-/// written into, as rewriting one of the others could spoil it.
+/// A jar, epub or docx is a zip, entered as one; but only a .zip is written
+/// into, as rewriting the others could spoil them.
 #[test]
 fn zips_by_other_names_go_in_read_only() {
     let dir = scratch("zip-alikes");
@@ -517,8 +516,8 @@ fn zips_by_other_names_go_in_read_only() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A .deb is an ar of tars: each tar a folder named for it, what it holds
-/// read out of it, and the rest - debian-binary - a file.
+/// A .deb is an ar of tars: each tar a folder named after it, its contents
+/// readable, and the rest (debian-binary) a file.
 #[test]
 fn a_deb_lists_its_tars_as_folders() {
     let dir = scratch("deb");
@@ -551,9 +550,8 @@ fn a_deb_lists_its_tars_as_folders() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A disc image with Rock Ridge: its long names, modes and links, a file
-/// kept in two pieces read as one; and what would reach outside, or loop
-/// back into a directory above, left out.
+/// A disc image with Rock Ridge: long names, modes and links, a two-extent file
+/// read as one; and what would escape or loop into an ancestor left out.
 #[test]
 fn an_iso_with_rock_ridge_lists_and_reads() {
     use super::fixtures::Iso;
@@ -600,8 +598,8 @@ fn an_iso_with_rock_ridge_lists_and_reads() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Without Rock Ridge, Joliet's long names are shown where there are
-/// some, and the short ones as a system mounting it shows them otherwise.
+/// Without Rock Ridge, Joliet's long names are shown where present, else the
+/// short ones as a mounting system shows them.
 #[test]
 fn an_iso_without_rock_ridge_has_joliets_names_or_its_own() {
     use super::fixtures::{Iso, joliet};
@@ -629,8 +627,8 @@ fn an_iso_without_rock_ridge_has_joliets_names_or_its_own() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// An image and a package as the tools make them, where they are there to
-/// make them: bsdtar's ISO, with Rock Ridge and Joliet both, and ar's .deb.
+/// An image and a package as real tools make them, where available: bsdtar's
+/// ISO with both Rock Ridge and Joliet, and ar's .deb.
 #[test]
 fn an_iso_and_a_deb_from_the_tools_read_as_they_were_made() {
     let dir = scratch("iso-tools");

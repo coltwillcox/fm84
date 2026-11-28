@@ -1,16 +1,14 @@
-//! A file too large for where it goes - past 4 GiB onto a FAT stick - split
-//! into `name.001`, `name.002` and on, with `name.sha256` beside them that
-//! `sha256sum -c` reads; and the pieces joined back, each checked against
-//! it on the way through.
+//! A file too large for its destination - over 4 GiB onto a FAT stick - split
+//! into `name.001`, `name.002` and so on, with a `name.sha256` that `sha256sum
+//! -c` reads; and the pieces joined back, each verified against it on the way.
 
 use super::*;
 
-/// The largest file a FAT filesystem holds: a byte short of 4 GiB.
+/// The largest file FAT holds: one byte short of 4 GiB.
 const FAT_LIMIT: u64 = u32::MAX as u64;
 
-/// The largest file the filesystem holding `dir` takes, when it has a limit
-/// short of anything a disk holds - FAT's. None for no limit, or none that
-/// can be told.
+/// The largest file `dir`'s filesystem takes, when its limit is below any disk
+/// size - FAT's. None for no limit, or an unknown one.
 pub fn max_file_size(dir: &Path) -> Option<u64> {
     #[cfg(test)]
     if let Some(limit) = test_limits::find(dir) {
@@ -22,7 +20,7 @@ pub fn max_file_size(dir: &Path) -> Option<u64> {
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn fat_filesystem(dir: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
-    /// What statfs calls FAT, vfat and msdos both.
+    /// statfs's id for FAT, both vfat and msdos.
     const MSDOS_SUPER_MAGIC: i64 = 0x4d44;
     let Ok(c_path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return false };
     // SAFETY: a valid NUL-terminated path, and stats read only on success.
@@ -36,8 +34,8 @@ fn fat_filesystem(dir: &Path) -> bool {
 fn fat_filesystem(dir: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
     let Ok(c_path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return false };
-    // SAFETY: a valid NUL-terminated path, and stats read only on success;
-    // the type name is NUL-terminated within its array.
+    // SAFETY: a valid NUL-terminated path, and stats read only on success; the
+    // type name is NUL-terminated within its array.
     unsafe {
         let mut stats = std::mem::zeroed::<libc::statfs>();
         if libc::statfs(c_path.as_ptr(), &mut stats) != 0 {
@@ -48,27 +46,27 @@ fn fat_filesystem(dir: &Path) -> bool {
     }
 }
 
-/// The volume `dir` is on - a drive letter, or a folder a drive is mounted
-/// at - and the name its filesystem goes by: FAT and FAT32 hold 4 GiB less a
-/// byte in a file, exFAT and NTFS more than any disk.
+/// The volume `dir` is on - a drive letter, or a mount folder - and its
+/// filesystem's name: FAT and FAT32 hold files up to 4 GiB less a byte, exFAT
+/// and NTFS more than any disk.
 #[cfg(windows)]
 fn fat_filesystem(dir: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
 
-    // Declared here rather than pulling in windows-sys, as for the drives.
+    // Declared here instead of pulling in windows-sys, as for the drives.
     unsafe extern "system" {
         fn GetVolumePathNameW(file_name: *const u16, volume_path: *mut u16, length: u32) -> i32;
         fn GetVolumeInformationW(root: *const u16, volume_name: *mut u16, volume_name_size: u32, serial_number: *mut u32, max_component_length: *mut u32, file_system_flags: *mut u32, file_system_name: *mut u16, file_system_name_size: u32) -> i32;
     }
 
     let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-    // The volume's path is never longer than the path it holds, and a
-    // separator on the end.
+    // The volume path is never longer than the path inside it, plus a trailing
+    // separator.
     let mut root = vec![0u16; wide.len().max(260) + 2];
     let mut name = [0u16; 32];
-    // SAFETY: wide is NUL-terminated; each buffer is passed with its own
-    // length and read only after the call reports success; the outputs
-    // not wanted are null, which both calls allow.
+    // SAFETY: wide is NUL-terminated; each buffer is passed with its length and
+    // read only after success; unwanted outputs are null, which both calls
+    // allow.
     unsafe {
         if GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) == 0 {
             return false;
@@ -82,15 +80,15 @@ fn fat_filesystem(dir: &Path) -> bool {
     matches!(String::from_utf16_lossy(&name[..end]).as_str(), "FAT" | "FAT32")
 }
 
-/// Elsewhere there is no telling without more than std: a copy too big for
-/// the drive fails as it is written, and is asked about as any failure is.
+/// Elsewhere std cannot tell: a copy too big for the drive fails while writing,
+/// and is asked about like any failure.
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly", windows)))]
 fn fat_filesystem(_dir: &Path) -> bool {
     false
 }
 
-/// How big each piece is cut, for a filesystem taking files up to `limit`:
-/// whole mebibytes, as split's own sizes read, where the limit allows.
+/// Piece size for a filesystem with files up to `limit`: whole mebibytes, as
+/// split's sizes read, where the limit allows.
 pub fn piece_size(limit: u64) -> u64 {
     const MIB: u64 = 1024 * 1024;
     if limit >= MIB { limit / MIB * MIB } else { limit.max(1) }
@@ -103,25 +101,23 @@ pub fn piece_path(whole: &Path, number: usize) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// The checksum file beside the pieces of `whole`.
+/// The checksum file beside `whole`'s pieces.
 pub fn sums_path(whole: &Path) -> PathBuf {
     let mut name = whole.as_os_str().to_os_string();
     name.push(".sha256");
     PathBuf::from(name)
 }
 
-/// What `first` is the first piece of: the name without its `.001`, its
-/// bytes as they are - a name that is not UTF-8 included.
+/// What `first` is the first piece of: its own bytes without `.001`.
 pub fn whole_of(first: &Path) -> Option<PathBuf> {
     let name = first.file_name()?.as_encoded_bytes();
     let stem = name.strip_suffix(b".001").filter(|stem| !stem.is_empty())?;
-    // SAFETY: what is left with an ASCII ending cut off is still a whole
-    // name in the encoding: as_encoded_bytes guarantees ASCII is a boundary.
+    // SAFETY: cutting off an ASCII suffix leaves valid encoded bytes.
     Some(first.with_file_name(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(stem) }))
 }
 
-/// The pieces `first` starts - itself and the `.002` on after it, as far as
-/// they go unbroken - when it is the first of two or more files so named.
+/// The pieces `first` starts (itself and the `.002` onward, while unbroken)
+/// when it is the first of two or more.
 pub fn pieces_of(first: &Path) -> Option<Vec<PathBuf>> {
     let whole = whole_of(first)?;
     let is_file = |path: &Path| fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file());
@@ -129,9 +125,9 @@ pub fn pieces_of(first: &Path) -> Option<Vec<PathBuf>> {
     (pieces.len() >= 2).then_some(pieces)
 }
 
-/// Whether copying `source` to `dest` is the joining of pieces: the first
-/// of them, to a name that is not a first piece's - copied to `name.001`,
-/// it is that piece copied as it is.
+/// Whether copying `source` to `dest` joins pieces: the first piece, to a name
+/// that is not itself a first piece - copied to `name.001`, it is just that
+/// piece copied.
 pub fn joining(source: &Path, dest: &Path) -> Option<Vec<PathBuf>> {
     if whole_of(dest).is_some() {
         return None;
@@ -144,19 +140,18 @@ fn hex(hasher: sha2::Sha256) -> String {
     hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Split `source` into pieces of `piece` bytes at `dest.001` and on, and
-/// write `dest.sha256` beside them. Pieces already there under that name
-/// are asked about as one file in the way is; written over, any left from a
-/// split into more go too, for the join not to take them in. Each piece is
-/// read back and checked when copies are verified. Done with what it
-/// wrote, for the journal - nothing when it was left alone.
+/// Split `source` into `piece`-byte pieces at `dest.001` onward, with
+/// `dest.sha256` beside them. Existing pieces under that name are asked about
+/// as one clash; when overwritten, leftovers from a longer split are removed
+/// too, so the join does not pick them up. Each piece is verified when copies
+/// are. Returns what it wrote, for the journal - nothing when skipped.
 pub fn split_file(source: &Path, dest: &Path, piece: u64, report: Report<'_>) -> Result<(Transfer, Vec<PathBuf>), Error> {
     let metadata = fs::metadata(source)?;
     let count = metadata.len().div_ceil(piece).max(1) as usize;
     let parts = |whole: &Path| -> Vec<PathBuf> { (1..=count).map(|number| piece_path(whole, number)).chain([sums_path(whole)]).collect() };
     let mut whole = dest.to_path_buf();
-    // Only pieces of a split written over are known to be pieces: what
-    // follows its last is taken away then, and left alone otherwise.
+    // Only an overwritten split's pieces are known to be pieces: what follows
+    // its last is removed then, and left alone otherwise.
     let mut replacing = false;
     if let Some(taken) = parts(dest).into_iter().find(|part| path_exists(part)) {
         match report.exists(source, &taken) {
@@ -187,7 +182,7 @@ pub fn split_file(source: &Path, dest: &Path, piece: u64, report: Report<'_>) ->
         match outcome {
             Ok(Transfer::Done) => written.push(path.clone()),
             other => {
-                // Half a split is no split: what it got as far as goes.
+                // Half a split is no split: remove what was written.
                 for path in &written {
                     let _ = remove_file(path);
                 }
@@ -199,7 +194,7 @@ pub fn split_file(source: &Path, dest: &Path, piece: u64, report: Report<'_>) ->
     let sums_file = sums_path(&whole);
     write_whole(&sums_file, &sums, path_exists(&sums_file))?;
     written.push(sums_file);
-    // Pieces of an earlier split into more, past the last of this one.
+    // Pieces of an earlier, longer split, past this one's last.
     if replacing {
         for stale in (count + 1..).map(|number| piece_path(&whole, number)).take_while(|piece| path_exists(piece)) {
             let _ = remove_file(stale);
@@ -208,13 +203,12 @@ pub fn split_file(source: &Path, dest: &Path, piece: u64, report: Report<'_>) ->
     Ok((Transfer::Done, written))
 }
 
-/// The pieces, read one after another as one file, each checked against the
-/// checksum file as its last byte goes by. The first that does not match,
-/// is not in it, or is missing from the end, fails the read.
+/// The pieces read in turn as one file, each verified against the checksum file
+/// at its last byte. The first that mismatches, is not listed, or is missing at
+/// the end fails the read.
 struct Joined<'a> {
     pieces: &'a [PathBuf],
-    /// By the name of each piece, what it should hash to. None for pieces
-    /// with no checksum file to go by.
+    /// Each piece's expected hash, by name. None without a checksum file.
     expected: Option<Vec<(PathBuf, String)>>,
     sums: PathBuf,
     at: usize,
@@ -236,7 +230,7 @@ impl Joined<'_> {
             }
         }
         self.at += 1;
-        // Listed, and not there: a piece short at the end.
+        // Listed but absent: a piece missing at the end.
         if self.at == self.pieces.len()
             && let Some(expected) = &self.expected
             && let Some((missing, _)) = expected.iter().find(|(listed, _)| !self.pieces.iter().any(|piece| piece.file_name() == Some(listed.as_os_str())))
@@ -266,10 +260,10 @@ impl Read for Joined<'_> {
     }
 }
 
-/// Join `pieces` into `dest`, each checked on the way through against the
-/// checksum file beside them, when there is one. Written beside `dest` and
-/// put in place whole, so a piece that fails its check leaves nothing; a
-/// failure is asked about, as a copy's is, and Retry starts over.
+/// Join `pieces` into `dest`, each verified against the checksum file beside
+/// them, if any. Written beside `dest` and moved into place whole, so a failed
+/// check leaves nothing; a failure is asked about like a copy's, and Retry
+/// starts over.
 pub fn join_pieces(pieces: &[PathBuf], dest: &Path, report: Report<'_>) -> Result<Transfer, Error> {
     let first = &pieces[0];
     let sums = whole_of(first).map(|whole| sums_path(&whole)).unwrap_or_default();
@@ -279,7 +273,7 @@ pub fn join_pieces(pieces: &[PathBuf], dest: &Path, report: Report<'_>) -> Resul
     };
     let metadata = fs::metadata(first)?;
     let joined = attempt(first, report, |report| {
-        // What the checksum file says: SHA-256 lines only, as fm84 writes.
+        // The checksum file's SHA-256 lines only, as fm84 writes.
         let expected = match fs::read(&sums) {
             Ok(text) => Some(
                 crate::checksum::parse_sums(&text)
@@ -309,13 +303,13 @@ pub fn join_pieces(pieces: &[PathBuf], dest: &Path, report: Report<'_>) -> Resul
     Ok(joined.unwrap_or(Transfer::Done))
 }
 
-/// What joining `pieces` writes: all of them, one after another.
+/// The bytes joining `pieces` writes: all of them.
 pub fn joined_size(pieces: &[PathBuf]) -> u64 {
     pieces.iter().filter_map(|piece| fs::metadata(piece).ok()).map(|metadata| metadata.len()).sum()
 }
 
-/// Under test a directory can be given a limit, there being no FAT drive to
-/// copy to. Kept by directory, so tests side by side keep their own.
+/// Under test a directory can be given a limit, with no FAT drive to copy to.
+/// Keyed by directory, so parallel tests keep their own.
 #[cfg(test)]
 pub mod test_limits {
     use std::path::{Path, PathBuf};
@@ -336,8 +330,7 @@ pub mod test_limits {
 mod tests {
     use super::*;
 
-    /// Pieces of a file whose name is not UTF-8 are found and joined, under
-    /// the name's own bytes.
+    /// Pieces of a non-UTF-8 name are found and joined.
     #[test]
     fn pieces_of_a_name_not_in_utf8_are_joined() {
         use std::os::unix::ffi::OsStrExt;

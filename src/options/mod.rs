@@ -16,21 +16,20 @@ mod tests;
 
 pub use self::{colors::*, config::*, jumps::*, mixtapes::*, rows::*, scores::*, session::*};
 
-/// What the file rows are ordered by.
+/// The file rows' sort key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SortKey {
     Name,
     Extension,
     Size,
     Modified,
-    /// What the commands in the `columns` file give, as numbers where they
-    /// are numbers.
+    /// The `columns` file commands' output, as numbers where numeric.
     Info,
 }
 
 /// Which glyphs to draw. Nerd Font icons count as one cell but most Nerd Fonts
 /// draw them across two, so the layout leaves room for the overflow; the Mono
-/// variants draw them in one, and that room would push them off centre.
+/// variants draw them in one, where that room would push them off centre.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IconStyle {
     NerdFont,
@@ -39,13 +38,13 @@ pub enum IconStyle {
 }
 
 impl IconStyle {
-    /// Whether a glyph spills into the cell after it.
+    /// Whether a glyph spills into the next cell.
     pub fn is_wide(self) -> bool {
         self == IconStyle::NerdFont
     }
 }
 
-/// The colour palette. The palettes themselves live in `display`.
+/// The colour palette. The palettes live in `display`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Theme {
     Synthwave,
@@ -69,8 +68,8 @@ pub enum Theme {
 }
 
 impl Theme {
-    /// In the order F11 steps through them: fm84's own, then the well-known
-    /// dark schemes, then the light ones.
+    /// In F11's order: fm84's own, then well-known dark schemes, then light
+    /// ones.
     pub const ALL: [Theme; 18] = [
         Theme::Synthwave,
         Theme::Outrun,
@@ -115,7 +114,7 @@ impl Theme {
         }
     }
 
-    /// How the config file names it.
+    /// Its name in the config file.
     fn key(self) -> &'static str {
         match self {
             Theme::Synthwave => "synthwave",
@@ -140,7 +139,7 @@ impl Theme {
     }
 }
 
-/// How the Modified column writes a date.
+/// How the Modified column writes dates.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DateFormat {
     /// 28/09/26 19:48
@@ -151,14 +150,14 @@ pub enum DateFormat {
     Relative,
 }
 
-/// Powers of 1024 (KiB) or of 1000 (kB).
+/// Powers of 1024 (KiB) or 1000 (kB).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SizeUnits {
     Binary,
     Decimal,
 }
 
-/// What a copy or move does when a name it is writing is already taken.
+/// What a copy or move does when a target name is taken.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OnExisting {
     /// Stop and ask, naming what is in the way.
@@ -167,12 +166,11 @@ pub enum OnExisting {
     Overwrite,
     /// Refuse the whole transfer, as fm84 always did.
     Refuse,
-    /// Keep what is there, and write each file beside it under a name of
-    /// its own.
+    /// Keep the existing one, and write each file beside it under a new name.
     KeepBoth,
 }
 
-/// The corners of every box fm84 draws: square, or rounded off.
+/// The corners of every box: square or rounded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Corners {
     Square,
@@ -186,9 +184,9 @@ pub enum Clock {
     Off,
 }
 
-/// The cursor in a field being typed into and in the editor. All but Classic
-/// are the terminal's own cursor, in that shape; Classic is a cell drawn in
-/// reverse, for a terminal that cannot be told a shape.
+/// The cursor in fields and the editor. All but Classic are the terminal's own
+/// cursor, in that shape; Classic is a reversed cell, for terminals that cannot
+/// change shape.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CursorShape {
     Bar,
@@ -197,9 +195,8 @@ pub enum CursorShape {
     Classic,
 }
 
-/// What the thumbs of the viewer's and the editor's scroll bars are drawn
-/// with. Heavy is the border's own line drawn thicker; ASCII is for a font
-/// without box drawing.
+/// The viewer and editor scroll bar thumbs' glyphs. Heavy is the border's line
+/// drawn thicker; ASCII is for fonts without box drawing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ScrollBarStyle {
     Heavy,
@@ -213,8 +210,8 @@ pub enum ScrollBarStyle {
 impl ScrollBarStyle {
     pub const ALL: [ScrollBarStyle; 6] = [ScrollBarStyle::Heavy, ScrollBarStyle::Double, ScrollBarStyle::Dashed, ScrollBarStyle::Block, ScrollBarStyle::Shade, ScrollBarStyle::Ascii];
 
-    /// The thumb of a bar down the side, and of one along the bottom. All one
-    /// column wide in every terminal: none of East Asian ambiguous width.
+    /// The thumb of a vertical and of a horizontal bar. All one column wide in
+    /// every terminal: none of East Asian ambiguous width.
     pub fn thumbs(self) -> (&'static str, &'static str) {
         match self {
             ScrollBarStyle::Heavy => ("┃", "━"),
@@ -237,7 +234,7 @@ impl ScrollBarStyle {
         }
     }
 
-    /// How the config file names it.
+    /// Its name in the config file.
     pub(super) fn key(self) -> &'static str {
         match self {
             ScrollBarStyle::Heavy => "heavy",
@@ -251,9 +248,9 @@ impl ScrollBarStyle {
 }
 
 // The values the stepped numeric options offer. A hand-edited config may hold
-// something else; it is kept, and the first step from it lands on the list.
+// another; it is kept, and the first step from it lands on the list.
 const TAB_WIDTHS: [usize; 3] = [2, 4, 8];
-/// The minimap's widths F11 steps through, in columns; none is off.
+/// The minimap widths F11 steps through, in columns; zero is off.
 const MINIMAP_WIDTHS: [u16; 3] = [0, 2, 4];
 /// Zero turns highlighting off.
 const HIGHLIGHT_LIMITS_KIB: [u64; 4] = [0, 256, 512, 2048];
@@ -261,7 +258,7 @@ const LARGE_FILE_LIMITS_MIB: [u64; 3] = [16, 64, 256];
 /// Zero turns the night drive off.
 const NIGHT_DRIVE_MINUTES: [u64; 7] = [0, 1, 3, 5, 10, 15, 30];
 
-/// Everything F11 can change, as it is kept in the config file.
+/// Everything F11 can change, as stored in the config file.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Options {
     pub show_hidden: bool,
@@ -273,109 +270,107 @@ pub struct Options {
     pub column_size: bool,
     pub column_modified: bool,
     pub column_attributes: bool,
-    /// A column filled by the commands in the `columns` file.
+    /// A column filled by the `columns` file's commands.
     pub column_info: bool,
-    /// The lines between the columns drawn the whole height of the panel,
-    /// heading and empty rows too, not only beside the entries.
+    /// Column separators drawn the panel's full height, header and empty rows
+    /// included, not only beside entries.
     pub full_height_lines: bool,
-    /// A directory's name drawn between brackets, `[src]`.
+    /// Directory names drawn in brackets, `[src]`.
     pub dir_brackets: bool,
-    /// Mark what git says of each entry - modified, staged, untracked,
-    /// ignored, in conflict - at the end of its name.
+    /// Mark each entry's git status - modified, staged, untracked, ignored,
+    /// conflicted - after its name.
     pub git_marks: bool,
     pub date_format: DateFormat,
     pub size_units: SizeUnits,
     pub confirm_delete: bool,
-    /// F8 moves to the system's trash rather than deleting for good, which
+    /// F8 moves to the system trash instead of deleting for good, which
     /// Shift+F8 still does.
     pub delete_to_trash: bool,
     pub confirm_copy_move: bool,
     pub on_existing: OnExisting,
-    /// Read each file a copy or move writes back from where it went, and
-    /// compare its checksum with the source's - for a USB stick or a
-    /// network mount that may not keep what it is given.
+    /// Read back each file a copy or move writes and compare its checksum with
+    /// the source's - for USB sticks or network mounts that may corrupt data.
     pub verify_copies: bool,
-    /// The F9 command. Empty means pick one per platform, as before there was
-    /// a choice; `{}` in it stands for the panel's directory.
+    /// The F9 command. Empty picks one per platform, as before it was
+    /// configurable; `{}` stands for the panel's directory.
     pub terminal: String,
     /// The F4 command. Empty means the built-in editor; `{}` stands for the
-    /// file, which otherwise goes on the end.
+    /// file, which is otherwise appended.
     pub editor: String,
-    /// Reopen both panels where they were when fm84 last quit.
+    /// Reopen both panels where they were at the last quit.
     pub remember_dirs: bool,
     pub preview_on_start: bool,
-    /// The language the words are shown in; None for the one the
-    /// environment asks for.
+    /// The UI language; None for the environment's.
     pub language: Option<crate::i18n::Language>,
     pub theme: Theme,
-    /// Paint the theme's background, rather than drawing on the terminal's.
-    /// A light theme needs it; on a dark terminal its text would vanish.
+    /// Paint the theme's background instead of drawing on the terminal's. A
+    /// light theme needs it; on a dark terminal its text would vanish.
     pub theme_background: bool,
     pub icon_style: IconStyle,
     pub corners: Corners,
-    /// The line around the whole screen. Off, its edges are left blank and
-    /// what is written along it - the title, the clock, the F-keys - stays;
-    /// the lines inside, between the panels and the bars, reach the side.
+    /// The line around the whole screen. Off, its edges are blank while what is
+    /// written on it (title, clock, F-keys) stays, and the inner lines between
+    /// panels and bars reach the side.
     pub outer_frame: bool,
-    /// Alt+Shift+N asks before taking files from another fm84: who, how
-    /// many and how big. Off, anyone who finds it listening may send.
+    /// Alt+Shift+N asks before accepting files from another fm84: who, how many
+    /// and how big. Off, anyone who finds it listening may send.
     pub null_modem_ask: bool,
     pub clock: Clock,
     pub cursor: CursorShape,
-    /// Whether the terminal's cursor blinks; nothing to Classic.
+    /// Whether the terminal cursor blinks; no effect on Classic.
     pub cursor_blink: bool,
-    /// A job's progress drawn as a car driving towards the sun.
+    /// Job progress drawn as a car driving towards the sun.
     pub outrun_bar: bool,
-    /// The rows of what is deleted for good burst into pixels first.
+    /// Rows deleted for good burst into pixels first.
     pub burst_delete: bool,
-    /// Turbo: the theme's neon turned up, scanlines over the panels, and
-    /// the logo blinking in F1.
+    /// Turbo: the theme's neon turned up, scanlines over the panels, and F1's
+    /// logo blinking.
     pub turbo: bool,
-    /// The cursor sliding, rows coming up, popups wiping open and what a
-    /// copy made flashing.
+    /// The cursor sliding, rows appearing, popups wiping open and a copy's new
+    /// rows flashing.
     pub animation: bool,
-    /// The panel not in use dimmed a shade, and the lines around the one in
-    /// use drawn brighter.
+    /// The inactive panel dimmed a shade, and the active one's borders
+    /// brightened.
     pub focus_glow: bool,
-    /// A light in the top bar, as a floppy drive's: flickering while a job
-    /// reads or writes, amber while it waits on a question.
+    /// A floppy-drive light in the top bar: flickering while a job reads or
+    /// writes, amber while it waits on a question.
     pub drive_led: bool,
-    /// fm84 starts as a PC of '84 did: its memory counted, its drives
-    /// found, then the panels.
+    /// fm84 starts like a 1984 PC: memory counted, drives detected, then the
+    /// panels.
     pub post_screen: bool,
-    /// Left alone this many minutes, the panels give way to a drive down
-    /// the Outrun grid until the next key. Zero, and they never do.
+    /// After this many idle minutes, the panels give way to a drive down the
+    /// Outrun grid until the next key. Zero never does.
     pub night_drive_minutes: u64,
     pub tab_width: usize,
-    /// The gutter in the viewer and the editor.
+    /// The gutter in the viewer and editor.
     pub line_numbers: bool,
-    /// The whole of the text drawn small beside it, in the viewer, the
-    /// editor and the diff, this many columns wide. Zero, and there is none.
+    /// The whole text drawn small beside it, in the viewer, editor and diff,
+    /// this many columns wide. Zero, none.
     pub minimap_width: u16,
-    /// Beside the line numbers, what has changed against HEAD, and in the
-    /// status bar who last changed the line.
+    /// Changes against HEAD beside the line numbers, and the line's last author
+    /// in the status bar.
     pub git_gutter: bool,
-    /// What the scroll bars' thumbs are drawn with.
+    /// The scroll bar thumbs' glyphs.
     pub scroll_bar: ScrollBarStyle,
-    /// The editor highlights files up to this size, in KiB; zero never does.
+    /// The editor highlights files up to this size, in KiB; zero never.
     pub highlight_limit_kib: u64,
-    /// The viewer and editor ask before loading a file past this, in MiB.
+    /// The viewer and editor ask before loading files larger than this, in MiB.
     pub large_file_mib: u64,
-    /// Whether a picture opens filling the viewer rather than fitting inside it.
+    /// Whether a picture opens filling the viewer instead of fitting inside it.
     pub image_fill: bool,
-    /// Colour each character's background as well as the character itself. A
-    /// glyph alone leaves dark parts of a picture showing the terminal through
-    /// the gaps, so they lose their colour entirely; a background keeps it, at
-    /// the cost of roughly twice the escape sequences per frame.
+    /// Colour each character's background as well as the character. A glyph
+    /// alone lets the terminal show through the gaps in dark parts of a
+    /// picture, losing their colour; a background keeps it, at about twice the
+    /// escape sequences per frame.
     pub image_backgrounds: bool,
-    /// Decode the pictures either side of the one being looked at, so stepping
-    /// through a folder does not wait for each one. Costs a few megabytes and
-    /// a thread that wakes only while a picture is open.
+    /// Decode the pictures either side of the current one, so stepping through
+    /// a folder does not wait for each. Costs a few megabytes and a thread that
+    /// wakes only while a picture is open.
     pub image_prefetch: bool,
 }
 
 impl Default for Options {
-    // What fm84 did before any of this was configurable.
+    // fm84's behaviour before any of this was configurable.
     fn default() -> Self {
         Self {
             show_hidden: true,

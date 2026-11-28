@@ -2,9 +2,8 @@ use super::*;
 use crate::constants::{IMAGE_MAX_DECODED, IMAGE_ZOOM_NORMAL, IMAGE_ZOOM_STEPS};
 use image::{Rgba, RgbaImage};
 
-/// Sizes as an ordinary 2:1 cell gives them. The tests below are written
-/// around that ratio, and the terminal a test run happens to be watched
-/// from is no business of theirs.
+/// Sizes as for an ordinary 2:1 cell. The tests assume that ratio, whatever
+/// terminal happens to run them.
 fn image_size_for(image: &DynamicImage, width: usize, height: usize, fill: bool, zoom: u16) -> (usize, usize) {
     image_size_on(image, width, height, fill, zoom, CELL_ASPECT_FALLBACK)
 }
@@ -15,7 +14,7 @@ fn solid(width: u32, height: u32, pixel: [u8; 4]) -> DynamicImage {
 
 #[test]
 fn colours_share_bands_and_stay_in_range() {
-    // Neighbouring values collapse into one band, centred within it.
+    // Neighbouring values collapse into one band, centred in it.
     let band = 1u8 << IMAGE_COLOR_DROP_BITS;
     assert_eq!(coarse(0), band / 2);
     assert_eq!(coarse(band - 1), band / 2);
@@ -48,19 +47,18 @@ fn backgrounds_carry_the_cell_colour() {
     let red = [200u8, 40, 60, 255];
     let want = Color::Rgb(coarse(200), coarse(40), coarse(60));
 
-    // Off: nothing behind the characters, and the character itself carries
-    // the colour, exactly as before.
+    // Off: no background, and the character carries the colour, as before.
     let (_, inks, backs) = image_to_ascii_on(&solid(4, 4, red), 4, 2, false, false);
     assert!(backs.is_empty());
     assert_eq!(inks[0][0], want);
 
-    // On: the cell's own colour goes behind it, so the colour is right
-    // whatever the glyph happens to cover.
+    // On: the cell's colour goes behind it, so the colour is right whatever the
+    // glyph covers.
     let (_, inks, backs) = image_to_ascii_on(&solid(4, 4, red), 4, 2, false, true);
     assert_eq!(backs.len(), inks.len());
     assert_eq!(backs[0].len(), inks[0].len());
     assert_eq!(backs[0][0], want);
-    // And the glyph is moved off it, or there would be nothing to see.
+    // And the glyph takes another colour, or nothing would show.
     assert_ne!(inks[0][0], backs[0][0]);
 }
 
@@ -93,10 +91,9 @@ fn rows_are_halved_for_the_cell_aspect() {
     assert_eq!(image_size_for(&solid(1000, 1, [0, 0, 0, 255]), 10, 10, false, IMAGE_ZOOM_NORMAL).1, 1);
 }
 
-/// A drawing keeps the picture's shape on whatever cell the terminal has,
-/// not only on the 2:1 one fm84 used to assume. Measured as the drawing's
-/// shape on screen - columns of cells that wide, rows of cells that tall -
-/// against the picture's own.
+/// A drawing keeps the picture's shape on any cell size, not only the 2:1 fm84
+/// used to assume. Measured as the drawing's shape on screen against the
+/// picture's.
 #[test]
 fn keeps_proportions_on_any_cell() {
     for cell in [1.0, 1.6, 2.0, 2.4, 2.78, 3.5] {
@@ -105,15 +102,15 @@ fn keeps_proportions_on_any_cell() {
             let (columns, rows) = image_size_on(&image, 120, 40, false, IMAGE_ZOOM_NORMAL, cell);
             let drawn = columns as f64 / (rows as f64 * cell);
             let wanted = f64::from(width) / f64::from(height);
-            // A row is a coarse unit: at 40 rows one of them is 2.5% of the
-            // height, and the count is rounded to a whole one.
+            // A row is coarse: at 40 rows one is 2.5% of the height, and the
+            // count is rounded to whole rows.
             assert!((drawn / wanted - 1.0).abs() < 0.05, "{width}x{height} on a {cell} cell drew {columns}x{rows}, shape {drawn:.3} against {wanted:.3}");
         }
     }
 }
 
-/// A terminal that says nothing useful about its cells leaves the drawing
-/// where it always was.
+/// A terminal reporting nothing useful about its cells leaves the drawing as it
+/// always was.
 #[test]
 fn cell_aspect_is_believable() {
     let ratio = cell_aspect();
@@ -139,8 +136,8 @@ fn fit_stays_inside_and_fill_covers() {
     assert_eq!(image_size_for(&square, 30, 20, false, IMAGE_ZOOM_NORMAL).0, 30);
     assert_eq!(image_size_for(&square, 30, 20, true, IMAGE_ZOOM_NORMAL).0, 40);
 
-    // Fit is inside the viewer for every shape, including the slivers that
-    // have to be squashed to get there.
+    // Fit stays inside the viewer for every shape, including slivers that must
+    // be squashed.
     for (image_width, image_height) in [(100, 100), (1024, 576), (1, 1024), (4, 1024), (1024, 1)] {
         let image = solid(image_width, image_height, [0, 0, 0, 255]);
         for (width, height) in [(80, 20), (30, 20), (200, 50), (7, 3)] {
@@ -151,7 +148,7 @@ fn fit_stays_inside_and_fill_covers() {
         }
     }
 
-    // Fill covers the viewer, except where the cap in the test below stops it.
+    // Fill covers the viewer, except where the cap tested below stops it.
     for (width, height) in [(80, 20), (30, 20), (200, 50), (7, 3)] {
         let (columns, rows) = image_size_for(&square, width, height, true, IMAGE_ZOOM_NORMAL);
         assert!(columns >= width && rows >= height);
@@ -162,13 +159,13 @@ fn fit_stays_inside_and_fill_covers() {
 fn extreme_aspects_stay_cheap_to_draw() {
     const GREY: [u8; 4] = [128, 128, 128, 255];
     let (width, height) = (200, 50);
-    // Both caps at once is the worst the sizing can produce.
+    // Both caps at once: the sizing's worst case.
     let budget = width * height * IMAGE_MAX_OVERFLOW * IMAGE_MAX_OVERFLOW;
     for (image_width, image_height) in [(1, 1024), (2, 1024), (4, 1024), (1024, 1), (1024, 2), (1024, 576)] {
         let image = solid(image_width, image_height, GREY);
         for fill in [false, true] {
-            // Every rung of the zoom ladder, since zooming in is the one
-            // thing that could put the blow-up back.
+            // Every zoom step, since zooming in is the one thing that could
+            // undo the cap.
             for zoom in IMAGE_ZOOM_STEPS {
                 let (columns, rows) = image_size_for(&image, width, height, fill, zoom);
                 let (lines, colors, _) = image_to_ascii_on(&image, columns, rows, false, false);
@@ -179,7 +176,7 @@ fn extreme_aspects_stay_cheap_to_draw() {
         }
     }
 
-    // A photo is untouched by the cap: fill still covers the pane exactly.
+    // A photo is unaffected by the cap: fill still covers the pane exactly.
     assert_eq!(image_size_for(&solid(1024, 576, GREY), width, height, true, IMAGE_ZOOM_NORMAL).0, width);
     assert_eq!(image_size_for(&solid(1024, 576, GREY), width, height, false, IMAGE_ZOOM_NORMAL).0, 177);
 }
@@ -192,7 +189,7 @@ fn cost_comes_from_the_header_not_the_file_size() {
     let png = dir.join("picture.png");
     solid(600, 400, [1, 2, 3, 255]).save(&png).unwrap();
     assert_eq!(image_cost(&png).unwrap(), ((600, 400), 600 * 400 * 4));
-    // The gap between the two is the whole point: this one is 164x.
+    // The gap between the two is the point: this one is 164x.
     assert!(std::fs::metadata(&png).unwrap().len() * 100 < 600 * 400 * 4);
 
     let text = dir.join("notes.txt");
@@ -200,8 +197,8 @@ fn cost_comes_from_the_header_not_the_file_size() {
     assert!(image_cost(&text).is_none());
     assert!(image_cost(&dir.join("absent.png")).is_none());
 
-    // Where the prompt falls: a 24 MP photo opens straight away, while the
-    // 12000x12000 picture that unpacks to 549 MiB is asked about first.
+    // Where the prompt falls: a 24 MP photo opens at once, while a 12000x12000
+    // picture that unpacks to 549 MiB is asked about first.
     const { assert!(6000 * 4000 * 4 < IMAGE_MAX_DECODED) };
     const { assert!(12000 * 12000 * 4 > IMAGE_MAX_DECODED) };
 
@@ -214,19 +211,19 @@ fn zoom_scales_the_fitted_size_and_stops_at_the_cap() {
     let photo = solid(1024, 576, [128, 128, 128, 255]);
     let fitted = image_size_for(&photo, width, height, false, IMAGE_ZOOM_NORMAL).0;
 
-    // Each rung scales the fitted width by its own percentage.
+    // Each step scales the fitted width by its percentage.
     for zoom in IMAGE_ZOOM_STEPS {
         let (columns, _) = image_size_for(&photo, width, height, false, zoom);
         let wanted = fitted * zoom as usize / 100;
         assert!(columns.abs_diff(wanted) <= 1, "zoom {zoom}%: {columns} columns, wanted about {wanted}");
     }
 
-    // Zooming out shrinks it, zooming in overflows the pane and scrolls.
+    // Zooming out shrinks it; zooming in overflows the pane and scrolls.
     assert!(image_size_for(&photo, width, height, false, 25).0 < fitted);
     assert!(image_size_for(&photo, width, height, false, 400).1 > height);
 
-    // The ladder tops out where the drawing is capped, so the last rung is
-    // the last one that changes anything.
+    // The steps stop at the drawing's cap, so the last one is the last that
+    // changes anything.
     assert_eq!(*IMAGE_ZOOM_STEPS.last().unwrap() as usize, IMAGE_MAX_OVERFLOW * 100);
     assert!(IMAGE_ZOOM_STEPS.contains(&IMAGE_ZOOM_NORMAL));
     assert!(IMAGE_ZOOM_STEPS.windows(2).all(|pair| pair[0] < pair[1]));
@@ -260,15 +257,15 @@ fn x_cycles_image_text_hex_and_text_hex() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What a picture in memory costs to decode, read from its header alone -
-/// as for one a commit had, which has no file to look at.
+/// A picture's decode cost from its header alone - as for a committed one,
+/// which has no file.
 #[test]
 fn a_picture_in_memory_is_costed_from_its_header() {
     let mut small = Vec::new();
     image::DynamicImage::new_rgba8(3, 2).write_to(&mut std::io::Cursor::new(&mut small), image::ImageFormat::Png).unwrap();
     assert_eq!(image_cost_of(&small), Some(3 * 2 * 4));
 
-    // A bitmap's header, saying 12000 by 12000, and none of the pixels.
+    // A bitmap header saying 12000 by 12000, without pixels.
     let mut huge = Vec::new();
     huge.extend_from_slice(b"BM");
     huge.extend_from_slice(&(54u32 + 12000 * 12000 * 3).to_le_bytes());

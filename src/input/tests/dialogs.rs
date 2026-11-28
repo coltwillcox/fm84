@@ -1,9 +1,9 @@
-//! Keys reaching what is on top, and the dialogs they drive.
+//! Keys reaching whatever is on top, and the dialogs they drive.
 
 use super::*;
 
-/// Keys go to whatever is on top - an error, then a dialog, then the
-/// screen - and to nothing underneath it.
+/// Keys go to whatever is on top (an error, then a dialog, then the screen),
+/// and to nothing below it.
 #[test]
 fn a_key_reaches_only_what_is_on_top() {
     let dir = std::env::temp_dir().join(format!("fm84-keys-{}", std::process::id()));
@@ -14,7 +14,7 @@ fn a_key_reaches_only_what_is_on_top() {
     app_state.active_side = Side::Left;
     app_state.open_dir(Side::Left, dir.clone(), Some("a.txt".as_ref()));
 
-    // Space behind an error selects nothing, and Enter puts the error away.
+    // Space behind an error selects nothing, and Enter dismisses the error.
     app_state.display_error("in the way".to_string());
     assert!(press(&mut app_state, KeyCode::Char(' ')));
     assert!(app_state.left.selected.is_empty() && app_state.error.is_some());
@@ -26,11 +26,11 @@ fn a_key_reaches_only_what_is_on_top() {
     assert!(matches!(app_state.dialog, Some(Dialog::Help)));
     press(&mut app_state, KeyCode::Char('a'));
     assert!(app_state.search_input.is_empty());
-    // Too long for the panels of a short terminal: it scrolls, as far as
-    // its last line and no further.
+    // Too long for a short terminal's panels: it scrolls, up to its last line
+    // and no further.
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
-    // Counted in the rows drawn: a line too wide for the popup takes more.
+    // Counted in drawn rows: a line too wide for the popup takes more.
     let last = app_state.drawn.help_rows.unwrap() - app_state.drawn.help_room;
     press(&mut app_state, KeyCode::End);
     assert_eq!(app_state.help_scroll, last);
@@ -42,14 +42,14 @@ fn a_key_reaches_only_what_is_on_top() {
     press(&mut app_state, KeyCode::F(1));
     assert!(app_state.dialog.is_none());
 
-    // F2 types into the rename field, and Esc leaves the name alone.
+    // F2 types into the rename field, and Esc leaves the name unchanged.
     press(&mut app_state, KeyCode::F(2));
     press(&mut app_state, KeyCode::Char('x'));
     assert_eq!(app_state.dialog_input().unwrap().text, "a.txtx");
     press(&mut app_state, KeyCode::Esc);
     assert!(app_state.dialog.is_none() && dir.join("a.txt").exists());
 
-    // In the editor, Esc over edits asks; Esc again goes back to them.
+    // In the editor, Esc with edits asks; Esc again returns to them.
     press(&mut app_state, KeyCode::F(4));
     assert!(matches!(app_state.screen, Screen::Editor(_)));
     press(&mut app_state, KeyCode::Char('!'));
@@ -57,7 +57,7 @@ fn a_key_reaches_only_what_is_on_top() {
     assert!(matches!(app_state.dialog, Some(Dialog::SaveChanges { then_quit: false })));
     press(&mut app_state, KeyCode::Esc);
     assert!(app_state.dialog.is_none() && app_state.is_editing());
-    // F10 asks too, and Discard then leaves.
+    // F10 asks too, and Discard then quits.
     assert!(press(&mut app_state, KeyCode::F(10)));
     assert!(!press(&mut app_state, KeyCode::Char('n')));
     assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "text");
@@ -65,9 +65,8 @@ fn a_key_reaches_only_what_is_on_top() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Moving about the Options dialog and typing into a text row, put
-/// back with Esc. Nothing here changes a value, so nothing is saved over
-/// the real config.
+/// Moving through the Options dialog and typing into a text row, restored with
+/// Esc. Nothing changes a value, so the real config is never overwritten.
 #[test]
 fn the_options_dialog_moves_and_edits_from_the_keys() {
     use crate::options::{OPTION_ROWS, OptionRow};
@@ -85,14 +84,14 @@ fn the_options_dialog_moves_and_edits_from_the_keys() {
     }
     assert_eq!(app_state.options_cursor, OPTION_ROWS.len() - 1);
 
-    // A text row opens for typing, with what it holds; Esc puts it back.
+    // A text row opens for typing with its value; Esc restores it.
     app_state.options_cursor = OPTION_ROWS.iter().position(|&row| row == OptionRow::Terminal).unwrap();
     let before = app_state.options.text(OptionRow::Terminal).to_string();
     press(&mut app_state, KeyCode::Enter);
     let Some(Dialog::Options { editing: Some(input) }) = &app_state.dialog else { panic!("not editing") };
     assert_eq!(input.text, before);
     press(&mut app_state, KeyCode::Char('x'));
-    // Up and Down belong to the text while it is being typed into.
+    // Up and Down belong to the text while typing.
     let row = app_state.options_cursor;
     press(&mut app_state, KeyCode::Down);
     assert_eq!(app_state.options_cursor, row);
@@ -107,8 +106,8 @@ fn the_options_dialog_moves_and_edits_from_the_keys() {
     assert!(app_state.dialog.is_none());
 }
 
-/// Ctrl+D's list: A keeps the panel's directory once, Shift+arrows move
-/// one, D forgets it, and Enter or a number goes there.
+/// Ctrl+D's list: A bookmarks the panel's directory once, Shift+arrows move
+/// one, D removes it, and Enter or a number goes there.
 #[test]
 fn bookmarks_are_kept_moved_forgotten_and_gone_to() {
     let dir = std::env::temp_dir().join(format!("fm84-bookmarks-{}", std::process::id()));
@@ -118,7 +117,7 @@ fn bookmarks_are_kept_moved_forgotten_and_gone_to() {
     let mut app_state = AppState::new();
     app_state.active_side = Side::Left;
     app_state.open_dir(Side::Left, dir.join("one"), None);
-    // Opened on an empty list rather than the bookmarks of whoever runs this.
+    // Opened on an empty list instead of the tester's bookmarks.
     app_state.dialog = Some(Dialog::Bookmarks { list: Vec::new(), index: 0 });
     let list = |app_state: &AppState| match &app_state.dialog {
         Some(Dialog::Bookmarks { list, index }) => (list.clone(), *index),
@@ -141,7 +140,7 @@ fn bookmarks_are_kept_moved_forgotten_and_gone_to() {
     assert!(app_state.dialog.is_none());
     assert_eq!(app_state.left.dir, dir.join("one"));
 
-    // Gone since: said so, and the panel stays put.
+    // Deleted since: said so, and the panel stays.
     app_state.dialog = Some(Dialog::Bookmarks {
         list: vec![dir.join("gone"), dir.join("two")],
         index: 0,
@@ -155,7 +154,7 @@ fn bookmarks_are_kept_moved_forgotten_and_gone_to() {
         list: vec![dir.join("gone"), dir.join("one")],
         index: 1,
     });
-    // Drawn numbered, the panel's own directory marked.
+    // Drawn numbered, the panel's directory marked.
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
     let screen: String = terminal.backend().buffer().content().iter().map(|cell| cell.symbol()).collect();
@@ -168,8 +167,8 @@ fn bookmarks_are_kept_moved_forgotten_and_gone_to() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+F7 asks what to look for, offering the last search; Enter looks,
-/// and Enter on a result takes the panel to it, cursor and all.
+/// Alt+F7 asks what to look for, offering the last search; Enter searches, and
+/// Enter on a result takes the panel to it, cursor included.
 #[test]
 fn find_files_finds_and_goes_there() {
     let dir = std::env::temp_dir().join(format!("fm84-find-files-{}", std::process::id()));
@@ -207,14 +206,14 @@ fn find_files_finds_and_goes_there() {
     };
     assert_eq!(found, [dir.join("a").join("deep").join("notes.md")]);
 
-    // Enter goes there: its directory, with the cursor on it.
+    // Enter goes to its directory, with the cursor on it.
     press(&mut app_state, KeyCode::Enter);
     assert!(app_state.dialog.is_none());
     assert_eq!(app_state.left.dir, dir.join("a").join("deep"));
     let on = app_state.left.state.selected().and_then(|index| app_state.left.children.get(index)).map(|item| item.name_full.clone());
     assert_eq!(on.as_deref(), Some("notes.md"));
 
-    // The next time, the last search is offered again.
+    // Next time the last search is offered again.
     handle_key(&mut app_state, KeyEvent::new(KeyCode::F(7), KeyModifiers::CONTROL));
     assert_eq!(app_state.dialog_input().unwrap().text, "*.md");
     press(&mut app_state, KeyCode::Esc);
@@ -223,8 +222,8 @@ fn find_files_finds_and_goes_there() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The form's other rows - a regular expression, a size, a time - and the
-/// results fed to the panel, to work on together.
+/// The form's other rows - regex, size, time - and the results fed to the panel
+/// to work on together.
 #[test]
 fn find_files_filters_and_feeds_the_panel() {
     let dir = std::env::temp_dir().join(format!("fm84-find-feed-{}", std::process::id()));
@@ -246,7 +245,7 @@ fn find_files_filters_and_feeds_the_panel() {
             press(app_state, KeyCode::Tab);
             assert!(row < 3 || app_state.dialog_input().is_none(), "the switch is not typed into");
         }
-        // On the regex row now: Space turns it on.
+        // On the regex row: Space turns it on.
         if regex {
             press(app_state, KeyCode::Char(' '));
         }
@@ -268,17 +267,17 @@ fn find_files_filters_and_feeds_the_panel() {
     };
     let sep = std::path::MAIN_SEPARATOR;
 
-    // A regular expression, with a word boundary.
+    // A regular expression with a word boundary.
     form(&mut app_state, ["*.rs", r"^(pub )?fn \w+\(", "", ""], true);
     assert_eq!(results(&mut app_state), [format!("src{sep}deep{sep}lib.rs"), format!("src{sep}main.rs")]);
     press(&mut app_state, KeyCode::Esc);
 
-    // A size, which leaves the small ones out.
+    // A size, excluding the small ones.
     form(&mut app_state, ["*", "", ">1K", ""], false);
     assert_eq!(results(&mut app_state), [format!("src{sep}big.rs")]);
     press(&mut app_state, KeyCode::Esc);
 
-    // What cannot be read is said so, and the form stays to put it right.
+    // Unparsable input is reported, and the form stays to fix it.
     form(&mut app_state, ["*", "", "big", ""], false);
     assert!(app_state.error.as_deref().is_some_and(|error| error.starts_with("Size as")), "{:?}", app_state.error);
     assert!(matches!(&app_state.dialog, Some(Dialog::FindFiles(find)) if matches!(**find, FindFiles::Asking(_))));
@@ -295,13 +294,13 @@ fn find_files_filters_and_feeds_the_panel() {
     names.sort();
     assert_eq!(names, [format!("src{sep}big.rs"), format!("src{sep}deep{sep}lib.rs"), format!("src{sep}main.rs")]);
 
-    // One deleted since is gone from the list at the reread.
+    // One deleted since drops from the list on reread.
     std::fs::remove_file(dir.join("src").join("big.rs")).unwrap();
     app_state.reload_panel(Side::Left, None);
     assert_eq!(app_state.left.children.iter().filter(|item| !item.is_parent()).count(), 2);
     assert!(app_state.left.flat.as_ref().is_some_and(|flat| flat.feed.is_some()), "a reread keeps it");
 
-    // One renamed stays in the list, under its new name.
+    // One renamed stays in the list under its new name.
     let at = app_state.left.children.iter().position(|item| item.name_full == format!("src{sep}main.rs")).unwrap();
     app_state.left.state.select(Some(at));
     press(&mut app_state, KeyCode::F(2));
@@ -311,16 +310,15 @@ fn find_files_filters_and_feeds_the_panel() {
     names.sort();
     assert_eq!(names, [format!("src{sep}app.rs"), format!("src{sep}deep{sep}lib.rs")]);
 
-    // Ctrl+B goes back to the directory as it is.
+    // Ctrl+B returns to the normal listing.
     handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
     assert!(app_state.left.flat.is_none());
     assert!(app_state.left.children.iter().any(|item| item.name_full == "notes.txt"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Shift+F10 quits like F10 but says to leave the shell where it was, and
-/// the last F10 decides: one with Shift, then a job's plain second F10, is a
-/// normal quit.
+/// Shift+F10 quits like F10 but leaves the shell where it was, and the last F10
+/// decides: Shift+F10, then a job's plain second F10, is a normal quit.
 #[test]
 fn shift_f10_quits_without_moving_the_shell() {
     let mut app_state = AppState::new();
@@ -331,8 +329,8 @@ fn shift_f10_quits_without_moving_the_shell() {
     assert!(!app_state.stay_put);
 }
 
-/// F10 leaves at once, unless the editor holds edits nobody has saved:
-/// then the save prompt comes up first, over anything else in the way.
+/// F10 quits at once, unless the editor has unsaved edits: then the save prompt
+/// comes first, over anything else.
 #[test]
 fn quitting_asks_about_unsaved_edits_first() {
     let path = std::env::temp_dir().join(format!("fm84-quit-{}.txt", std::process::id()));
@@ -348,15 +346,15 @@ fn quitting_asks_about_unsaved_edits_first() {
     app_state.open_prompt(crate::app::PromptKind::Find);
     app_state.display_error("in the way".to_string());
     assert!(!request_quit(&mut app_state));
-    // The save prompt takes the find prompt's place, and the error goes.
+    // The save prompt replaces the find prompt, and the error goes.
     assert!(matches!(app_state.dialog, Some(Dialog::SaveChanges { then_quit: true })));
     assert!(app_state.error.is_none());
     std::fs::remove_file(path).unwrap();
 }
 
-/// End in a popup's list is held to the list when it is drawn - which a
-/// terminal too small to draw it never does. Down or Page Down after it
-/// stays at the end, rather than running past the largest number there is.
+/// End in a popup list is clamped when drawn - which a terminal too small to
+/// draw it never does. Down or Page Down after it stays at the end instead of
+/// overflowing.
 #[test]
 fn down_after_end_in_a_popup_list_stays_at_the_end() {
     let dir = std::env::temp_dir().join(format!("fm84-popup-end-{}", std::process::id()));
@@ -383,9 +381,9 @@ fn down_after_end_in_a_popup_list_stays_at_the_end() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+Shift+P - or Ctrl+P, as most terminals send it - opens the palette;
-/// words typed narrow it, the arrows choose, and Enter presses the key of
-/// the one chosen, as if typed. Esc puts it away.
+/// Ctrl+Shift+P (Ctrl+P in most terminals) opens the palette; typing narrows
+/// it, arrows choose, and Enter presses the chosen key as if typed. Esc closes
+/// it.
 #[test]
 fn the_palette_runs_what_is_chosen() {
     let mut app_state = AppState::new();
@@ -411,7 +409,7 @@ fn the_palette_runs_what_is_chosen() {
     assert!(app_state.dialog.is_none());
     assert_eq!(app_state.options.sort_key, crate::options::SortKey::Size, "the last, the cursor held to the end");
 
-    // Nothing matching, Enter does nothing and the palette stays.
+    // Nothing matching: Enter does nothing and the palette stays.
     ctrl(&mut app_state, 'p', false);
     for c in "zzzz".chars() {
         press(&mut app_state, KeyCode::Char(c));
@@ -422,7 +420,7 @@ fn the_palette_runs_what_is_chosen() {
     press(&mut app_state, KeyCode::Esc);
     assert!(app_state.dialog.is_none());
 
-    // A dialog of its own, opened as its key opens it.
+    // A dialog, opened as its key opens it.
     ctrl(&mut app_state, 'p', false);
     for c in "options".chars() {
         press(&mut app_state, KeyCode::Char(c));
@@ -431,7 +429,7 @@ fn the_palette_runs_what_is_chosen() {
     assert!(matches!(app_state.dialog, Some(Dialog::Options { .. })));
     app_state.dialog = None;
 
-    // And quitting, said back as its key says it.
+    // And quitting, named as its key names it.
     ctrl(&mut app_state, 'p', false);
     for c in "f10 quit".chars() {
         press(&mut app_state, KeyCode::Char(c));
@@ -439,8 +437,7 @@ fn the_palette_runs_what_is_chosen() {
     assert!(!press(&mut app_state, KeyCode::Enter), "F10 leaves");
 }
 
-/// The POST screen: Del goes to F11, as to SETUP; anything else only skips
-/// it, doing nothing more.
+/// The POST screen: Del opens F11, as SETUP; anything else only skips it.
 #[test]
 fn del_on_the_post_screen_is_setup_and_anything_else_skips_it() {
     use crossterm::event::Event;
@@ -456,7 +453,7 @@ fn del_on_the_post_screen_is_setup_and_anything_else_skips_it() {
     assert!(app_state.post.is_none());
     assert!(matches!(app_state.dialog, Some(Dialog::Options { .. })));
 
-    // Without the screen, Del is only Del.
+    // Without the screen, Del is just Del.
     app_state.dialog = None;
     assert!(!crate::input::setup_from_post(&mut app_state, &Event::Key(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE))));
     assert!(app_state.dialog.is_none());

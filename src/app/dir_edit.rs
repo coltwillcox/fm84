@@ -1,13 +1,12 @@
-//! Ctrl+E: the panel's names in the editor, a numbered line each, as vidir
-//! has them. A line edited renames its entry, a line deleted deletes it, and
-//! a line duplicated copies it - the number says which entry a line is. The
-//! save shows the plan, and it runs as one job.
+//! Ctrl+E: the panel's names in the editor, one numbered line each, as in
+//! vidir. Editing a line renames its entry, deleting it deletes the entry, and
+//! duplicating it copies the entry - the number identifies the entry. Saving
+//! shows the plan, which runs as one job.
 
 use super::*;
 use std::io::Error;
 
-/// What a directory edit opened on: the entries, in the order of their
-/// numbers.
+/// What a directory edit opened on: the entries, in number order.
 #[derive(Clone, Debug)]
 pub struct DirEdit {
     entries: Vec<EditEntry>,
@@ -16,46 +15,45 @@ pub struct DirEdit {
 #[derive(Clone, Debug)]
 struct EditEntry {
     path: PathBuf,
-    /// Its name as its line shows it. A line left saying this keeps the name
-    /// as the filesystem holds it - which for one that is not valid UTF-8,
-    /// or has a control character in it, the line could not.
+    /// Its name as its line shows it. A line left unchanged keeps the name as
+    /// stored - which the line could not hold for a non-UTF-8 name or one with
+    /// control characters.
     shown: String,
     is_dir: bool,
 }
 
-/// One thing the plan does.
+/// One step of the plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditOp {
-    /// To the trash, or for good, as F11 says F8 goes.
+    /// To the trash, or for good, as F11 sets F8.
     Delete(PathBuf, bool),
     Rename(PathBuf, PathBuf),
-    /// From the entry as it is, which a rename may have moved first.
+    /// From the entry's current place, which a rename may have changed first.
     Copy(PathBuf, PathBuf, bool),
 }
 
-/// The plan on screen, waiting on Enter.
+/// The plan on screen, awaiting Enter.
 pub struct EditPlan {
     pub ops: Vec<EditOp>,
     pub to_trash: bool,
     pub scroll: usize,
-    /// Rows the popup showed last, for a page up or down.
+    /// Rows the popup last showed, for paging.
     pub room: usize,
 }
 
 impl DirEdit {
-    /// The lines the editor opens on: each entry's number, padded to one
-    /// width, then its name, a directory's with a separator on the end.
+    /// The editor's opening lines: each entry's number, padded to one width,
+    /// then its name, a directory's with a trailing separator.
     pub fn lines(&self) -> Vec<String> {
         let width = self.entries.len().to_string().len();
         self.entries.iter().enumerate().map(|(index, entry)| format!("{:0width$} {}{}", index + 1, entry.shown, if entry.is_dir { "/" } else { "" })).collect()
     }
 
-    /// What `lines` asks for, or why it cannot be had. Deletes come first,
-    /// then the renames - together, so names that swap or go round in a
-    /// chain do - and the copies last, so that a name either of the others
-    /// gives up can be copied to.
+    /// What `lines` asks for, or why it cannot be done. Deletes first, then
+    /// renames - together, so swaps and chains work - and copies last, so a
+    /// name freed by either can be copied to.
     pub fn plan(&self, lines: &[String]) -> Result<Vec<EditOp>, String> {
-        // The lines that name each entry, with where they are.
+        // The lines naming each entry, with their positions.
         let mut named: Vec<Vec<(usize, &str)>> = vec![Vec::new(); self.entries.len()];
         for (index, line) in lines.iter().enumerate() {
             let at = index + 1;
@@ -78,11 +76,11 @@ impl DirEdit {
         let mut deletes = Vec::new();
         let mut renames = Vec::new();
         let mut copies = Vec::new();
-        // Every name there will be, and the line that gives it.
+        // Every resulting name, and the line giving it.
         let mut after: HashMap<OsString, (usize, &str)> = HashMap::new();
-        // Names given up, by a rename or a delete, free to be taken.
+        // Names freed by a rename or delete, free to take.
         let mut leaving = HashSet::new();
-        // Names taken that something may be in the way of.
+        // Names taken that something may block.
         let mut taking = Vec::new();
         for (entry, lines) in self.entries.iter().zip(&named) {
             if lines.is_empty() {
@@ -92,8 +90,8 @@ impl DirEdit {
             }
             let kept = lines.iter().position(|(_, name)| *name == entry.shown);
             // Where the entry is once renamed, for its copies to come from.
-            // Without a line keeping its name the first renames it, so its
-            // copies all come after that.
+            // With no line keeping its name, the first line renames it, and the
+            // copies follow.
             let mut now = entry.path.clone();
             for (index, &(at, name)) in lines.iter().enumerate() {
                 let to = if Some(index) == kept {
@@ -121,8 +119,8 @@ impl DirEdit {
             }
         }
         for (at, name, from, to) in taking {
-            // The entry itself under another case, on a filesystem that does
-            // not tell the two apart, is not in its own way.
+            // The entry itself in another case, on a case-insensitive
+            // filesystem, does not block itself.
             if path_exists(&to) && !leaving.contains(&fold_for_fs(&to)) && !crate::fs_ops::is_same_entry(&from, &to) {
                 return Err(t!("Line {line}: {name} - {why}", line = at, name, why = t!("already exists")));
             }
@@ -132,15 +130,15 @@ impl DirEdit {
 }
 
 impl AppState {
-    /// Ctrl+E: the active panel's entries, as it shows them, in the editor.
+    /// Ctrl+E: the active panel's entries, as shown, in the editor.
     pub fn open_dir_edit(&mut self) {
         let side = self.active_side;
         if self.refuse_in_archive(side) {
             return;
         }
         let panel = self.panel(side);
-        // Its names are paths through the directories under it, and a copy
-        // or a rename would have to say which of them it goes to.
+        // Its names are paths into subdirectories, and a copy or rename would
+        // have to say which one it goes to.
         if panel.flat.is_some() {
             self.display_error(t!("Ctrl+B's view cannot be edited as text").to_string());
             return;
@@ -183,8 +181,8 @@ impl AppState {
         });
     }
 
-    /// A save in a directory edit: the plan, shown to be run, or why the
-    /// lines cannot be one. Done when there is nothing to do.
+    /// A save in a directory edit: show the plan, or why the lines are not one.
+    /// Done when there is nothing to do.
     pub(super) fn plan_dir_edit(&mut self) -> Result<Saved, String> {
         let Some(state) = self.editor() else {
             return Ok(Saved::Done);
@@ -205,7 +203,7 @@ impl AppState {
         Ok(Saved::Planned)
     }
 
-    /// Enter on the plan: the editor closed, and the plan run.
+    /// Enter on the plan: close the editor and run the plan.
     pub fn apply_dir_edit(&mut self) {
         let Some(Dialog::DirEdit(plan)) = self.dialog.take() else {
             return;
@@ -216,7 +214,7 @@ impl AppState {
     }
 }
 
-/// The worker thread behind a directory edit, counted in what it does.
+/// The worker behind a directory edit, counted in steps.
 fn run_dir_edit(ops: Vec<EditOp>, to_trash: bool, mut progress: JobProgress<'_>) {
     let _ = progress.updates.send(JobUpdate::Total(ops.len() as u64));
     let outcome = apply(ops, to_trash, &mut progress);
@@ -329,8 +327,8 @@ mod tests {
                 EditOp::Copy(dir.join("c"), dir.join("c3"), false),
             ]
         );
-        // Untouched, there is nothing to do; a directory's separator is
-        // taken off, and its line can be left without it.
+        // Untouched, nothing to do; a directory's separator may be removed from
+        // its line.
         assert_eq!(edit.plan(&lines(&["1 a", "2 b/", "3 c"])).unwrap(), vec![]);
         assert_eq!(edit.plan(&lines(&["1 a", "2 b", "3 c"])).unwrap(), vec![]);
     }
@@ -362,7 +360,7 @@ mod tests {
         assert_eq!(error(&["1 a", "3 b"]), "Line 2: there is no entry 3");
         assert_eq!(error(&["1 a", "2 a"]), "Line 2: a - given twice");
         assert_eq!(error(&["1 a", "2 sub/b"]), "Line 2: sub/b - not a plain name");
-        // Not in the panel, but there.
+        // Not in the panel, but on disk.
         assert_eq!(error(&["1 a", "2 hidden"]), "Line 2: hidden - already exists");
         std::fs::remove_dir_all(&dir).unwrap();
     }

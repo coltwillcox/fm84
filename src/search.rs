@@ -1,7 +1,6 @@
-//! Find files (Alt+F7): a walk down from a directory for names matching a
-//! pattern, and optionally holding some text or a regular expression, of a
-//! size or modified when asked, run on a thread of its own so a large tree
-//! or a slow disk holds up nothing.
+//! Find files (Alt+F7): a walk from a directory for names matching a pattern,
+//! optionally containing text or a regex, of a size or modified time, on its
+//! own thread so a large tree or slow disk blocks nothing.
 
 use crate::find::Needle;
 use crate::glob::Glob;
@@ -14,37 +13,36 @@ use std::time::{Duration, Instant, SystemTime};
 /// What to look for, and where.
 pub struct Query {
     pub start: PathBuf,
-    /// Matched against each name as `+` matches: files, or directories with
-    /// a `/` on the end.
+    /// Matched against each name as `+` matches: files, or directories with a
+    /// trailing `/`.
     pub name: Glob,
-    /// What the file has to hold. Directories never hold any, so with this
-    /// set only files are found.
+    /// Text the file must contain. Directories contain none, so with this set
+    /// only files are found.
     pub containing: Option<Text>,
-    /// How big a file has to be. Directories have no size of their own, so
-    /// with this set only files are found.
+    /// The file's required size. Directories have no size of their own, so with
+    /// this set only files are found.
     pub size: Option<SizeRange>,
-    /// When it was last modified, a file or a directory.
+    /// When it was last modified, file or directory.
     pub modified: Option<TimeRange>,
-    /// Hidden entries are passed over unless the panels show them, since the
-    /// panel could not put its cursor on one found there.
+    /// Hidden entries are skipped unless the panels show them, since the panel
+    /// could not put its cursor on one.
     pub show_hidden: bool,
-    /// Names are put in order as the panels put them: ignoring case, unless
-    /// F11 says otherwise.
+    /// Names are ordered as the panels order them: ignoring case, unless F11
+    /// says otherwise.
     pub case_sensitive: bool,
 }
 
 /// Text to look for in a file.
 pub enum Text {
-    /// As typed, smart case as Ctrl+F is.
+    /// As typed, smart case as in Ctrl+F.
     Plain(Needle),
     /// A regular expression, smart case too.
     Regex(regex::bytes::Regex),
 }
 
 impl Text {
-    /// What is typed into Containing, read as text or as a regular
-    /// expression. None for nothing typed; an error for an expression that
-    /// is not one, in its own words.
+    /// What Containing holds, as text or a regular expression. None when empty;
+    /// an error, in the regex's words, for an invalid expression.
     pub fn new(typed: &str, regex: bool) -> Result<Option<Self>, String> {
         if typed.is_empty() {
             return Ok(None);
@@ -65,7 +63,7 @@ impl Text {
     }
 }
 
-/// Sizes in bytes a file may have, from and to, both ends included.
+/// A file's allowed size range in bytes, both ends inclusive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SizeRange {
     pub min: u64,
@@ -73,9 +71,9 @@ pub struct SizeRange {
 }
 
 impl SizeRange {
-    /// `>10M`, `<1K`, `>=`, `<=`, or `1M..10M` - both ends included. Units
-    /// K, M, G and T, in powers of 1024, with or without a B, and a bare
-    /// number is bytes; `1.5G` too. None for nothing typed.
+    /// `>10M`, `<1K`, `>=`, `<=`, or `1M..10M` (inclusive). Units K, M, G and T
+    /// in powers of 1024, with or without B; a bare number is bytes; `1.5G`
+    /// too. None when empty.
     pub fn parse(text: &str) -> Result<Option<Self>, String> {
         let text = text.trim();
         if text.is_empty() {
@@ -137,7 +135,7 @@ fn bytes(text: &str) -> Option<u64> {
     (value.is_finite() && value < u64::MAX as f64).then_some(value.round() as u64)
 }
 
-/// When a file may have been modified: from, included, and until, not.
+/// A file's allowed modified range: from (inclusive) until (exclusive).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimeRange {
     pub after: Option<SystemTime>,
@@ -145,25 +143,25 @@ pub struct TimeRange {
 }
 
 impl TimeRange {
-    /// An age - `<7d` in the last seven days, `>1y` longer ago than a year,
-    /// `1d..7d` between - in `min`, `h`, `d`, `w`, `mo` and `y`; or a date,
-    /// `2026-10-01` that day, `>2026-10-01` after it, `<` before it, `>=`
-    /// and `<=` it included, and `2026-10-01..2026-10-31` from the one to
-    /// the other, both days whole. None for nothing typed.
+    /// An age - `<7d` within seven days, `>1y` over a year ago, `1d..7d`
+    /// between - in `min`, `h`, `d`, `w`, `mo` and `y`; or a date: `2026-10-01`
+    /// that day, `>2026-10-01` after it, `<` before, `>=` and `<=` inclusive,
+    /// and `2026-10-01..2026-10-31` from one to the other, both days whole.
+    /// None when empty.
     pub fn parse(text: &str, now: chrono::DateTime<chrono::Local>) -> Result<Option<Self>, String> {
         let text = text.trim();
         if text.is_empty() {
             return Ok(None);
         }
         let wrong = || t!("Modified as <7d, >1y, 1d..7d, 2026-10-01 or >2026-10-01, not {text}", text);
-        // So long ago the clock cannot say when is not understood either.
+        // A time too far back for the clock is rejected too.
         let at = |age: Duration| SystemTime::from(now).checked_sub(age).ok_or_else(wrong);
         let range = |after, before| Ok(Some(TimeRange { after, before }));
         // A day's start, and the next day's.
         let day = |text: &str| -> Option<(SystemTime, SystemTime)> {
             let date = chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok()?;
-            // Midnight, or where a clock change skips it - summer time starting
-            // at 00:00 - the first minute the day has.
+            // Midnight, or where a clock change skips it (DST starting at
+            // 00:00), the day's first minute.
             let start = |date: chrono::NaiveDate| {
                 let midnight = date.and_hms_opt(0, 0, 0)?;
                 (0..24 * 60).find_map(|minute| (midnight + chrono::TimeDelta::minutes(minute)).and_local_timezone(chrono::Local).earliest()).map(SystemTime::from)
@@ -178,7 +176,7 @@ impl TimeRange {
             let (from, to) = (age(from).ok_or_else(wrong)?, age(to).ok_or_else(wrong)?);
             return range(Some(at(from.max(to))?), Some(at(from.min(to))?));
         }
-        // The two-character ones first, or >= would read as > and "=1d".
+        // Two-character operators first, or >= would read as > and "=1d".
         for operator in [">=", "<=", ">", "<"] {
             let Some(rest) = text.strip_prefix(operator) else {
                 continue;
@@ -192,7 +190,7 @@ impl TimeRange {
                 };
             }
             let age = age(rest).ok_or_else(wrong)?;
-            // Less than a week old is newer than a week ago.
+            // Under a week old is newer than a week ago.
             let at = at(age)?;
             return if operator.starts_with('<') { range(Some(at), None) } else { range(None, Some(at)) };
         }
@@ -207,7 +205,7 @@ impl TimeRange {
     }
 }
 
-/// `7d`, `12h`, `2 w`, `30min`, `6mo`, `1y` as a span of time.
+/// `7d`, `12h`, `2 w`, `30min`, `6mo`, `1y` as a duration.
 fn age(text: &str) -> Option<Duration> {
     let text = text.trim();
     let digits = text.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(text.len());
@@ -225,34 +223,34 @@ fn age(text: &str) -> Option<Duration> {
     Duration::try_from_secs_f64(number * seconds).ok()
 }
 
-/// What the walk reports as it goes.
+/// The walk's progress reports.
 pub enum Update {
-    /// Looking through this directory now. Sent only now and then: a walk
-    /// goes through directories far faster than anyone could read them.
+    /// Searching this directory now. Sent only occasionally: a walk passes
+    /// directories far faster than anyone could read them.
     Looking(PathBuf),
     /// A match, and whether it is a directory.
     Found(PathBuf, bool),
-    /// The walk is over: how many directories could not be read, which are
-    /// counted rather than stopping it, as du carries on past them.
+    /// Done: how many directories were unreadable, counted instead of stopping
+    /// the walk, as du carries on past them.
     Finished { unreadable: usize },
 }
 
-/// Bytes of a file read at a time when looking for text in it, so a large
-/// file is never held whole.
+/// Bytes read at a time when searching a file's contents, so a large file is
+/// never held whole.
 const CHUNK: usize = 64 * 1024;
 
-/// Walk down from `query.start`, in name order, reporting each match as it
-/// is found - each directory's contents straight after it, as `find` lists a
-/// tree. Links to directories are not followed: one pointing back up the tree
-/// would never end. Nor are the system's own trees gone into, unless the
-/// search started in one - see is_system_tree. Stops when `cancel` is set, or when `send` returns false
-/// because nobody is listening any more.
+/// Walk down from `query.start` in name order, reporting each match as found -
+/// each directory's contents right after it, as `find` lists a tree. Links to
+/// directories are not followed: one pointing up the tree would never end.
+/// System trees are not entered unless the search started in one (see
+/// is_system_tree). Stops when `cancel` is set, or `send` returns false because
+/// nobody is listening.
 pub fn search(query: &Query, cancel: &AtomicBool, send: &mut dyn FnMut(Update) -> bool) {
     let mut unreadable = 0;
     let mut reported = Instant::now();
-    // The entries still to come in each directory on the way down, the
-    // deepest last. Kept here rather than in the call stack, so a tree
-    // thousands deep cannot run it out.
+    // The pending entries of each directory on the way down, deepest last. Kept
+    // here instead of the call stack, so a tree thousands deep cannot overflow
+    // it.
     let mut levels: Vec<std::vec::IntoIter<fs::DirEntry>> = Vec::new();
     let mut entering = Some(query.start.clone());
     loop {
@@ -269,9 +267,9 @@ pub fn search(query: &Query, cancel: &AtomicBool, send: &mut dyn FnMut(Update) -
             match fs::read_dir(&dir) {
                 Ok(entries) => {
                     let mut entries: Vec<fs::DirEntry> = entries.flatten().collect();
-                    // As the panels order them, so a result is where the
-                    // panel would have it - not byte by byte, which put every
-                    // capital first. The name itself settles a tie.
+                    // Ordered as the panels order them, so a result is where
+                    // the panel would put it - not bytewise, which put every
+                    // capital first. The name itself breaks ties.
                     let case_sensitive = query.case_sensitive;
                     entries.sort_by_cached_key(|entry| {
                         let name = entry.file_name();
@@ -315,10 +313,10 @@ pub fn search(query: &Query, cancel: &AtomicBool, send: &mut dyn FnMut(Update) -
     send(Update::Finished { unreadable });
 }
 
-/// Whether an entry is of the size and the time asked for. Of a link, what
-/// it points at, as the panels show it; one that points at nothing, the
-/// link itself. Only looked up when asked for, which a walk of a large
-/// tree would otherwise pay for at every entry.
+/// Whether an entry matches the requested size and time. For a link, its
+/// target, as the panels show it; for a dangling one, the link itself. Only
+/// looked up when requested, which a large walk would otherwise pay for at
+/// every entry.
 fn fits(query: &Query, entry: &fs::DirEntry, path: &Path, is_dir: bool) -> bool {
     if query.size.is_none() && query.modified.is_none() {
         return true;
@@ -336,28 +334,25 @@ fn fits(query: &Query, entry: &fs::DirEntry, path: &Path, is_dir: bool) -> bool 
     query.size.is_none_or(|size| size.holds(metadata.len())) && query.modified.is_none_or(|modified| metadata.modified().is_ok_and(|time| modified.holds(time)))
 }
 
-/// The trees the system keeps for its own machinery rather than for files:
-/// the kernel's views of processes and devices under /proc, /sys and /dev, and
-/// runtime state under /run - credentials, portals and gvfs. Their entries
-/// pass for files and are not: reading some never returns - a USB-C port's
-/// state under /sys was found waiting for good - and the rest say nothing a
-/// search for files is after. /run/media is the exception, where removable
-/// media are mounted. The drive strip leaves out the same trees.
+/// Trees the system keeps for its machinery, not files: the kernel's process
+/// and device views under /proc, /sys and /dev, and runtime state under /run
+/// (credentials, portals, gvfs). Their entries pose as files: some never return
+/// on read - a USB-C port's state under /sys was found blocking forever - and
+/// the rest hold nothing a file search wants. /run/media, where removable media
+/// mount, is the exception. The drive strip skips the same trees.
 fn is_system_tree(path: &Path) -> bool {
     const MACHINERY: [&str; 4] = ["/proc", "/sys", "/dev", "/run"];
     MACHINERY.iter().any(|root| path.starts_with(root)) && !path.starts_with("/run/media")
 }
 
-/// Bytes of the last chunk a regular expression looks at again with the
-/// next, for a match across the two. One longer than this, split between
-/// them, is not found.
+/// Bytes of the last chunk a regex rescans with the next, for a match spanning
+/// both. A longer match split between them is not found.
 const REGEX_OVERLAP: usize = 4096;
 
-/// Whether the file at `path` holds what `text` looks for. Read a chunk at
-/// a time, each carrying on from the tail of the last so that a match split
-/// across two chunks is still found. A pipe or a device is never opened: one
-/// would wait for good, or never end. Anything that cannot be read holds
-/// nothing.
+/// Whether the file at `path` contains what `text` seeks. Read chunk by chunk,
+/// each continuing from the last one's tail so a match split across two is
+/// still found. Pipes and devices are never opened: one would block forever, or
+/// never end. Anything unreadable contains nothing.
 fn holds(path: &Path, text: &Text, cancel: &AtomicBool) -> bool {
     if !crate::fs_ops::is_regular_file(path) {
         return false;
@@ -365,17 +360,17 @@ fn holds(path: &Path, text: &Text, cancel: &AtomicBool) -> bool {
     let Ok(mut file) = fs::File::open(path) else {
         return false;
     };
-    // Enough of the last chunk kept to hold the longest match, however many
-    // bytes its characters take.
+    // Enough of the last chunk kept for the longest match, however many bytes
+    // its characters take.
     let overlap = match text {
         Text::Plain(needle) => needle.len() * 4,
         Text::Regex(_) => REGEX_OVERLAP,
     };
     let mut carried: Vec<u8> = Vec::new();
     let mut chunk = vec![0; CHUNK];
-    // A match that ran to the end of what was read, waiting on what comes
-    // next: `$` and `\b` match at the end of the bytes searched, which is
-    // the end of the file only once nothing more can be read.
+    // A match running to the end of the read, pending what comes next: `$` and
+    // `\b` match at the end of the searched bytes, which is the file's end only
+    // once nothing more can be read.
     let mut waiting = false;
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -401,8 +396,8 @@ fn holds(path: &Path, text: &Text, cancel: &AtomicBool) -> bool {
             return true;
         }
         let mut keep = carried.len().saturating_sub(overlap);
-        // From the start of a line, where one can be found, so that ^ never
-        // matches partway along one.
+        // From a line start where one can be found, so ^ never matches
+        // mid-line.
         if matches!(text, Text::Regex(_))
             && let Some(newline) = carried[keep..].iter().position(|&byte| byte == b'\n')
         {
@@ -433,8 +428,8 @@ mod tests {
         (found, unreadable.expect("the walk never said it was over"))
     }
 
-    /// A small tree to search, under a name of the test's own: the tests run
-    /// at once, and one's pipe must not turn up in another's results.
+    /// A small tree to search, under a name of the test's own: tests run in
+    /// parallel, and one's pipe must not appear in another's results.
     fn tree(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("fm84-search-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -444,7 +439,7 @@ mod tests {
         fs::write(dir.join("src").join("main.rs"), "fn main() {\n    run();\n}\n").unwrap();
         fs::write(dir.join("src").join("deep").join("walk.rs"), "// Run it.\n").unwrap();
         fs::write(dir.join(".hidden").join("secret.rs"), "fn run() {}\n").unwrap();
-        // A match written across the boundary between two chunks.
+        // A match spanning the boundary between two chunks.
         let mut big = vec![b'x'; CHUNK - 3];
         big.extend_from_slice(b"needle");
         fs::write(dir.join("src").join("big.txt"), big).unwrap();
@@ -470,7 +465,7 @@ mod tests {
         assert_eq!(found, ["src/deep/walk.rs", "src/main.rs"]);
         assert_eq!(unreadable, 0);
 
-        // Directories with a / on the end, and hidden ones when shown.
+        // Directories with a trailing /, and hidden ones when shown.
         let (found, _) = run(&Query { show_hidden: true, ..query(&dir, "*/", "") });
         assert_eq!(found, [".hidden/", "src/", "src/deep/"]);
         let (found, _) = run(&Query { show_hidden: true, ..query(&dir, "*.rs", "") });
@@ -481,10 +476,10 @@ mod tests {
     #[test]
     fn text_is_found_in_any_case_unless_a_capital_says_otherwise() {
         let dir = tree("text");
-        // "run" matches "run();" and "Run it.": lower case is either case.
+        // "run" matches "run();" and "Run it.": lower case matches either case.
         assert_eq!(run(&query(&dir, "*", "run")).0, ["src/deep/walk.rs", "src/main.rs"]);
         assert_eq!(run(&query(&dir, "*", "Run")).0, ["src/deep/walk.rs"]);
-        // Across the boundary between two chunks of a large file.
+        // Across a chunk boundary of a large file.
         assert_eq!(run(&query(&dir, "*", "needle")).0, ["src/big.txt"]);
         // With text to find, a directory is never found.
         assert!(run(&query(&dir, "*/", "fn")).0.is_empty());
@@ -501,7 +496,7 @@ mod tests {
         fs::create_dir(dir.join("locked")).unwrap();
         fs::set_permissions(dir.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
 
-        // Would hang on the pipe, were it opened.
+        // Would hang on the pipe, if opened.
         let (found, unreadable) = run(&query(&dir, "*", "fn"));
         assert_eq!(found, ["src/main.rs"]);
         // Root reads anything, so there is nothing to count.
@@ -517,12 +512,12 @@ mod tests {
         for path in ["/proc", "/sys/class/net", "/dev/sda", "/run/user/1000/gvfs"] {
             assert!(is_system_tree(Path::new(path)), "{path}");
         }
-        // Component by component, so names merely starting the same are not.
+        // By component, so names merely sharing a prefix are not matched.
         for path in ["/", "/home/sys", "/process", "/devices", "/run/media/me/stick", "/running"] {
             assert!(!is_system_tree(Path::new(path)), "{path}");
         }
-        // Started in one, it is searched: here /proc/self, where the walk
-        // has to go down into task/ to find a status file inside.
+        // Started inside one, it is searched: here /proc/self, where the walk
+        // must descend into task/ to find a status file.
         #[cfg(target_os = "linux")]
         {
             let query = Query {
@@ -554,9 +549,9 @@ mod tests {
         for name in ["README", "app.rs", "Zed", "build.rs"] {
             fs::write(dir.join(name), "").unwrap();
         }
-        // Either case together, as the panels have it by default.
+        // Both cases mixed, as the panels sort by default.
         assert_eq!(run(&query(&dir, "*", "")).0, ["app.rs", "build.rs", "README", "Zed"]);
-        // And capitals first when F11 sorts by case.
+        // And capitals first when F11 sorts case-sensitively.
         assert_eq!(run(&Query { case_sensitive: true, ..query(&dir, "*", "") }).0, ["README", "Zed", "app.rs", "build.rs"]);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -569,20 +564,20 @@ mod tests {
             ..query(&dir, "*", "")
         };
         assert_eq!(run(&regex(r"fn \w+\(\)")).0, ["src/main.rs"]);
-        // Lower case is either case; \W is a class, not a capital.
+        // Lower case matches either case; \W is a class, not a capital.
         assert_eq!(run(&regex(r"^// run\W")).0, ["src/deep/walk.rs"]);
         assert!(run(&regex(r"^// RUN")).0.is_empty());
-        // ^ is the start of a line, wherever the file was cut into chunks.
+        // ^ is a line start, wherever the file was chunked.
         assert_eq!(run(&regex(r"^ +run\(")).0, ["src/main.rs"]);
         assert!(run(&regex(r"^needle")).0.is_empty());
         assert_eq!(run(&regex(r"x{3}needle$")).0, ["src/big.txt"]);
-        // Nor is the end of a chunk the end of a line, or of a word.
+        // Nor is a chunk's end a line's or a word's end.
         let cut = dir.join("cut.txt");
         fs::write(&cut, format!("{}foobar\nend", "x".repeat(CHUNK - 3))).unwrap();
         let held = |typed: &str| holds(&cut, &Text::new(typed, true).unwrap().unwrap(), &AtomicBool::new(false));
         assert!(!held(r"foo$") && !held(r"foo\b"), "matched where the chunk was cut");
         assert!(held(r"foobar$") && held(r"^end$") && held(r"d\b"));
-        // One that is not an expression says why.
+        // An invalid expression says why.
         let wrong = Text::new("fn (", true).err().unwrap();
         assert!(wrong.starts_with("Not a regular expression"), "{wrong}");
         assert!(Text::new("", true).unwrap().is_none());
@@ -611,7 +606,7 @@ mod tests {
         };
         assert_eq!(run(&sized(">60K")).0, ["src/big.txt"]);
         assert_eq!(run(&sized("<1K")).0, ["Cargo.toml", "src/deep/walk.rs", "src/main.rs"]);
-        // Nor has a link to one, which is listed as what it points at.
+        // Nor does a link to one, listed as its target.
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(dir.join("src"), dir.join("to-src")).unwrap();
@@ -648,7 +643,7 @@ mod tests {
                 before: Some(SystemTime::from(now) - Duration::from_secs(86400))
             }
         );
-        // A day is the whole of it.
+        // A day is whole.
         assert_eq!(
             parse("2026-10-01"),
             TimeRange {
@@ -669,11 +664,11 @@ mod tests {
         );
         assert!(parse("<2026-10-01").holds(at(2026, 9, 30, 23)) && !parse("<2026-10-01").holds(at(2026, 10, 1, 0)));
         assert_eq!(TimeRange::parse(" ", now).unwrap(), None);
-        // An age alone does not say newer or older.
+        // An age alone says neither newer nor older.
         for wrong in ["7", "12h", "<7x", "2026-13-01", ">", "yesterday"] {
             assert!(TimeRange::parse(wrong, now).is_err(), "{wrong}");
         }
-        // Nor one further back than the clock goes.
+        // Nor one further back than the clock reaches.
         for wrong in [">300000000000y", "<300000000000y", "300000000000y..1d"] {
             assert!(TimeRange::parse(wrong, now).is_err(), "{wrong}");
         }
@@ -687,7 +682,7 @@ mod tests {
         };
         assert_eq!(run(&aged(">7d")).0, ["Cargo.toml"]);
         assert!(!run(&aged("<7d")).0.contains(&"Cargo.toml".to_string()));
-        // Directories have times of their own, and are found by them.
+        // Directories have their own times, and are found by them.
         let dirs = Query { name: Glob::new("*/").unwrap(), ..aged("<7d") };
         assert!(run(&dirs).0.contains(&"src/".to_string()));
         fs::remove_dir_all(&dir).unwrap();
@@ -704,10 +699,10 @@ mod tests {
         assert_eq!(updates, 0);
         fs::remove_dir_all(&dir).unwrap();
     }
-    /// A day whose midnight a clock change skips - summer time starting at
-    /// 00:00, as it did in Brazil - is still a day, starting when it does.
-    /// In a child run of its own, under a zone with such a day: the zone is
-    /// the process's, and the other tests run beside this one.
+    /// A day whose midnight a clock change skips - DST starting at 00:00, as in
+    /// Brazil - is still a day, starting when it does. In its own child run,
+    /// under a zone with such a day: the zone is process-wide, and other tests
+    /// run alongside.
     #[test]
     fn a_day_without_a_midnight_starts_when_it_does() {
         const CHILD: &str = "FM84_TEST_SKIPPED_MIDNIGHT";
@@ -727,14 +722,14 @@ mod tests {
             return;
         }
         use chrono::TimeZone;
-        // The zone is the one asked for: that midnight is not there.
+        // The requested zone applies: that midnight does not exist.
         assert!(chrono::Local.with_ymd_and_hms(2026, 11, 1, 0, 30, 0).earliest().is_none(), "TZ not taken up");
         let first = SystemTime::from(chrono::Utc.with_ymd_and_hms(2026, 11, 1, 3, 0, 0).unwrap());
         let next = SystemTime::from(chrono::Utc.with_ymd_and_hms(2026, 11, 2, 2, 0, 0).unwrap());
         let now = chrono::Local::now();
         assert_eq!(TimeRange::parse("2026-11-01", now), Ok(Some(TimeRange { after: Some(first), before: Some(next) })));
         assert_eq!(TimeRange::parse(">=2026-11-01", now), Ok(Some(TimeRange { after: Some(first), before: None })));
-        // The day before ends where it starts.
+        // The day before ends where this one starts.
         assert_eq!(TimeRange::parse("<=2026-10-31", now), Ok(Some(TimeRange { after: None, before: Some(first) })));
     }
 }

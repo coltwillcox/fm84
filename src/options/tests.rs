@@ -62,8 +62,8 @@ fn a_saved_file_reads_back_the_same() {
 
 #[test]
 fn a_config_that_never_heard_of_backgrounds_still_gets_them() {
-    // Parsing starts from the defaults, so a file written before the option
-    // existed picks it up rather than reading as "off".
+    // Parsing starts from the defaults, so a file older than the option gets
+    // its default instead of "off".
     let old = "show_hidden = true\nimage = fit\n";
     assert!(Options::parse(old).image_backgrounds);
     assert!(Options::default().image_backgrounds);
@@ -120,9 +120,9 @@ fn a_session_path_comes_back_as_it_went() {
         let line = format!("left = {}\nright = /\n", escape_path(std::path::Path::new(path)));
         assert_eq!(parse_session(&line).unwrap().0.dir(), std::path::Path::new(path), "{line:?}");
     }
-    // Written before paths were escaped: a % with no hex after it is itself.
+    // Written before paths were escaped: a % without hex after it is literal.
     assert_eq!(unescape_path("/tmp/50%off"), PathBuf::from("/tmp/50%off"));
-    // A sign is not a digit, though from_str_radix takes one.
+    // A sign is not a digit, though from_str_radix accepts one.
     assert_eq!(unescape_path("/tmp/%+1x"), PathBuf::from("/tmp/%+1x"));
 }
 
@@ -174,7 +174,7 @@ fn menu_lines_read_as_label_and_command() {
     let text = "# a comment\nDisk use = du -sh {files}\n\n= no label\nno command =\nCount = wc -l {file} | sort = fine\n";
     let menu = parse_menu(text);
     let pairs: Vec<(&str, &str)> = menu.iter().map(|entry| (entry.label.as_str(), entry.command.as_str())).collect();
-    // Split at the first =, so the command may hold more.
+    // Split at the first =, so the command may contain more.
     assert_eq!(pairs, [("Disk use", "du -sh {files}"), ("Count", "wc -l {file} | sort = fine")]);
 }
 
@@ -186,8 +186,8 @@ fn open_lines_read_as_extensions_and_command() {
     assert_eq!(read, [(vec!["pdf", "EPUB", "djvu"], "zathura {file}", false), (vec!["md"], "vim", true), (vec!["*"], "less", true)]);
 }
 
-/// F11's night drive steps through its minutes, Off among them, and a
-/// config can name any up to a day.
+/// F11's night drive steps through its minutes, Off included, and a config can
+/// name any up to a day.
 #[test]
 fn the_night_drive_waits_as_many_minutes_as_asked() {
     let mut options = Options::default();
@@ -205,8 +205,8 @@ fn the_night_drive_waits_as_many_minutes_as_asked() {
     assert_eq!(Options::parse("night_drive = forever\n").night_drive_minutes, 0);
 }
 
-/// The mixtapes file: each tape's name and what is on it, odd names and
-/// all, and which is playing.
+/// The mixtapes file: each tape's name and contents, odd names included, and
+/// which is playing.
 #[test]
 fn mixtapes_read_back_the_same() {
     let mixtapes = Mixtapes {
@@ -220,8 +220,8 @@ fn mixtapes_read_back_the_same() {
         playing: 1,
     };
     assert_eq!(Mixtapes::parse(&mixtapes.serialize()), mixtapes);
-    // A file before any tape has nowhere to go, and a tape not there does
-    // not play.
+    // A file before any tape has nowhere to go, and an unknown tape does not
+    // play.
     let read = Mixtapes::parse("file = /lost\nplaying = Gone\ntape = One\nfile = /a\n");
     assert_eq!(
         read.tapes,
@@ -236,8 +236,8 @@ fn mixtapes_read_back_the_same() {
 }
 
 /// The `colors` file: colours by hex, short hex, number or name, a pair for
-/// dark themes and light ones, styles with a colour or alone - and a line
-/// that makes no sense passed over.
+/// dark and light themes, styles with or without a colour - and a nonsensical
+/// line skipped.
 #[test]
 fn the_colors_file_reads_colours_pairs_and_styles() {
     use ratatui::style::{Color, Modifier};
@@ -272,8 +272,8 @@ fn the_colors_file_reads_colours_pairs_and_styles() {
         assert!(line(bad).is_none(), "{bad}");
     }
 
-    // Which file a line is for: by the end of its name, any case, a whole
-    // name too, and * for every one.
+    // Which files a line matches: by name ending, any case, a whole name too,
+    // and * for all.
     assert!(rs.applies("main.rs") && rs.applies("Cargo.toml") && rs.applies("MAIN.RS"));
     assert!(!rs.applies("main.rsx") && !rs.applies("rs.txt") && !rs.applies("ars"));
     assert!(tar.applies("x.tar.gz") && !tar.applies("x.gz"));
@@ -281,8 +281,8 @@ fn the_colors_file_reads_colours_pairs_and_styles() {
     assert!(parse_colors("* = red")[0].applies("anything"));
 }
 
-/// F11's minimap is off, two columns or four, two to begin with, and round
-/// again; the config names it as F11 shows it.
+/// F11's minimap is off, two or four columns, two to start with, cycling; the
+/// config names it as F11 shows it.
 #[test]
 fn the_minimap_is_off_or_two_or_four_columns_wide() {
     let mut options = Options::default();

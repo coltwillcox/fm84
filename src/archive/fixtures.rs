@@ -1,17 +1,17 @@
-//! Archives made for tests, written with the same crates that read them.
+//! Test archives, written with the same crates that read them.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// What goes in, by its name as the archive writes it - which a test can make
-/// as hostile as it likes.
+/// An entry to add, by its name in the archive - which a test can make as
+/// hostile as it likes.
 pub enum Put<'a> {
     Dir,
     File(&'a [u8]),
     Link(&'a str),
 }
 
-/// A directory of its own under the system's temporary one, empty.
+/// An empty directory of its own under the system temp directory.
 pub fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("fm84-archive-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -35,8 +35,8 @@ pub fn zip(path: &Path, entries: &[(&str, Put)]) {
     zip.finish().unwrap();
 }
 
-/// A tar, compressed as its name says. Names go into the header as bytes,
-/// past the checks the crate's own builder makes, so `..` can be written.
+/// A tar, compressed as its name says. Names go into the header as raw bytes,
+/// bypassing the builder's checks, so `..` can be written.
 pub fn tar(path: &Path, entries: &[(&[u8], Put)]) {
     let mut tar = tar::Builder::new(Vec::new());
     for (name, put) in entries {
@@ -70,7 +70,7 @@ pub fn tar(path: &Path, entries: &[(&[u8], Put)]) {
     std::fs::write(path, compress(path, &bytes)).unwrap();
 }
 
-/// `bytes` as the name of `path` says they are compressed.
+/// `bytes` compressed as `path`'s name says.
 fn compress(path: &Path, bytes: &[u8]) -> Vec<u8> {
     use super::Kind;
     match super::kind_of(path) {
@@ -94,8 +94,8 @@ fn compress(path: &Path, bytes: &[u8]) -> Vec<u8> {
     }
 }
 
-/// A 7z. Solid puts every file in one block, as 7-Zip does by default, so
-/// one is only reached by reading through those before it.
+/// A 7z. Solid puts every file in one block, as 7-Zip does by default, so a
+/// file is reached only by reading those before it.
 pub fn sevenz(path: &Path, entries: &[(&str, Put)], solid: bool) {
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, SourceReader};
     let mut writer = ArchiveWriter::create(path).unwrap();
@@ -128,8 +128,7 @@ pub fn sevenz(path: &Path, entries: &[(&str, Put)], solid: bool) {
     writer.finish().unwrap();
 }
 
-/// A Debian package, or anything else in an ar: each member by its name
-/// and its bytes.
+/// A Debian package, or any ar: each member by name and bytes.
 pub fn ar(path: &Path, members: &[(&str, &[u8])]) {
     let mut bytes = b"!<arch>\n".to_vec();
     for (name, data) in members {
@@ -142,9 +141,9 @@ pub fn ar(path: &Path, members: &[(&str, &[u8])]) {
     std::fs::write(path, bytes).unwrap();
 }
 
-/// A disc image made a sector at a time, for what a tool would not write:
-/// names of any kind, directories that loop, files in several pieces.
-/// Sectors 16 to 18 are kept for the descriptors `finish` writes.
+/// A disc image built sector by sector, for what tools would not write: any
+/// names, looping directories, files in several extents. Sectors 16 to 18 are
+/// reserved for the descriptors `finish` writes.
 pub struct Iso {
     sectors: Vec<[u8; 2048]>,
 }
@@ -154,12 +153,12 @@ impl Iso {
         Iso { sectors: vec![[0; 2048]; 19] }
     }
 
-    /// Where the next thing put goes.
+    /// Where the next thing goes.
     pub fn next(&self) -> u32 {
         self.sectors.len() as u32
     }
 
-    /// `bytes` in sectors of their own, and the first of them.
+    /// `bytes` in their own sectors; returns the first.
     pub fn put(&mut self, bytes: &[u8]) -> u32 {
         let first = self.next();
         for chunk in bytes.chunks(2048) {
@@ -173,9 +172,9 @@ impl Iso {
         first
     }
 
-    /// A directory record: its name as the image has it, where its bytes
-    /// are, how many, 2 in `flags` for a directory and 0x80 for a piece
-    /// with more to come, and Rock Ridge's entries after it.
+    /// A directory record: its name in the image, where its bytes are, how
+    /// many, 2 in `flags` for a directory and 0x80 for an extent with more to
+    /// come, then Rock Ridge entries.
     pub fn record(name: &[u8], extent: u32, size: u32, flags: u8, system_use: &[u8]) -> Vec<u8> {
         let mut record = vec![0u8; 33];
         record[2..6].copy_from_slice(&extent.to_le_bytes());
@@ -196,8 +195,8 @@ impl Iso {
         record
     }
 
-    /// A directory of `records`, with its own two before them, and the
-    /// record that names it: `name`, with `system_use`.
+    /// A directory of `records`, after its own two, and the record naming it:
+    /// `name`, with `system_use`.
     pub fn dir(&mut self, name: &[u8], system_use: &[u8], records: &[Vec<u8>]) -> Vec<u8> {
         let at = self.next();
         let mut bytes = Vec::new();
@@ -233,7 +232,7 @@ impl Iso {
         entry
     }
 
-    /// Rock Ridge's link to `target`, a part at a time.
+    /// Rock Ridge's link to `target`, a component at a time.
     pub fn sl(target: &str) -> Vec<u8> {
         let mut components = Vec::new();
         if target.starts_with('/') {
@@ -254,8 +253,8 @@ impl Iso {
         entry
     }
 
-    /// The image, its tree from `root` - and Joliet's from `joliet` - as
-    /// the record `dir` gave for each.
+    /// The image, its tree from `root` - and Joliet's from `joliet` - each as
+    /// the record `dir` gave.
     pub fn finish(mut self, path: &Path, root: &[u8], joliet: Option<&[u8]>) {
         let descriptor = |kind: u8, root: &[u8]| {
             let mut sector = [0u8; 2048];
@@ -282,7 +281,7 @@ impl Iso {
     }
 }
 
-/// A name as Joliet writes one: UCS-2, high byte first.
+/// A name as Joliet writes it: UCS-2, big-endian.
 pub fn joliet(name: &str) -> Vec<u8> {
     name.encode_utf16().flat_map(u16::to_be_bytes).collect()
 }

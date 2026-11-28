@@ -1,16 +1,14 @@
 //! The viewer's time machine: Alt+Left and Alt+Right step the file back and
-//! on through the commits that changed it, a commit at a time, and back to
-//! the file as it is now.
+//! forward through the commits that changed it, and back to the current file.
 
 use super::*;
 use crate::viewer::History;
 
 impl AppState {
-    /// Alt+Left (`back`) or Alt+Right in the viewer: the file as the commit
-    /// before, or after, the one shown had it - the newest first, from the
-    /// file as it is, and the file as it is again after the newest. Where
-    /// the view is stays where it was, as far as the other version goes, and
-    /// the matches found stay marked.
+    /// Alt+Left (`back`) or Alt+Right in the viewer: the file at the previous
+    /// or next commit - newest first from the current file, and the current
+    /// file again after the newest. The scroll position stays as far as the
+    /// other version allows, and search matches stay marked.
     pub fn viewer_step_history(&mut self, back: bool) {
         let Some(state) = self.viewer() else { return };
         if state.from_edit {
@@ -40,8 +38,8 @@ impl AppState {
             _ => return,
         };
         let dir = path.parent().unwrap_or(Path::new("."));
-        // Asked about before it is read, as the file is when it is opened: a
-        // version from long ago may be far bigger than the one opened.
+        // Asked about before reading, as when opening: an old version may be
+        // far bigger than the current one.
         if let Some(index) = going_to {
             let limit = self.options.large_file_bytes();
             let Some(state) = self.viewer() else { return };
@@ -63,14 +61,14 @@ impl AppState {
             Err(e) => return self.display_error(e),
         };
         let Some(state) = self.viewer_mut() else { return };
-        // A hexdump stays one, of text as of anything else - when it was
-        // chosen, and not a picture too big to draw shown as one.
+        // A hexdump stays a hexdump, for text as for anything - when chosen,
+        // not when a picture too big to draw fell back to one.
         let chosen = state.mode == ViewMode::Hex && (state.image.is_some() || crate::viewer::image_cost_of(&state.bytes).is_none());
         let raw = chosen.then(|| bytes.clone());
-        // A picture is decoded only to be drawn - and a past one only within
-        // what opening one is allowed without asking: an old version can
-        // unpack to far more than the one opened did. Past that it is a
-        // hexdump. The file as it is was opened already, asked about or not.
+        // A picture is decoded only to draw it - and an old one only within the
+        // size opening allows without asking: it may unpack to far more than
+        // the current one. Past that it is a hexdump. The current file was
+        // already opened, asked about or not.
         let affordable = || crate::viewer::image_cost_of(&bytes).is_none_or(|cost| cost <= crate::constants::IMAGE_MAX_DECODED);
         let pictures = raw.is_none() && (going_to.is_none() || affordable());
         let mut fresh = crate::viewer::content_as(&path, bytes, None, pictures);
@@ -83,15 +81,14 @@ impl AppState {
         fresh.history = state.history.take().map(|history| Box::new(History { at: going_to, ..*history }));
         (fresh.wrap, fresh.image_fill, fresh.image_zoom) = (state.wrap, state.image_fill, state.image_zoom);
         if fresh.mode == state.mode {
-            // The line at the top, which wrapping breaks onto rows again.
+            // The top line, which wrapping splits into rows again.
             fresh.scroll_offset = state.row(state.scroll_offset).0.min(fresh.line_count().saturating_sub(1));
             fresh.horizontal_offset = state.horizontal_offset;
         }
         *state = fresh;
     }
 
-    /// The bytes of the file the viewer shows: as the commit shown had it,
-    /// or as it is on the disk.
+    /// The bytes of the file the viewer shows: at the commit shown, or on disk.
     pub(super) fn viewer_bytes(state: &ViewerState) -> Result<Vec<u8>, String> {
         match state.history.as_deref() {
             Some(History { commits, at: Some(at) }) => crate::git::file_at(state.file_path.parent().unwrap_or(Path::new(".")), &commits[*at]),
@@ -100,7 +97,7 @@ impl AppState {
     }
 }
 
-/// Whether the viewer shows the file as a commit had it, rather than as it is.
+/// Whether the viewer shows the file at a commit, not as it is now.
 pub fn in_the_past(state: &ViewerState) -> bool {
     state.history.as_ref().is_some_and(|history| history.at.is_some())
 }

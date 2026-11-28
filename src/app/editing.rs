@@ -2,20 +2,20 @@
 
 use super::*;
 
-/// What a save in the editor goes on to do once the file is written.
+/// What an editor save does after writing the file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AfterSave {
-    /// Back to editing.
+    /// Return to editing.
     Stay,
     /// Close the editor.
     Close,
-    /// Close the editor, and fm84 with it: the save was F10's.
+    /// Close the editor and quit fm84: the save came from F10.
     Quit,
 }
 
-/// A file as it stood on disk: when it was last modified, and its size.
-/// Together they tell a file something else has written apart from the one
-/// the editor read, even on a filesystem that keeps time only to the second.
+/// A file's on-disk state: its modified time and size. Together they tell
+/// another program's write from the version the editor read, even on a
+/// filesystem with one-second timestamps.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct DiskStamp {
     pub modified: Option<SystemTime>,
@@ -23,8 +23,8 @@ pub struct DiskStamp {
 }
 
 impl DiskStamp {
-    /// The file at `path` as it stands now, through a link to what it names
-    /// - which is what a save writes. None when there is nothing there.
+    /// The file at `path` now, through a link to its target - which is what a
+    /// save writes. None when nothing is there.
     pub fn of(path: &Path) -> Option<Self> {
         let metadata = std::fs::metadata(path).ok()?;
         Some(DiskStamp {
@@ -34,15 +34,15 @@ impl DiskStamp {
     }
 }
 
-/// How a save from the editor came out, when it did not fail.
+/// The result of an editor save that did not fail.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Saved {
     Done,
-    /// Nothing written: Ctrl+E's lines made a plan, which is on screen.
+    /// Nothing written: Ctrl+E's lines made a plan, now on screen.
     Planned,
-    /// Not written: something else changed the file since the editor read
-    /// it, and writing would throw that away. The stamps are the file as it
-    /// was read, and as it is now.
+    /// Not written: something else changed the file since the editor read it,
+    /// and writing would discard that. The stamps are the file as read and as
+    /// it is now.
     ChangedOnDisk {
         opened: Option<DiskStamp>,
         now: Option<DiskStamp>,
@@ -60,36 +60,35 @@ pub struct EditorState {
     pub horizontal_offset: usize,
     pub modified: bool,
     pub auto_scroll: bool,
-    /// Where a selection began. The selection runs from here to the cursor.
+    /// Where a selection began; it runs from here to the cursor.
     pub selection_anchor: Option<(usize, usize)>,
-    /// Edits that can be undone, oldest first.
+    /// Undoable edits, oldest first.
     pub undo_stack: Vec<EditStep>,
-    /// Undone edits, ready to be put back. Cleared by any fresh edit.
+    /// Undone edits, ready to redo. Cleared by any new edit.
     pub redo_stack: Vec<EditStep>,
-    /// Parser state entering each line, so an edit re-parses from that line
-    /// instead of the whole file. Empty when highlighting is off.
+    /// Parser state entering each line, so an edit reparses from that line, not
+    /// the whole file. Empty when highlighting is off.
     pub line_states: Vec<crate::viewer::LineState>,
-    /// The terminator this file was written with, so saving doesn't rewrite
-    /// every line of a CRLF file just because one character changed.
+    /// The file's line terminator, so saving a CRLF file does not rewrite every
+    /// line for a one-character change.
     pub line_ending: &'static str,
-    /// The file as it stood when it was last read or written here, so a save
-    /// can tell when something else has written it since.
+    /// The file as last read or written here, so a save can detect another
+    /// program's write.
     pub disk_stamp: Option<DiskStamp>,
-    /// Columns each line takes as drawn, kept in step with every edit, so
-    /// the horizontal scroll bar can know the widest without measuring the
-    /// whole file every frame.
+    /// Each line's drawn width, kept current with every edit, so the horizontal
+    /// scroll bar knows the widest without measuring the file every frame.
     pub line_widths: Vec<usize>,
-    /// Ctrl+E: the lines are a directory's names, not a file, and saving
-    /// makes a plan of them rather than writing anything.
+    /// Ctrl+E: the lines are a directory's names, not a file, and saving makes
+    /// a plan of them instead of writing.
     pub dir_edit: Option<Box<DirEdit>>,
-    /// How many edits the text has had: what tells the git gutter it has
-    /// changed since its marks were worked out.
+    /// The text's edit count: how the git gutter knows it changed since its
+    /// marks were computed.
     pub edits: u64,
 }
 
-/// One undoable edit: the lines it replaced, and where the cursor was. The
-/// number of lines that took their place is worked out at undo time from how
-/// the buffer's length changed, so nothing has to be recorded afterwards.
+/// One undoable edit: the lines it replaced, and the cursor's position. How
+/// many lines replaced them is computed at undo time from the buffer's change
+/// in length, so nothing is recorded afterwards.
 #[derive(Clone)]
 pub struct EditStep {
     pub(super) first_line: usize,
@@ -100,7 +99,7 @@ pub struct EditStep {
 
 impl EditorState {
     /// The selection as ((line, col), (line, col)) in document order, or None
-    /// when nothing is selected.
+    /// when empty.
     pub fn selection(&self) -> Option<((usize, usize), (usize, usize))> {
         let anchor = self.selection_anchor?;
         let cursor = (self.cursor_line, self.cursor_col);
@@ -110,7 +109,7 @@ impl EditorState {
         Some(if anchor < cursor { (anchor, cursor) } else { (cursor, anchor) })
     }
 
-    /// The selected text, with '\n' between lines whatever the file uses.
+    /// The selected text, '\n' between lines whatever the file uses.
     pub fn selected_text(&self) -> Option<String> {
         let ((first_line, first_col), (last_line, last_col)) = self.selection()?;
 
@@ -129,13 +128,12 @@ impl EditorState {
         Some(text)
     }
 
-    /// The vertical scroll a frame is drawn at, and keeps after. It never runs
-    /// past the last screenful - an edit that shortens the file, such as
-    /// deleting a selection made with Ctrl+A, would otherwise leave it pointing
-    /// past the end - and after a key, which sets auto_scroll, it brings the
-    /// cursor into view: a paste, an undo or a deleted selection can each land
-    /// it off screen. The mouse wheel clears auto_scroll, so reading elsewhere
-    /// in the file does not snap back to the cursor.
+    /// The vertical scroll a frame is drawn at and keeps. It never passes the
+    /// last screenful - an edit shortening the file, like deleting a Ctrl+A
+    /// selection, would otherwise leave it past the end - and after a key
+    /// (which sets auto_scroll) it brings the cursor into view: a paste, undo
+    /// or deleted selection can each land it off screen. The mouse wheel clears
+    /// auto_scroll, so reading elsewhere does not snap back to the cursor.
     pub fn scroll_in_view(&self, height: usize) -> usize {
         let height = height.max(1);
         let mut scroll = self.scroll_offset;
@@ -149,14 +147,14 @@ impl EditorState {
         scroll.min(self.lines.len().saturating_sub(height))
     }
 
-    /// The widest line, in columns as drawn.
+    /// The widest line, in drawn columns.
     pub fn widest_line(&self) -> usize {
         self.line_widths.iter().copied().max().unwrap_or(0)
     }
 
-    /// Bring line_widths up to date after an edit that changed every line
-    /// from `from` to `through`, and any it added below `from` - as the
-    /// highlighting is, splicing the lines added or removed in after `from`.
+    /// Update line_widths after an edit that changed every line from `from` to
+    /// `through`, plus any it added below `from` - like the highlighting,
+    /// splicing added or removed lines in after `from`.
     fn measure_lines(&mut self, from: usize, through: usize) {
         let delta = self.lines.len() as isize - self.line_widths.len() as isize;
         if from < self.line_widths.len() {
@@ -168,7 +166,7 @@ impl EditorState {
                 self.line_widths.drain(at.min(end)..end);
             }
         }
-        // Anything that does not line up again is measured afresh.
+        // Anything misaligned is measured afresh.
         if self.line_widths.len() != self.lines.len() || from >= self.lines.len() {
             self.line_widths = self.lines.iter().map(|line| crate::utils::line_display_width(line)).collect();
             return;
@@ -179,15 +177,15 @@ impl EditorState {
         }
     }
 
-    /// Clamp cursor_col to current line length.
+    /// Clamp cursor_col to the current line's length.
     fn clamp_col(&mut self) {
         let line_len = self.lines[self.cursor_line].chars().count();
         self.cursor_col = self.cursor_col.min(line_len);
     }
 }
 
-/// Pick the terminator to save a file with. A mixed file normalises to whichever
-/// style already dominates; a file with no newline at all gets "\n".
+/// The terminator to save with. A mixed file normalises to its dominant style;
+/// a file without newlines gets "\n".
 fn detect_line_ending(content: &str) -> &'static str {
     let crlf = content.matches("\r\n").count();
     let lf = content.matches('\n').count() - crlf;
@@ -199,14 +197,14 @@ fn char_slice(line: &str, from: usize, to: usize) -> String {
     line[char_to_byte(line, from)..char_to_byte(line, to)].to_string()
 }
 
-/// Convert a char index to a byte index in a string.
+/// Convert a char index to a byte index.
 fn char_to_byte(s: &str, char_idx: usize) -> usize {
     s.char_indices().nth(char_idx).map(|(i, _)| i).unwrap_or(s.len())
 }
 
 #[cfg(test)]
 impl AppState {
-    /// Put the editor's cursor somewhere, with nothing selected.
+    /// Place the editor's cursor, with nothing selected.
     fn editor_state_cursor(&mut self, line: usize, col: usize) {
         if let Some(state) = self.editor_mut() {
             state.cursor_line = line;
@@ -240,15 +238,14 @@ impl AppState {
         use crate::viewer::{highlight_all, is_binary_file};
 
         let file_size = std::fs::metadata(&file_path).map_err(|e| e.to_string())?.len();
-        // Taken before the file is read: a write between the two then makes
-        // the save ask needlessly, rather than go over it without a word.
+        // Taken before reading: a write in between then makes the save ask
+        // needlessly, instead of silently overwriting.
         let disk_stamp = DiskStamp::of(&file_path);
 
         if is_binary_file(&file_path).unwrap_or(false) {
-            // Editing is refused outright; F3 is where a binary gets read. So
-            // nothing of it is read here - a picture decoded only to be
-            // thrown away could take gigabytes - and no picture beside it is
-            // read ahead.
+            // Editing is refused outright; binaries are read in F3. So nothing
+            // of it is read here - a picture decoded only to be discarded could
+            // take gigabytes - and no neighbouring picture is read ahead.
             let mut state = crate::viewer::content_as(&file_path, Vec::new(), None, false);
             state.from_edit = true;
             state.file_size = file_size;
@@ -259,10 +256,10 @@ impl AppState {
             return Ok(());
         }
 
-        // The binary check reads only the head of the file, so a byte that is
-        // not UTF-8 can still be waiting further in. Opened lossily, saving
-        // would write a replacement character over every one of them, so the
-        // file is refused - with a reason, rather than the decoder's own.
+        // The binary check reads only the head, so a non-UTF-8 byte may lurk
+        // further in. Opened lossily, saving would write a replacement
+        // character over each, so the file is refused - with a reason, not the
+        // decoder's.
         let content = String::from_utf8(std::fs::read(&file_path).map_err(|e| e.to_string())?).map_err(|_| t!("Cannot edit {path}: it is not UTF-8 text. F3 shows it as it is.", path = file_path.display()))?;
         let line_ending = detect_line_ending(&content);
         let mut lines: Vec<String> = content.lines().map(|s| s.to_string()).collect();
@@ -273,13 +270,13 @@ impl AppState {
             lines.push(String::new());
         }
         let extension = file_path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        // The initial parse measures about 0.9s per megabyte, which is what the
-        // limit in F11 caps; editing stays fast afterwards regardless of length.
+        // The initial parse takes about 0.9s per megabyte, which F11's limit
+        // caps; editing stays fast afterwards at any length.
         let limit = self.options.highlight_limit_bytes();
         let (highlighted_lines, line_states) = if limit > 0 && file_size <= limit {
             highlight_all(&lines, extension)
         } else {
-            // Rendering already falls back to plain text when these are empty.
+            // Rendering falls back to plain text when these are empty.
             (Vec::new(), Vec::new())
         };
         let line_widths = lines.iter().map(|line| crate::utils::line_display_width(line)).collect();
@@ -307,9 +304,8 @@ impl AppState {
         Ok(())
     }
 
-    /// R on the changed-on-disk question: read the file again as it now is,
-    /// dropping the edits, and keep the cursor on the line it was on, as far
-    /// as the file still reaches.
+    /// R on the changed-on-disk question: reload the file, dropping the edits,
+    /// keeping the cursor's line as far as the file still reaches.
     pub fn editor_reload(&mut self) -> Result<(), String> {
         let Some((path, line)) = self.editor().map(|state| (state.file_path.clone(), state.cursor_line)) else {
             return Ok(());
@@ -326,17 +322,17 @@ impl AppState {
         self.close_find();
     }
 
-    /// Re-highlight the file from `from` downward. Cheap: the cached state lets
-    /// it resume mid-file and stop again as soon as the parse converges.
+    /// Rehighlight from `from` down. Cheap: the cached state lets it resume
+    /// mid-file and stop once the parse converges.
     pub fn editor_rehighlight_from(&mut self, from: usize) {
         self.editor_rehighlight_through(from, from);
     }
 
-    /// Re-highlight after an edit that changed every line from `from` to
-    /// `through`. The parse may stop once it meets the cache, but not before
-    /// `through`: a line below one the cache agrees with can still be new
-    /// text, and its old spans would go on showing what it said before.
-    /// Every edit comes this way, so the lines' widths are kept here too.
+    /// Rehighlight after an edit that changed every line from `from` to
+    /// `through`. The parse may stop on meeting the cache, but not before
+    /// `through`: a line below an agreeing one may still be new text, and its
+    /// old spans would keep showing the old content. Every edit comes through
+    /// here, so line widths are maintained here too.
     pub(super) fn editor_rehighlight_through(&mut self, from: usize, through: usize) {
         if let Screen::Editor(state) = &mut self.screen {
             state.edits += 1;
@@ -382,9 +378,9 @@ impl AppState {
         }
     }
 
-    /// Start the view at `offset`, from a scroll bar: a line down, or a
-    /// column along. Like the wheel it leaves the cursor where it is, and
-    /// the view stays put until a key brings it back to it.
+    /// Start the view at `offset`, from a scroll bar: a line down, or a column
+    /// along. Like the wheel it leaves the cursor, and the view stays until a
+    /// key brings it back.
     pub fn editor_scroll_to(&mut self, vertical: bool, offset: usize) {
         let height = self.drawn.editor_viewport_height;
         if let Screen::Editor(state) = &mut self.screen {
@@ -397,8 +393,8 @@ impl AppState {
         }
     }
 
-    /// Remember the lines `range` covers before they are replaced. Called once
-    /// per user action, with a range spanning everything that action touches.
+    /// Record the lines `range` covers before they are replaced. Called once
+    /// per user action, with a range covering everything it touches.
     pub(super) fn push_undo(&mut self, range: std::ops::RangeInclusive<usize>) {
         if let Screen::Editor(state) = &mut self.screen {
             let last = (*range.end()).min(state.lines.len().saturating_sub(1));
@@ -413,11 +409,11 @@ impl AppState {
         }
     }
 
-    /// Settle the step push_undo recorded, once the action has run. One that
-    /// changed nothing - Backspace at the very start, Delete at the very end,
-    /// Ctrl+X with nothing selected - is dropped, so it neither costs an undo
-    /// that does nothing nor throws away the redo history. One that did change
-    /// something forks the history: editing after undoing loses the old branch.
+    /// Settle the step push_undo recorded, after the action. One that changed
+    /// nothing - Backspace at the very start, Delete at the very end, Ctrl+X
+    /// with no selection - is dropped, so it neither costs a no-op undo nor
+    /// discards the redo history. One that changed something forks the history:
+    /// editing after undoing loses the old branch.
     pub(super) fn finish_edit(&mut self) {
         if let Screen::Editor(state) = &mut self.screen {
             let Some(step) = state.undo_stack.last() else {
@@ -435,8 +431,8 @@ impl AppState {
         }
     }
 
-    /// The range a user action is about to touch: the selection when there is
-    /// one, otherwise the given fallback.
+    /// The range a user action will touch: the selection if any, else the
+    /// fallback.
     pub(super) fn edit_range(&self, fallback: std::ops::RangeInclusive<usize>) -> std::ops::RangeInclusive<usize> {
         match self.editor().and_then(|state| state.selection()) {
             Some(((first, _), (last, _))) => first..=last,
@@ -452,17 +448,17 @@ impl AppState {
         self.step_history(false);
     }
 
-    /// Move one step through the edit history. Undo and redo are the same
-    /// operation in opposite directions: apply a step, and push the step that
-    /// would put things back onto the other stack.
+    /// Move one step through the edit history. Undo and redo are one operation
+    /// in opposite directions: apply a step, and push its inverse onto the
+    /// other stack.
     fn step_history(&mut self, undoing: bool) {
         let mut changed = None;
 
         if let Screen::Editor(state) = &mut self.screen {
             let stack = if undoing { &mut state.undo_stack } else { &mut state.redo_stack };
             if let Some(step) = stack.pop() {
-                // However many lines replaced the originals, the buffer's change
-                // in length tells us how many to take back out.
+                // However many lines replaced the originals, the buffer's
+                // length change tells how many to remove.
                 let removed = step.total_lines_before - step.before.len();
                 let replaced = state.lines.len().saturating_sub(removed);
                 let end = (step.first_line + replaced).min(state.lines.len());
@@ -474,7 +470,7 @@ impl AppState {
                     cursor: (state.cursor_line, state.cursor_col),
                 };
 
-                // Every line put back is changed, not only the first of them.
+                // Every restored line is changed, not just the first.
                 let through = step.first_line + step.before.len().saturating_sub(1);
                 state.lines.splice(step.first_line..end, step.before);
                 state.cursor_line = step.cursor.0.min(state.lines.len().saturating_sub(1));
@@ -501,16 +497,16 @@ impl AppState {
         }
     }
 
-    /// Remove the selected range, leaving the cursor where the selection began.
-    /// Returns the line to re-highlight from, or None if nothing was selected.
-    /// Shared by cut, paste, typing, Backspace and Delete.
+    /// Remove the selected range, leaving the cursor at its start. Returns the
+    /// line to rehighlight from, or None if nothing was selected. Shared by
+    /// cut, paste, typing, Backspace and Delete.
     pub(super) fn delete_selection(&mut self) -> Option<usize> {
         let state = self.editor_mut()?;
-        // An anchor on the cursor itself - Shift+Down on the last line, which
-        // goes nowhere - selects nothing, but left behind it would point at
-        // a place the edit to come may take away, a line joined to the one
-        // above, and the next edit would cut a selection out of lines that
-        // are not there.
+        // An anchor at the cursor itself - Shift+Down on the last line, which
+        // goes nowhere - selects nothing, but left behind it would point
+        // somewhere the next edit may remove (a line joined to the one above),
+        // and a later edit would cut a selection from lines that no longer
+        // exist.
         let Some(((first_line, first_col), (last_line, last_col))) = state.selection() else {
             state.selection_anchor = None;
             return None;
@@ -541,8 +537,8 @@ impl AppState {
 
     pub fn editor_copy(&mut self) {
         if let Some(text) = self.editor().and_then(|state| state.selected_text()) {
-            // Offer it to the terminal as well, so it reaches the system
-            // clipboard where OSC 52 is supported.
+            // Send it to the terminal too, reaching the system clipboard where
+            // OSC 52 works.
             crate::utils::set_system_clipboard(&text);
             self.clipboard = text;
         }
@@ -564,7 +560,7 @@ impl AppState {
     }
 
     /// Insert text at the cursor, replacing any selection. Serves both the
-    /// internal clipboard and a bracketed paste arriving from the terminal.
+    /// internal clipboard and terminal bracketed pastes.
     pub fn editor_insert_text(&mut self, text: &str) {
         if text.is_empty() {
             return;
@@ -575,7 +571,7 @@ impl AppState {
         // A pasted Windows clipboard arrives with CRLF; the buffer holds lines.
         let text = text.replace("\r\n", "\n");
 
-        // A selection is replaced by what is pasted over it.
+        // A selection is replaced by the paste.
         let mut rehighlight = self.delete_selection().map(|from| (from, from));
 
         if let Screen::Editor(state) = &mut self.screen {
@@ -602,7 +598,7 @@ impl AppState {
 
             state.modified = true;
             state.selection_anchor = None;
-            // Every line the paste wrote, down to the one the cursor ends on.
+            // Every line the paste wrote, down to the cursor's final line.
             let from = rehighlight.map_or(start_line, |(from, _)| from.min(start_line));
             rehighlight = Some((from, state.cursor_line));
         }
@@ -613,8 +609,8 @@ impl AppState {
         self.finish_edit();
     }
 
-    /// Called before a cursor move: Shift extends the selection from where the
-    /// cursor was, anything else drops it.
+    /// Before a cursor move: Shift extends the selection from the old cursor,
+    /// anything else drops it.
     pub fn editor_prepare_move(&mut self, extend: bool) {
         if let Screen::Editor(state) = &mut self.screen {
             if extend {
@@ -741,7 +737,7 @@ impl AppState {
         };
         self.push_undo(self.edit_range(fallback));
 
-        // With a selection, Backspace removes that rather than a character.
+        // With a selection, Backspace removes it instead of a character.
         if let Some(from) = self.delete_selection() {
             self.editor_rehighlight_from(from);
             self.finish_edit();
@@ -777,7 +773,7 @@ impl AppState {
 
     pub fn editor_delete(&mut self) {
         let fallback = match self.editor() {
-            // At end of line the next line is pulled up, so include it.
+            // At a line's end the next line is pulled up, so include it.
             Some(state) if state.cursor_col >= state.lines[state.cursor_line].chars().count() => state.cursor_line..=state.cursor_line + 1,
             Some(state) => state.cursor_line..=state.cursor_line,
             None => return,
@@ -812,10 +808,9 @@ impl AppState {
         self.finish_edit();
     }
 
-    /// Save the file in the editor - unless something else has written it
-    /// since it was read here, when nothing is written and the caller asks
-    /// first. A file gone altogether counts: saving would bring back what
-    /// someone meant to delete.
+    /// Save the editor's file - unless something else wrote it since it was
+    /// read, when nothing is written and the caller asks first. A deleted file
+    /// counts: saving would resurrect what someone meant to delete.
     pub fn editor_save(&mut self) -> Result<Saved, String> {
         if self.editor().is_some_and(|state| state.dir_edit.is_some()) {
             return self.plan_dir_edit();
@@ -830,7 +825,7 @@ impl AppState {
         Ok(Saved::Done)
     }
 
-    /// Save the file in the editor, whatever is on disk.
+    /// Save the editor's file, whatever is on disk.
     pub fn editor_save_over(&mut self) -> Result<(), String> {
         if let Screen::Editor(state) = &mut self.screen
             && state.dir_edit.is_none()
@@ -838,14 +833,14 @@ impl AppState {
             let content = state.lines.join(state.line_ending);
             crate::fs_ops::save_file(&state.file_path, content.as_bytes()).map_err(|e| e.to_string())?;
             state.modified = false;
-            // What is there now is this, and the next save should not take
-            // it for somebody else's.
+            // This is now what is there, so the next save must not mistake it
+            // for someone else's.
             state.disk_stamp = DiskStamp::of(&state.file_path);
-            // A save written in place leaves its directory's mtime alone - only
-            // adding, removing or renaming entries moves that - so the refresh
-            // that watches it never notices, and the panels would go on showing
-            // the size from before the edit. Either of them may be showing the
-            // file, and a link to it may be in a directory neither is watching.
+            // An in-place save leaves its directory's mtime alone - only
+            // adding, removing or renaming entries changes it - so the watching
+            // refresh never notices, and the panels would keep showing the old
+            // size. Either may show the file, and a link to it may be in a
+            // directory neither watches.
             self.reload_panel(Side::Left, None);
             self.reload_panel(Side::Right, None);
         }

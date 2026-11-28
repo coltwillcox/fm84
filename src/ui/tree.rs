@@ -1,12 +1,12 @@
-//! Alt+F10's tree, drawn in place of a panel's files: a line for each
-//! directory on show, the lines between them as ncd drew them, each marked
-//! for whether it is open, closed, being read or holds nothing.
+//! Alt+F10's tree, drawn in place of a panel's files: one line per visible
+//! directory, joined by lines as in ncd, each marked open, closed, loading
+//! or empty.
 
 use super::*;
 use crate::app::{Tree, TreeMark, TreeRow};
 
-/// What goes before a row's name: the lines down from the levels above it,
-/// its own branch, and its mark - in box lines, or ASCII with plain icons.
+/// The prefix before a row's name: lines from the levels above, its branch,
+/// and its mark - in box lines, or ASCII with plain icons.
 pub fn tree_prefix(row: &TreeRow, plain: bool) -> String {
     let (down, none, branch, last) = if plain { ("|  ", "   ", "|-", "`-") } else { ("│  ", "   ", "├─", "└─") };
     let mut prefix = String::new();
@@ -28,13 +28,13 @@ pub fn tree_prefix(row: &TreeRow, plain: bool) -> String {
     prefix
 }
 
-/// `tree` in `area`, the inside of the panel's border: a heading where the
-/// table's is, then the rows, scrolled to keep the cursor in the middle as
-/// the table keeps its. The directory the panel lists is set apart.
-/// Where the rows went, and the row the first is, for the mouse.
+/// `tree` inside the panel's border: a heading, then the rows, scrolled to
+/// keep the cursor centred like the table. The panel's own directory stands
+/// out. Returns where the rows went and the first row's index, for the
+/// mouse.
 pub(super) fn render_tree(f: &mut ratatui::Frame<'_>, area: Rect, tree: &Tree, active: bool, here: &Path, plain: bool) -> (Rect, usize) {
     clear(f, area);
-    // A column in from the border, as the files' icons sit.
+    // One column in from the border, like the file icons.
     let area = Rect {
         x: area.x + 1,
         width: area.width.saturating_sub(1),
@@ -59,7 +59,7 @@ pub(super) fn render_tree(f: &mut ratatui::Frame<'_>, area: Rect, tree: &Tree, a
         .add_modifier(Modifier::BOLD);
     for (index, row) in tree.rows.iter().enumerate().skip(start).take(room) {
         let prefix = tree_prefix(row, plain);
-        // The root by its whole path, the rest by their names.
+        // The root by full path, the rest by name.
         let name = if row.last.is_empty() {
             row.path.display().to_string()
         } else {

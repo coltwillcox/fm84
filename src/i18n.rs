@@ -1,18 +1,17 @@
-//! The words fm84 shows, in the language F11 asks for. English is the code
-//! itself: each sentence is written out where it is used, inside `t!`, and
-//! is the key a translation is looked up by - so the code reads as it did,
-//! and a translator sees the real sentence. One with no translation yet is
-//! shown in English.
+//! The UI's words, in F11's language. English is the code itself: each sentence
+//! is written where used, inside `t!`, and is the key its translation is looked
+//! up by - so the code reads normally and translators see the real sentence.
+//! Untranslated sentences show in English.
 //!
-//! Every translation is built into the executable, from `lang/` in the
-//! repository. Nothing is read from the disk: a copy beside the config would
-//! outlive the fm84 it came with, and hide the sentences added since.
+//! Every translation is compiled in from `lang/` in the repository. Nothing is
+//! read from disk: a copy beside the config would outlive its fm84 and hide
+//! sentences added since.
 
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::sync::OnceLock;
 
-/// A language fm84 can be shown in.
+/// A UI language.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Language {
     English,
@@ -34,7 +33,7 @@ pub enum Language {
     Polish,
     Swedish,
     Spanish,
-    /// As Brazil writes it.
+    /// As written in Brazil.
     Portuguese,
     Dutch,
     Danish,
@@ -46,9 +45,8 @@ pub enum Language {
 }
 
 impl Language {
-    /// In the order F11 steps through them: English, then the rest by their
-    /// own names, as the alphabet has them - a Greek or Cyrillic one by how
-    /// it is spelt in Latin letters.
+    /// In F11's order: English, then the rest alphabetically by their own
+    /// names, a Greek or Cyrillic name by its Latin spelling.
     pub const ALL: [Language; 24] = [
         Language::English,
         Language::Bulgarian,
@@ -76,7 +74,7 @@ impl Language {
         Language::Turkish,
     ];
 
-    /// How the config file names it.
+    /// Its name in the config file.
     pub fn key(self) -> &'static str {
         match self {
             Language::English => "en",
@@ -106,8 +104,8 @@ impl Language {
         }
     }
 
-    /// Its own name for itself, which is never translated: someone looking
-    /// for their language finds it written in it.
+    /// Its own name, never translated: someone looking for their language finds
+    /// it written in it.
     pub fn label(self) -> &'static str {
         match self {
             Language::English => "English",
@@ -141,8 +139,7 @@ impl Language {
         Language::ALL.into_iter().find(|language| language.key() == key)
     }
 
-    /// The catalog, as it is in `lang/`. None for English, which is the
-    /// code.
+    /// The catalog from `lang/`. None for English, which is the code.
     pub(crate) fn source(self) -> Option<&'static str> {
         match self {
             Language::English => None,
@@ -172,11 +169,11 @@ impl Language {
         }
     }
 
-    /// Which form a count takes, by the language's own rule.
+    /// Which plural form a count takes, by the language's own rule.
     pub fn plural(self, count: u64) -> Form {
         match self {
-            // A noun after a number stays as it is in Turkish - "5 dosya" -
-            // but a sentence can still say one apart from the rest.
+            // A noun after a number does not change in Turkish - "5 dosya" -
+            // but a sentence can still treat one differently.
             Language::English | Language::Turkish | Language::Norwegian | Language::German | Language::Italian | Language::Greek | Language::Hungarian | Language::Swedish | Language::Spanish | Language::Dutch | Language::Danish | Language::Bulgarian => {
                 if count == 1 {
                     Form::One
@@ -184,7 +181,7 @@ impl Language {
                     Form::Other
                 }
             }
-            // Nothing is one too: "0 fichier", as "1 fichier".
+            // Zero counts as one too: "0 fichier", like "1 fichier".
             Language::French | Language::Portuguese => {
                 if count <= 1 {
                     Form::One
@@ -192,15 +189,15 @@ impl Language {
                     Form::Other
                 }
             }
-            // By the last two digits: 1, 101 one; 2, 102 two; 3, 4, 103
-            // few; the rest, and 11 to 14, other.
+            // By the last two digits: 1, 101 one; 2, 102 two; 3, 4, 103 few;
+            // the rest, and 11 to 14, other.
             Language::Slovenian => match count % 100 {
                 1 => Form::One,
                 2 => Form::Two,
                 3 | 4 => Form::Few,
                 _ => Form::Other,
             },
-            // Ending in 1 but not in 11 one - 1, 21, 101 - the rest other.
+            // Ending in 1 but not 11 is one - 1, 21, 101 - the rest other.
             Language::Macedonian => {
                 if count % 10 == 1 && count % 100 != 11 {
                     Form::One
@@ -227,17 +224,17 @@ impl Language {
                 (2..=4, tens) if !(12..=14).contains(&tens) => Form::Few,
                 _ => Form::Other,
             },
-            // 1 one; 0, and 1 to 19 by the last two digits, few - "5
-            // fișiere", "101 fișiere"; the rest other, which takes "de" -
-            // "20 de fișiere", "100 de fișiere".
+            // 1 one; 0, and 1 to 19 by the last two digits, few - "5 fișiere",
+            // "101 fișiere"; the rest other, which takes "de" - "20 de
+            // fișiere", "100 de fișiere".
             Language::Romanian => match (count, count % 100) {
                 (1, _) => Form::One,
                 (0, _) | (_, 1..=19) => Form::Few,
                 _ => Form::Other,
             },
-            // By the whole number, as the noun after it changes: 1 one, 2
-            // two, 3-6 few ("3 chomhad"), 7-10 many ("7 gcomhad"), the rest
-            // other ("20 comhad").
+            // By the whole number, as the following noun changes: 1 one, 2 two,
+            // 3-6 few ("3 chomhad"), 7-10 many ("7 gcomhad"), the rest other
+            // ("20 comhad").
             Language::Irish => match count {
                 1 => Form::One,
                 2 => Form::Two,
@@ -248,10 +245,10 @@ impl Language {
         }
     }
 
-    /// The language a locale names - `sr_RS.UTF-8`, `sr@latin`, `en-GB` -
-    /// or None for one fm84 has no words for. `C` and `POSIX` are English.
-    /// Serbian is in the Latin alphabet unless the locale asks for Cyrillic,
-    /// as `sr@cyrillic` or `sr-Cyrl` does.
+    /// The language a locale names - `sr_RS.UTF-8`, `sr@latin`, `en-GB` - or
+    /// None for an unsupported one. `C` and `POSIX` are English. Serbian is
+    /// Latin unless the locale asks for Cyrillic, as `sr@cyrillic` or `sr-Cyrl`
+    /// do.
     pub fn from_locale(locale: &str) -> Option<Language> {
         let lower = locale.to_ascii_lowercase();
         let mut parts = lower.split(['_', '-', '.', '@']);
@@ -261,8 +258,7 @@ impl Language {
             "sr" if parts.any(|part| part == "cyrillic" || part == "cyrl") => Some(Language::SerbianCyrillic),
             "sr" => Some(Language::Serbian),
             "tr" => Some(Language::Turkish),
-            // Bokmål, and the older code for it; Nynorsk is a language of
-            // its own.
+            // Bokmål, and its older code; Nynorsk is a separate language.
             "nb" | "no" => Some(Language::Norwegian),
             "de" => Some(Language::German),
             "it" => Some(Language::Italian),
@@ -288,15 +284,15 @@ impl Language {
     }
 }
 
-/// The forms a sentence with a count in it can take.
+/// The forms a counted sentence can take.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Form {
     One,
-    /// Of a language with a dual, as Slovenian has: two of a thing.
+    /// For languages with a dual, like Slovenian: two of a thing.
     Two,
     Few,
-    /// Of a language that sets more counts apart than few, as Irish sets
-    /// 7 to 10 apart from 3 to 6.
+    /// For languages distinguishing more than few, as Irish separates 7 to 10
+    /// from 3 to 6.
     Many,
     Other,
 }
@@ -314,15 +310,14 @@ impl Form {
     }
 }
 
-/// The language the environment asks for: the first of `LANGUAGE`'s list
-/// that fm84 has, then `LC_ALL`, `LC_MESSAGES` and `LANG`, the first of
-/// them set deciding. English when none says, or says one fm84 has no
-/// words for.
+/// The environment's language: the first supported entry of `LANGUAGE`'s list,
+/// then `LC_ALL`, `LC_MESSAGES` and `LANG`, the first set one deciding. English
+/// when none is set or the named one is unsupported.
 pub fn detect() -> Language {
     let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(var);
-    // GNU's list of languages to try, which counts only where the locale is
-    // not C - as gettext has it, where none set is C too.
+    // GNU's fallback list, which counts only when the locale is not C - as in
+    // gettext, where an unset locale is C too.
     let plain_c = locale.as_deref().is_none_or(|locale| locale == "C" || locale == "POSIX" || locale.starts_with("C."));
     if !plain_c
         && let Some(list) = var("LANGUAGE")
@@ -333,22 +328,22 @@ pub fn detect() -> Language {
     locale.as_deref().and_then(Language::from_locale).unwrap_or(Language::English)
 }
 
-/// One language's translations: each English sentence, and for one with a
-/// count in it each of its forms.
+/// One language's translations: each English sentence and, for counted ones,
+/// each form.
 #[derive(Default, Debug)]
 pub(crate) struct Catalog {
     pub plain: HashMap<String, String>,
     pub forms: HashMap<(String, Form), String>,
 }
 
-/// A line of a catalog that could not be read, and why.
+/// An unparsable catalog line, and why.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ParseError {
     pub line: usize,
     pub message: String,
 }
 
-/// A catalog's text, as `lang/` has it:
+/// A catalog's text, as in `lang/`:
 ///
 /// ```text
 /// # A comment.
@@ -365,10 +360,9 @@ pub(crate) struct ParseError {
 /// msgstr  Kopiranje
 /// ```
 ///
-/// Each text runs to the end of its line, spaces around it trimmed; `\n`
-/// is a line break in it and `\\` a backslash. A `msgctxt` before a
-/// `msgid` sets the one word apart from the same word elsewhere, as `tc!`
-/// asks for it.
+/// Each text runs to the end of its line, trimmed; `\n` is a line break and
+/// `\\` a backslash. A `msgctxt` before a `msgid` distinguishes the word from
+/// the same word elsewhere, as `tc!` requests.
 pub(crate) fn parse(text: &str) -> Result<Catalog, ParseError> {
     let mut catalog = Catalog::default();
     let mut id: Option<String> = None;
@@ -441,7 +435,7 @@ pub(crate) fn parse(text: &str) -> Result<Catalog, ParseError> {
     Ok(catalog)
 }
 
-/// How a word in a context is kept: the two joined as gettext joins them.
+/// How a contextual word is keyed: both joined as gettext joins them.
 pub(crate) fn keyed(context: &str, english: &str) -> String {
     format!("{context}\u{4}{english}")
 }
@@ -467,9 +461,9 @@ fn unescape(text: &str) -> String {
     out
 }
 
-/// Each language's catalog, read the first time it is wanted. A shipped
-/// catalog that does not read is a bug the tests catch; should one slip
-/// through, that language is shown in English rather than not at all.
+/// Each language's catalog, parsed on first use. A shipped catalog that fails
+/// to parse is a bug the tests catch; should one slip through, that language
+/// falls back to English instead of breaking.
 fn catalog(language: Language) -> Option<&'static Catalog> {
     static CATALOGS: [OnceLock<Option<Catalog>>; Language::ALL.len()] = [const { OnceLock::new() }; Language::ALL.len()];
     let index = Language::ALL.iter().position(|&known| known == language)?;
@@ -493,8 +487,8 @@ mod current {
     }
 }
 
-/// Under test, each thread's own: the tests run side by side, and one that
-/// tries a language must not change the words another one checks.
+/// Under test, per thread: tests run in parallel, and one trying a language
+/// must not change another's words.
 #[cfg(test)]
 mod current {
     use super::Language;
@@ -513,24 +507,22 @@ mod current {
     }
 }
 
-/// The language the words are shown in now.
+/// The current UI language.
 pub fn language() -> Language {
     current::get()
 }
 
-/// Show the words in `language` from now on.
+/// Use `language` from now on.
 pub fn set_language(language: Language) {
     current::set(language);
 }
 
-/// What F11's Language says, made so: a language of its own, or None for
-/// the one the environment asks for.
+/// Apply F11's Language: a specific one, or None for the environment's.
 pub fn apply(choice: Option<Language>) {
     set_language(choice.unwrap_or_else(detect));
 }
 
-/// `english` in the language shown, or as it is when that has no words for
-/// it.
+/// `english` in the current language, or unchanged if untranslated.
 pub fn tr(english: &'static str) -> &'static str {
     let language = language();
     if language == Language::English {
@@ -539,8 +531,8 @@ pub fn tr(english: &'static str) -> &'static str {
     catalog(language).and_then(|catalog| catalog.plain.get(english)).map_or(english, String::as_str)
 }
 
-/// `english` as it is meant in `context` - the same word can be two in
-/// another language - or as it is.
+/// `english` as meant in `context` - one word can be two in another language -
+/// or unchanged.
 pub fn tr_context(context: &'static str, english: &'static str) -> &'static str {
     let language = language();
     if language == Language::English {
@@ -549,8 +541,8 @@ pub fn tr_context(context: &'static str, english: &'static str) -> &'static str 
     catalog(language).and_then(|catalog| catalog.plain.get(&keyed(context, english))).map_or(english, String::as_str)
 }
 
-/// The form of `one` - the English with a count of one, which is its key -
-/// for `count`, or English's own when the language shown has none.
+/// The form of `one` (the singular English, which is its key) for `count`, or
+/// English's own when the current language lacks it.
 pub fn tr_count(one: &'static str, other: &'static str, count: u64) -> &'static str {
     let language = language();
     let english = if count == 1 { one } else { other };
@@ -564,8 +556,8 @@ pub fn tr_count(one: &'static str, other: &'static str, count: u64) -> &'static 
     catalog.forms.get(&(one.to_string(), form)).or_else(|| catalog.forms.get(&(one.to_string(), Form::Other))).map_or(english, String::as_str)
 }
 
-/// `template` with each `{name}` in it given its value. A name with no
-/// value is left as it is written, as a brace with no name is.
+/// `template` with each `{name}` replaced by its value. A name without a value
+/// stays as written, as does a brace without a name.
 pub fn fill(template: &str, values: &[(&str, &dyn Display)]) -> String {
     let mut out = String::with_capacity(template.len() + 16);
     let mut rest = template;
@@ -589,10 +581,9 @@ pub fn fill(template: &str, values: &[(&str, &dyn Display)]) -> String {
     out
 }
 
-/// A sentence in the language shown: `t!("Theme")` as it is, a `&'static
-/// str`, and `t!("Cannot open {name}: {e}", name, e = error)` with its
-/// places filled, a `String` - a bare name standing for the variable of
-/// that name, as `format!` has it.
+/// A sentence in the current language: `t!("Theme")` as a `&'static str`, and
+/// `t!("Cannot open {name}: {e}", name, e = error)` filled in as a `String` - a
+/// bare name standing for the variable of that name, as in `format!`.
 macro_rules! t {
     (@value $name:ident = $value:expr) => {
         $value
@@ -608,19 +599,17 @@ macro_rules! t {
     };
 }
 
-/// A word that another language says differently in different places:
-/// `tc!("job", "Copy")` is the name of a job, where the F5 label is
-/// `t!("Copy")`.
+/// A word other languages say differently in different places: `tc!("job",
+/// "Copy")` names a job, where the F5 label is `t!("Copy")`.
 macro_rules! tc {
     ($context:literal, $text:literal) => {
         $crate::i18n::tr_context($context, $text)
     };
 }
 
-/// A sentence with a count in it, in the form the language gives that
-/// count: `tn!(count, "Renamed {count} file", "Renamed {count} files",
-/// count)`. The English with a count of one is the key the forms are found
-/// by.
+/// A counted sentence in the form the language gives that count: `tn!(count,
+/// "Renamed {count} file", "Renamed {count} files", count)`. The singular
+/// English is the key the forms are found by.
 macro_rules! tn {
     ($count:expr, $one:literal, $other:literal) => {
         $crate::i18n::tr_count($one, $other, ($count) as u64)

@@ -1,33 +1,32 @@
-//! F11's minimap: the whole of a text drawn small beside it, two or four
-//! columns of half blocks, each half a cell a run of rows. Here is what each half
-//! stands for and what a click on it comes to; the UI paints it.
+//! F11's minimap: the whole text drawn small beside it, two or four columns of
+//! half blocks, each half cell a run of rows. This is what each half stands for
+//! and where a click goes; the UI paints it.
 
 use ratatui::layout::{Position, Rect};
 use std::ops::Range;
 
-/// The columns of text the map's columns stand for between them, shared
-/// out: with two, the first forty of a line in the left and the next forty
-/// in the right; with four, twenty each.
+/// The text columns the map's columns share: with two, the first forty of a
+/// line on the left and the next forty on the right; with four, twenty each.
 pub const SPAN: usize = 80;
-/// The most rows a half cell looks at to tell how full its run is - a
-/// long log squeezed into a few cells would otherwise be read whole every
-/// frame. Those it looks at are spread through the run.
+/// The most rows a half cell samples to judge its fullness - otherwise a long
+/// log squeezed into a few cells is read whole every frame. Samples are spread
+/// through the run.
 pub const SAMPLES: usize = 8;
 
 /// A map as last drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Minimap {
     pub area: Rect,
-    /// Rows of text each half cell stands for.
+    /// Text rows per half cell.
     pub per: usize,
-    /// How many rows there are, and how many the view shows.
+    /// The total rows, and how many the view shows.
     pub content: usize,
     pub view: usize,
 }
 
 impl Minimap {
-    /// A map of `content` rows, `view` of them on show, in `area`: a row of
-    /// text to a half cell when it fits, and as many as it takes when not.
+    /// A map of `content` rows, `view` of them visible, in `area`: one row per
+    /// half cell when it fits, as many as needed when not.
     pub fn new(area: Rect, content: usize, view: usize) -> Minimap {
         let halves = usize::from(area.height) * 2;
         Minimap {
@@ -38,32 +37,30 @@ impl Minimap {
         }
     }
 
-    /// The rows the `half`th half cell from the top stands for; empty past
-    /// the end of the text.
+    /// The rows the `half`th half cell from the top covers; empty past the end.
     pub fn rows(&self, half: usize) -> Range<usize> {
         let from = (half * self.per).min(self.content);
         from..(from + self.per).min(self.content)
     }
 
-    /// Up to `SAMPLES` of a half cell's rows, spread through them.
+    /// Up to `SAMPLES` of a half cell's rows, spread out.
     pub fn sampled(&self, half: usize) -> impl Iterator<Item = usize> {
         let rows = self.rows(half);
         let step = rows.len().div_ceil(SAMPLES).max(1);
         rows.step_by(step)
     }
 
-    /// Whether the half cell shows any of the rows from `offset` on that
-    /// the view has on screen.
+    /// Whether the half cell covers any visible rows, the view starting at
+    /// `offset`.
     pub fn in_view(&self, half: usize, offset: usize) -> bool {
         let rows = self.rows(half);
         !rows.is_empty() && rows.start < offset + self.view && offset < rows.end
     }
 
-    /// Where the view starts for a click or a drag at `row` on screen: the
-    /// rows there in its middle, as far as the text allows. Held to the
-    /// map, so a drag carries on past its ends; and its first and last
-    /// cells go all the way to the start and the end, which their middles
-    /// might not reach.
+    /// Where the view starts for a click or drag at screen `row`: centred on
+    /// the rows there, as far as the text allows. Clamped to the map, so a drag
+    /// continues past its ends; the first and last cells reach the very start
+    /// and end, which their middles might not.
     pub fn offset_at(&self, row: u16) -> usize {
         let furthest = self.content.saturating_sub(self.view);
         let cell = usize::from(row.clamp(self.area.top(), self.area.bottom().saturating_sub(1)) - self.area.top());
@@ -83,8 +80,8 @@ impl Minimap {
     }
 }
 
-/// How full each of `bands` bands across `text` is, from 0 to 1: what is
-/// not space, against the band's width. A tab counts as the spaces it is.
+/// How full each of `bands` bands across `text` is, from 0 to 1: non-space
+/// characters against the band's width. A tab counts as its spaces.
 pub fn fullness(text: &str, bands: usize) -> Vec<f64> {
     let bands = bands.max(1);
     let band = SPAN / bands;
@@ -144,14 +141,14 @@ mod tests {
         assert_eq!(map.offset_at(12), 90, "the bottom, as far as it goes");
         assert_eq!(map.offset_at(40), 90, "dragged past the end");
         assert_eq!(map.offset_at(0), 0, "and past the top");
-        // A cell with sixteen rows: the top one is the very top, not its middle.
+        // A cell of sixteen rows: the top one is the very top, not its middle.
         let coarse = Minimap::new(Rect::new(0, 5, 2, 14), 201, 14);
         assert_eq!(coarse.offset_at(5), 0);
         assert_eq!(coarse.offset_at(18), 187);
-        // A short text ends part of the way down: its last cell is the end.
+        // A short text ends partway down: its last cell is the end.
         let short = Minimap::new(Rect::new(0, 0, 2, 10), 12, 5);
         assert_eq!(short.offset_at(5), 7);
-        // All of it shown: nowhere to go.
+        // All visible: nowhere to go.
         assert_eq!(Minimap::new(Rect::new(0, 0, 2, 10), 5, 10).offset_at(4), 0);
     }
 

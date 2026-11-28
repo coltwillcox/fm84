@@ -1,12 +1,11 @@
-//! Alt+H: the checksums worked out, or how the files a checksum file names
-//! came out against it.
+//! Alt+H: the computed checksums, or how files fared against a checksum file.
 
 use super::*;
 use crate::app::ChecksumView;
 use crate::checksum::Report;
 
-/// A line cut into rows of `width` columns, by the character: a checksum
-/// has no spaces to break at, and is no use shown in part.
+/// A line cut into rows of `width` columns, by character: a checksum has no
+/// spaces to break at, and is useless shown in part.
 fn rows_of(line: &str, width: usize) -> Vec<String> {
     let mut rows = vec![String::new()];
     let mut used = 0;
@@ -22,11 +21,10 @@ fn rows_of(line: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// Returns the rows the list had room for, and its scroll kept to them.
+/// Returns how many rows fit, and the scroll clamped to them.
 pub(super) fn render_checksums_popup(f: &mut ratatui::Frame<'_>, area: Rect, view: &ChecksumView) -> (usize, usize) {
-    // One size whatever it holds, and whichever algorithm is shown: as wide
-    // as every popup, and as tall as the larger ones. What does not fit
-    // wraps, and scrolls.
+    // A fixed size whatever it holds and whichever algorithm is shown: as wide
+    // as every popup, as tall as the larger ones. Overflow wraps and scrolls.
     let popup_area = popup_rect(60, area);
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let rows: Vec<String> = view.report.lines().iter().flat_map(|line| rows_of(&printable_name(line), (inner.width as usize).max(1))).collect();
@@ -35,12 +33,11 @@ pub(super) fn render_checksums_popup(f: &mut ratatui::Frame<'_>, area: Rect, vie
         Report::Computed { .. } => (format!(" {} ", t!("Checksums")), &[t!("Tab - Algorithm"), t!("C - Copy"), t!("Enter - Write"), t!("Esc - Close")]),
         Report::Checked { file, .. } => (format!(" {} ", t!("Checked against {file}", file = shown_name(file))), &[t!("C - Copy"), t!("Esc - Close")]),
     };
-    // As many rows as the keys take at this width, each key whole.
+    // As many rows as the key hints need at this width, each hint whole.
     let keys = keys_in_rows(keys, inner.width as usize);
 
-    // Above the list, what it sums up to, and for checksums worked out, the
-    // algorithms there are to choose between - all worked out already, the
-    // one shown marked.
+    // Above the list: the summary and, for computed checksums, the algorithms
+    // to switch between - all computed already, the shown one marked.
     let mut head = vec![Line::from(Span::styled(view.report.summary(), style_title())), Line::from("")];
     if let Some(shown) = view.report.shown() {
         let mut options = Vec::new();
@@ -54,7 +51,7 @@ pub(super) fn render_checksums_popup(f: &mut ratatui::Frame<'_>, area: Rect, vie
         head.extend([Line::from(options), Line::from("")]);
     }
 
-    // The head above, a blank row and the keys below.
+    // The header above, a blank row and the key hints below.
     let room = (inner.height as usize).saturating_sub(head.len() + 1 + keys.len()).max(1);
     let scroll = view.scroll.min(rows.len().saturating_sub(room));
 
@@ -73,15 +70,15 @@ pub(super) fn render_checksums_popup(f: &mut ratatui::Frame<'_>, area: Rect, vie
     let mut shown = head;
     shown.extend(rows.into_iter().skip(scroll).take(room).map(|row| Line::from(Span::styled(row, style_file()))));
     f.render_widget(Paragraph::new(shown), inner);
-    // The keys on the bottom rows, wherever the list ends.
+    // The key hints on the bottom rows, wherever the list ends.
     let height = (keys.len() as u16).min(inner.height);
     let bottom = Rect { y: inner.bottom() - height, height, ..inner };
     f.render_widget(Paragraph::new(keys.into_iter().map(|row| key_hints(&row)).collect::<Vec<_>>()), bottom);
     (room, scroll)
 }
 
-/// Ctrl+E's plan: what each line came to, one row each. Returns the rows
-/// the list had room for, and its scroll kept to them.
+/// Ctrl+E's plan: one row per line's result. Returns how many rows fit, and the
+/// scroll clamped to them.
 pub(super) fn render_dir_edit_popup(f: &mut ratatui::Frame<'_>, area: Rect, plan: &crate::app::EditPlan) -> (usize, usize) {
     use crate::app::EditOp;
     let popup_area = popup_rect(60, area);
@@ -100,7 +97,7 @@ pub(super) fn render_dir_edit_popup(f: &mut ratatui::Frame<'_>, area: Rect, plan
     let label_width = ops.iter().map(|(label, _)| display_width(label)).max().unwrap_or(0);
     let keys = keys_in_rows(&[t!("Enter - Apply"), t!("Esc - Back to editing")], inner.width as usize);
 
-    // A blank row and the keys below.
+    // A blank row and the key hints below.
     let room = (inner.height as usize).saturating_sub(1 + keys.len()).max(1);
     let scroll = plan.scroll.min(ops.len().saturating_sub(room));
     let title = format!(" {} ", tc!("job", "Edit as text"));
@@ -132,8 +129,8 @@ pub(super) fn render_dir_edit_popup(f: &mut ratatui::Frame<'_>, area: Rect, plan
     (room, scroll)
 }
 
-/// Keys laid out as rows of `width` columns, apart as every popup sets them
-/// apart, breaking between keys and never inside one.
+/// Key hints in rows of `width` columns, spaced as in every popup, breaking
+/// between hints, never inside one.
 pub(super) fn keys_in_rows(keys: &[&str], width: usize) -> Vec<String> {
     let mut rows: Vec<String> = Vec::new();
     for key in keys {

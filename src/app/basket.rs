@@ -1,32 +1,31 @@
-//! Alt+B: mixtapes - baskets with names, kept across runs - of files
-//! gathered from anywhere, to copy, move or pack all at once from wherever
-//! the panel is. Alt+B adds to the tape playing; Alt+Shift+B lists the
-//! tapes, and shows one in the panel - fed, as Find files feeds it, under
-//! the directory all of it is in - every entry chosen, ready for F5, F6 or
-//! Alt+P.
+//! Alt+B: mixtapes - named baskets kept across runs - of files gathered from
+//! anywhere, to copy, move or pack at once from wherever the panel is. Alt+B
+//! adds to the playing tape; Alt+Shift+B lists the tapes and shows one in the
+//! panel - fed, like Find files, under their common directory - all selected,
+//! ready for F5, F6 or Alt+P.
 
 use super::*;
 
-/// Alt+Shift+B's list: the tape highlighted, and a name being typed.
+/// Alt+Shift+B's list: the highlighted tape, and a name being typed.
 pub struct MixtapeList {
     pub index: usize,
     pub naming: Option<Naming>,
 }
 
-/// A name being typed for a tape: a new one, or the one highlighted.
+/// A tape name being typed: for a new tape, or the highlighted one.
 pub struct Naming {
     pub input: TextInput,
     pub renaming: bool,
 }
 
 impl AppState {
-    /// Whether the active panel is showing the tape playing.
+    /// Whether the active panel shows the playing tape.
     pub fn showing_basket(&self) -> bool {
         self.flat(self.active_side).is_some_and(|flat| flat.kind == FeedKind::Basket)
     }
 
-    /// Alt+B on `items`, what is chosen: onto the tape playing - a new one,
-    /// with none yet - or, with the tape on show, off it.
+    /// Alt+B on the selection: add to the playing tape - a new one if there is
+    /// none - or, with the tape shown, remove from it.
     pub fn basket_toggle(&mut self, items: Vec<(PathBuf, bool)>) {
         if items.is_empty() {
             return;
@@ -58,16 +57,15 @@ impl AppState {
         self.note_tape();
     }
 
-    /// What the tape playing is called and how much is on it, said at the
-    /// foot of the screen.
+    /// The playing tape's name and size, shown at the foot of the screen.
     fn note_tape(&mut self) {
         if let Some(tape) = self.tapes.playing() {
             self.find_note = Some(t!("{tape}: {count}", tape = tape.name, count = tape.items.len()));
         }
     }
 
-    /// Alt+Shift+B: the list of tapes, or the panel back to the directory it
-    /// is in when it shows a tape already.
+    /// Alt+Shift+B: the tape list, or, if the panel already shows a tape, back
+    /// to its directory.
     pub fn open_basket(&mut self) {
         let side = self.active_side;
         if self.showing_basket() {
@@ -94,7 +92,7 @@ impl AppState {
         }
     }
 
-    /// Space: the tape highlighted is the one playing, for Alt+B to add to.
+    /// Space: the highlighted tape plays, for Alt+B to add to.
     pub fn play_mixtape(&mut self) {
         let Some(index) = self.mixtape_list().map(|list| list.index) else { return };
         if index < self.tapes.tapes.len() {
@@ -103,7 +101,7 @@ impl AppState {
         }
     }
 
-    /// Enter: the tape highlighted plays, and shows in the active panel.
+    /// Enter: the highlighted tape plays and shows in the active panel.
     pub fn show_mixtape(&mut self) {
         let Some(Dialog::Mixtapes(list)) = self.dialog.take() else { return };
         let Some(tape) = self.tapes.tapes.get(list.index) else { return };
@@ -117,7 +115,7 @@ impl AppState {
         }
     }
 
-    /// N or Insert, a new tape to name; R or F2, the one highlighted renamed.
+    /// N or Insert names a new tape; R or F2 renames the highlighted one.
     pub fn name_mixtape(&mut self, renaming: bool) {
         let current = self.mixtape_list().map(|list| list.index).and_then(|index| self.tapes.tapes.get(index)).map(|tape| tape.name.clone());
         if renaming && current.is_none() {
@@ -132,9 +130,8 @@ impl AppState {
         }
     }
 
-    /// Enter on the name: the new tape, after the one highlighted and
-    /// playing - or the one highlighted called by it. A name another tape
-    /// has already is refused, as is none at all.
+    /// Enter on the name: a new tape, after the highlighted one and playing -
+    /// or the highlighted one renamed. A taken name or an empty one is refused.
     pub fn commit_mixtape_name(&mut self) {
         let Some((index, naming)) = self.mixtape_list().and_then(|list| list.naming.take().map(|naming| (list.index, naming))) else {
             return;
@@ -162,15 +159,15 @@ impl AppState {
         self.save_tapes();
     }
 
-    /// Esc on the name: back to the list as it was.
+    /// Esc on the name: back to the list unchanged.
     pub fn cancel_mixtape_name(&mut self) {
         if let Some(list) = self.mixtape_list() {
             list.naming = None;
         }
     }
 
-    /// D or Delete: the tape highlighted forgotten - the tape, never the
-    /// files on it. The one playing stays playing, wherever it moves to.
+    /// D or Delete: forget the highlighted tape - the tape, never its files.
+    /// The playing one keeps playing, wherever it moves.
     pub fn remove_mixtape(&mut self) {
         let Some(index) = self.mixtape_list().map(|list| list.index) else { return };
         if index >= self.tapes.tapes.len() {
@@ -188,17 +185,16 @@ impl AppState {
         self.save_tapes();
     }
 
-    /// The tapes kept for next time. A failed write is said, as the
-    /// bookmarks' is: what was gathered would otherwise be lost unseen.
+    /// Save the tapes. A failed write is reported, as for bookmarks: otherwise
+    /// the gathered files would be lost unseen.
     pub fn save_tapes(&mut self) {
         if let Err(e) = self.tapes.save() {
             self.display_error(t!("Cannot save the mixtapes: {e}", e));
         }
     }
 
-    /// The tape playing fed to the active panel as it now is, what is no
-    /// longer there let go of, and all of it selected. Empty, the panel goes
-    /// back to the directory it was under.
+    /// Feed the playing tape to the active panel as it is now, dropping what no
+    /// longer exists, all selected. Empty, the panel returns to its directory.
     fn show_basket(&mut self) {
         let side = self.active_side;
         let Some(tape) = self.tapes.playing_mut() else { return };
@@ -232,7 +228,7 @@ impl AppState {
             self.reload_panel(side, first.as_deref());
         } else {
             self.open_dir(side, base, first.as_deref());
-            // Going there chooses afresh; what is chosen is all of it.
+            // Going there resets the selection; select everything.
             match &mut self.panel_mut(side).listing {
                 Some(pending) => pending.then_select = Some(chosen),
                 None => {
@@ -245,9 +241,9 @@ impl AppState {
     }
 }
 
-/// The deepest directory every one of `paths` is under - never one of them
-/// itself, which the feed could not then list. None for none, or for paths
-/// on drives of their own, which no one directory holds.
+/// The deepest directory containing all of `paths` - never one of them, which
+/// the feed could not then list. None for no paths, or paths on separate drives
+/// with no common directory.
 fn common_dir<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<PathBuf> {
     let mut common: Option<PathBuf> = None;
     for path in paths {
@@ -269,7 +265,7 @@ mod tests {
         let common = |paths: &[&str]| common_dir(paths.iter().map(Path::new));
         assert_eq!(common(&["/a/b/x", "/a/b/c/y"]), Some(PathBuf::from("/a/b")));
         assert_eq!(common(&["/a/b/x", "/a/bc/y"]), Some(PathBuf::from("/a")));
-        // A directory in it is listed from the one it is in.
+        // A directory in it is listed from its parent.
         assert_eq!(common(&["/a/b"]), Some(PathBuf::from("/a")));
         assert_eq!(common(&["/x", "/y/z"]), Some(PathBuf::from("/")));
         assert_eq!(common(&[]), None);

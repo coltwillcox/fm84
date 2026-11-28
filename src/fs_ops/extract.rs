@@ -1,29 +1,29 @@
-//! Copying out of an archive - F5 from a panel inside one, and an entry
-//! opened to be viewed - asked about as a copy is: what is in the way, and
-//! what fails, an entry at a time.
+//! Extracting from an archive - F5 from a panel inside one, or an entry opened
+//! for viewing - asked about like a copy: clashes and failures, one entry at a
+//! time.
 //!
-//! Nothing is written outside a destination. A name that would reach out
-//! never got into the index; a link is recreated as a link, never followed,
-//! and nothing in the archive lies under one.
+//! Nothing is written outside a destination. A name that would escape never
+//! entered the index; a link is recreated as a link, never followed, and
+//! nothing in the archive lies under one.
 
 use super::transfer::{Outcome, settle_clash, write_beside};
 use super::*;
 use crate::archive::{EntryKind, Next};
 use std::collections::HashMap;
 
-/// Bytes extracting the entries at `inners` will write, for the bar.
+/// Bytes that extracting the entries at `inners` will write, for the bar.
 pub fn measure_extract(archive: &Path, inners: &[PathBuf]) -> u64 {
     crate::archive::index(archive).map(|index| inners.iter().map(|inner| index.size_of(inner)).sum()).unwrap_or(0)
 }
 
-/// Copy `items` out of `archive`: each the path of an entry inside it and
-/// where that goes. A directory goes whole, merged into one already there as
-/// a copy merges.
+/// Extract `items` from `archive`: each an entry's inner path and its
+/// destination. A directory goes whole, merged into an existing one as a copy
+/// merges.
 pub fn extract(archive: &Path, items: &[(PathBuf, PathBuf)], report: Report<'_>) -> Result<Transfer, Error> {
     let index = crate::archive::index(archive)?;
     let source = |inner: &Path| archive.join(inner);
 
-    // Every entry with where it goes, parents before what they hold.
+    // Every entry with its destination, parents before children.
     let mut plan: Vec<(usize, PathBuf)> = Vec::new();
     for (inner, dest) in items {
         for at in index.subtree(inner) {
@@ -31,15 +31,15 @@ pub fn extract(archive: &Path, items: &[(PathBuf, PathBuf)], report: Report<'_>)
             plan.push((at, if below.as_os_str().is_empty() { dest.clone() } else { dest.join(below) }));
         }
     }
-    // Where each entry went, for a hard link to find the one it names.
+    // Where each entry went, for hard links to find their target.
     let placed: HashMap<PathBuf, PathBuf> = plan.iter().map(|(at, target)| (index.entry(*at).path.clone(), target.clone())).collect();
 
-    // Left where they were, with everything under them.
+    // Skipped, with everything under them.
     let mut skipped_dirs: Vec<PathBuf> = Vec::new();
     let passed_over = |skipped: &[PathBuf], target: &Path| skipped.iter().any(|dir| target.starts_with(dir));
     let mut cancelled = false;
 
-    // Directories first, so everything has somewhere to go.
+    // Directories first, so everything has a place to go.
     for (at, target) in &plan {
         if index.entry(*at).kind != EntryKind::Dir || passed_over(&skipped_dirs, target) {
             continue;
@@ -49,7 +49,7 @@ pub fn extract(archive: &Path, items: &[(PathBuf, PathBuf)], report: Report<'_>)
         }
     }
 
-    // Links whose target the index holds - a tar's - need nothing read.
+    // Links with their target in the index - a tar's - need no reading.
     for (at, target) in &plan {
         let entry = index.entry(*at);
         if entry.kind != EntryKind::Link || passed_over(&skipped_dirs, target) {
@@ -69,8 +69,8 @@ pub fn extract(archive: &Path, items: &[(PathBuf, PathBuf)], report: Report<'_>)
         })?;
     }
 
-    // What has to be read: files, and a zip's links, which keep their target
-    // as their contents.
+    // What must be read: files, and a zip's links, whose contents are their
+    // target.
     let mut reading: HashMap<usize, (usize, PathBuf)> = HashMap::new();
     for (at, target) in &plan {
         let entry = index.entry(*at);
@@ -97,7 +97,7 @@ pub fn extract(archive: &Path, items: &[(PathBuf, PathBuf)], report: Report<'_>)
                     return Next::Stop;
                 }
                 Err(_) => {
-                    // Counted as dealt with, so the bar still reaches the end.
+                    // Counted as done, so the bar still reaches the end.
                     report.step(Step::Advanced(entry.size));
                     return Next::Go;
                 }
@@ -139,7 +139,7 @@ pub fn extract(archive: &Path, items: &[(PathBuf, PathBuf)], report: Report<'_>)
         return Ok(Transfer::Cancelled);
     }
 
-    // Hard links, once what they name is there, and what cannot be made.
+    // Hard links, once their target exists, and what cannot be made.
     for (at, target) in &plan {
         let entry = index.entry(*at);
         if passed_over(&skipped_dirs, target) {
@@ -171,9 +171,9 @@ pub fn extract(archive: &Path, items: &[(PathBuf, PathBuf)], report: Report<'_>)
         }
     }
 
-    // Last, once everything is inside: a directory given its time first would
-    // have it moved on by every file written into it, and a read-only one
-    // would refuse them. Deepest first.
+    // Last, once everything is inside: a directory's time set first would be
+    // changed by every file written into it, and a read-only one would refuse
+    // them. Deepest first.
     for (at, target) in plan.iter().rev() {
         let entry = index.entry(*at);
         if entry.kind == EntryKind::Dir && entry.position.is_some() && !passed_over(&skipped_dirs, target) {
@@ -183,9 +183,9 @@ pub fn extract(archive: &Path, items: &[(PathBuf, PathBuf)], report: Report<'_>)
     Ok(Transfer::Done)
 }
 
-/// A file's time and mode, as the archive keeps them, before it takes its
-/// place. Allowed to fail, as for a copy. Only the permission bits: a setuid
-/// bit from an archive is not something to give a file without being asked.
+/// A file's time and mode from the archive, before it takes its place. Allowed
+/// to fail, as for a copy. Only the permission bits: an archive's setuid bit is
+/// not given without asking.
 fn finish_file(file: &File, temp: &Path, entry: &crate::archive::Entry) {
     if let Some(modified) = entry.modified {
         let _ = file.set_times(fs::FileTimes::new().set_modified(modified));
@@ -218,8 +218,8 @@ fn make_link(points_to: &Path, link: &Path) -> Result<(), Error> {
     std::os::unix::fs::symlink(points_to, link)
 }
 
-/// Windows needs to know which kind of link to make, and the target may not
-/// be out yet to ask; a file link is the usual case.
+/// Windows needs the link kind, and the target may not be extracted yet to
+/// check; a file link is the usual case.
 #[cfg(windows)]
 fn make_link(points_to: &Path, link: &Path) -> Result<(), Error> {
     std::os::windows::fs::symlink_file(points_to, link)

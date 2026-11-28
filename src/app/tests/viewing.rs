@@ -1,11 +1,11 @@
-//! Where a picture sits in the viewer's pane as it is zoomed.
+//! Where a picture sits in the viewer pane as it zooms.
 
 use super::*;
 
 #[test]
 fn a_drawing_smaller_than_the_pane_has_no_offset() {
     // The renderer centres it, so scrolling would only push it off-screen.
-    // Zooming back in from below 100% used to land here at the far end.
+    // Zooming back in from below 100% used to land at the far end.
     assert_eq!(recentre(0, 33, 7, 15), 0);
     assert_eq!(recentre(0, 33, 15, 22), 0);
     assert_eq!(recentre(0, 33, 30, 33), 0);
@@ -25,9 +25,9 @@ fn growing_past_the_pane_centres_what_was_centred() {
 fn an_overflowing_drawing_keeps_the_middle_of_the_pane() {
     // Centred at 45 rows, still centred at 60.
     assert_eq!(recentre(6, 33, 45, 60), 14);
-    // It is the middle of the pane that is held, not the edges: the pane
-    // covers less of the bigger drawing, so a view at the top or the bottom
-    // moves inwards rather than staying pinned there.
+    // The pane's middle is held, not its edges: the pane covers less of a
+    // bigger drawing, so a view at the top or bottom moves inwards instead of
+    // staying pinned.
     assert_eq!(recentre(0, 33, 45, 60), 6);
     assert_eq!(recentre(12, 33, 45, 60), 22);
 }
@@ -44,10 +44,9 @@ fn the_offset_never_runs_past_the_end() {
     }
 }
 
-/// F on a log: what is written to it afterwards comes onto the end, the
-/// last line carried on and a character cut in half waited for, and the
-/// view stays at the end. Cut short, it is read again; looked back up, it
-/// is no longer followed.
+/// F on a log: appended text shows at the end, the last line continued and a
+/// split character waited for, the view staying at the end. Truncated, it is
+/// reread; scrolled up, it is no longer followed.
 #[test]
 fn a_followed_file_grows_in_the_viewer() {
     use std::io::Write;
@@ -79,7 +78,7 @@ fn a_followed_file_grows_in_the_viewer() {
     let state = app_state.viewer().unwrap();
     assert_eq!((state.total_lines, state.scroll_offset), (5, 3), "at the end");
 
-    // Turned over, as a log is: read from the start.
+    // Rotated, as logs are: read from the start.
     std::fs::write(&log, "fresh\n").unwrap();
     poll(&mut app_state);
     assert_eq!(lines(&app_state), ["fresh", ""]);
@@ -93,8 +92,8 @@ fn a_followed_file_grows_in_the_viewer() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A log followed for long is let go of from the top once it passes what
-/// following keeps, the view still at its end.
+/// A long-followed log drops lines from the top once past the follow limit, the
+/// view still at the end.
 #[test]
 fn a_followed_file_keeps_only_its_last_lines() {
     use crate::viewer::FOLLOW_KEEP_LINES;
@@ -121,8 +120,8 @@ fn a_followed_file_keeps_only_its_last_lines() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A log turned over - moved away, and a new one written in its place -
-/// is followed from its start, however long it is by then.
+/// A rotated log - moved away and replaced by a new one - is followed from its
+/// start, however long it is by then.
 #[cfg(unix)]
 #[test]
 fn a_followed_log_turned_over_is_read_from_its_start() {

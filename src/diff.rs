@@ -1,28 +1,26 @@
-//! Shift+F3: two files side by side, line against line, with what differs
-//! marked. The diff is Myers', the one `diff` and git use by default, run on
-//! lines after the ends the files share are set aside.
+//! Shift+F3: two files side by side, line by line, differences marked. The diff
+//! is Myers', the default of `diff` and git, run on the lines left after the
+//! shared start and end are set aside.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// Past this many lines added and removed between the shared ends, the rest
-/// is shown as one block replaced rather than worked out line by line. Myers
-/// keeps a step of history per edit, which grows with the square of them -
-/// about 34 MB at this many - and two files this different have little left
-/// to line up anyway.
+/// Past this many added and removed lines between the shared ends, the rest
+/// shows as one replaced block instead of line by line. Myers keeps history per
+/// edit, growing with its square - about 34 MB here - and files this different
+/// have little left to align anyway.
 const MAX_EDITS: usize = 2048;
 
-/// Lines of the same text kept above a difference jumped to, so it is seen
-/// in its place rather than at the very top.
+/// Unchanged lines kept above a difference jumped to, so it shows in context
+/// instead of at the very top.
 pub const CONTEXT: usize = 3;
 
-/// One row of the two columns: a line from each side, or from one with a gap
-/// facing it.
+/// One row of the two columns: a line from each side, or from one facing a gap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row {
     pub left: Option<usize>,
     pub right: Option<usize>,
-    /// The two lines are the same text.
+    /// The two lines are identical.
     pub same: bool,
 }
 
@@ -44,14 +42,14 @@ pub struct DiffState {
     pub left: Vec<String>,
     pub right: Vec<String>,
     pub rows: Vec<Row>,
-    /// The row each run of differing rows starts on, top to bottom.
+    /// The first row of each run of differing rows, top to bottom.
     pub hunks: Vec<usize>,
-    /// The hunk last jumped to, which N and P step on from.
+    /// The hunk last jumped to, from which N and P step.
     pub current: Option<usize>,
     pub scroll_offset: usize,
     pub horizontal_offset: usize,
-    /// The widest line on either side, as drawn, so scrolling sideways stops
-    /// at the end of it.
+    /// The widest line on either side, as drawn, so sideways scrolling stops at
+    /// its end.
     pub max_line_width: usize,
 }
 
@@ -76,8 +74,8 @@ impl DiffState {
         state
     }
 
-    /// Jump to the next difference, or the previous one, from the one last
-    /// jumped to. Stops at the ends.
+    /// Jump to the next or previous difference from the last one jumped to.
+    /// Stops at the ends.
     pub fn step(&mut self, forward: bool) {
         let next = match (self.current, forward) {
             (None, _) => 0,
@@ -94,15 +92,15 @@ impl DiffState {
     }
 }
 
-/// What comparing two files came to.
+/// The result of comparing two files.
 pub enum Compared {
-    /// Byte for byte the same.
+    /// Byte for byte identical.
     Identical,
-    /// The same lines, ended differently - CRLF against LF, or one without a
-    /// newline at the end.
+    /// The same lines with different endings - CRLF against LF, or a missing
+    /// final newline.
     LineEndings,
-    /// Not text, and different from the byte given on; and whether the sizes
-    /// differ too.
+    /// Not text, differing from the given byte on; and whether the sizes differ
+    /// too.
     Binary {
         at: u64,
         sizes_differ: bool,
@@ -110,12 +108,12 @@ pub enum Compared {
     Text(Box<DiffState>),
 }
 
-/// Read both files and compare them. `limit` is the most of either one to
-/// read, as the viewer asks before opening more.
+/// Read and compare both files. `limit` is the most to read of either, as the
+/// viewer asks before opening more.
 pub fn compare(left_path: &Path, right_path: &Path, limit: u64) -> Result<Compared, String> {
     let read = |path: &Path| -> Result<Vec<u8>, String> {
         let metadata = std::fs::metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
-        // A pipe or a device could block for good, or never end.
+        // A pipe or device could block forever, or never end.
         if !metadata.is_file() {
             return Err(t!("Not a regular file: {path}", path = path.display()));
         }
@@ -150,7 +148,7 @@ fn binary(left: &[u8], right: &[u8]) -> Compared {
     }
 }
 
-/// What a step of the diff does.
+/// A diff step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Edit {
     Same,
@@ -160,9 +158,9 @@ enum Edit {
     Insert,
 }
 
-/// The rows the two columns are drawn from. Within each run of differences,
-/// lines removed and lines added are paired off side by side, as changed;
-/// whichever side has more carries on alone.
+/// The rows the columns are drawn from. Within each run of differences, removed
+/// and added lines are paired side by side as changed; the longer side
+/// continues alone.
 pub(crate) fn rows(left: &[String], right: &[String]) -> Vec<Row> {
     let mut rows = Vec::with_capacity(left.len().max(right.len()));
     let (mut x, mut y) = (0, 0);
@@ -200,15 +198,15 @@ pub(crate) fn rows(left: &[String], right: &[String]) -> Vec<Row> {
     rows
 }
 
-/// The edits that turn `left` into `right`, fewest first. The lines both
-/// start and end with are taken as they are, and only what lies between is
-/// diffed - most changes to a file are a small part of it.
+/// The edits turning `left` into `right`, fewest first. The shared leading and
+/// trailing lines are kept as they are and only the middle is diffed - most
+/// changes touch a small part of a file.
 fn edits(left: &[String], right: &[String]) -> Vec<Edit> {
     let prefix = left.iter().zip(right).take_while(|(a, b)| a == b).count();
     let suffix = left[prefix..].iter().rev().zip(right[prefix..].iter().rev()).take_while(|(a, b)| a == b).count();
     let (left_middle, right_middle) = (&left[prefix..left.len() - suffix], &right[prefix..right.len() - suffix]);
 
-    // Compared as numbers, one for each different line, rather than as text.
+    // Compared as numbers, one per distinct line, not as text.
     fn numbered<'a>(lines: &'a [String], ids: &mut HashMap<&'a str, u32>) -> Vec<u32> {
         lines
             .iter()
@@ -233,10 +231,10 @@ fn edits(left: &[String], right: &[String]) -> Vec<Edit> {
     all
 }
 
-/// Myers' O(ND) diff: the shortest run of edits from `a` to `b`, or None when
-/// it would take more than MAX_EDITS. Each step `d` finds, for every diagonal
-/// `k` it can reach, how far along `a` the furthest path with `d` edits gets;
-/// the steps are kept so the path can be traced back from the end.
+/// Myers' O(ND) diff: the shortest edit script from `a` to `b`, or None if it
+/// needs more than MAX_EDITS. Each step `d` finds, for every reachable diagonal
+/// `k`, how far along `a` the furthest path with `d` edits gets; the steps are
+/// kept to trace the path back from the end.
 fn myers(a: &[u32], b: &[u32]) -> Option<Vec<Edit>> {
     let (n, m) = (a.len() as isize, b.len() as isize);
     let max = (n + m) as usize;
@@ -301,9 +299,9 @@ mod tests {
         text.split(' ').filter(|line| !line.is_empty()).map(str::to_string).collect()
     }
 
-    /// Apply the edits to `left` and check they make `right`, and that no
-    /// shorter set would - against the length of the longest common
-    /// subsequence, worked out the slow way.
+    /// Apply the edits to `left`, check they give `right`, and that no shorter
+    /// set would - against the longest common subsequence's length, computed
+    /// the slow way.
     fn check(left: &str, right: &str) {
         let (a, b) = (lines(left), lines(right));
         let edits = edits(&a, &b);
@@ -351,8 +349,8 @@ mod tests {
             check(left, right);
             check(right, left);
         }
-        // And a few hundred more, made up from a small alphabet so lines
-        // repeat and line up in more than one way.
+        // And a few hundred more, from a small alphabet so lines repeat and
+        // align in several ways.
         let mut seed: u32 = 84;
         let mut next = |below: u32| {
             seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);

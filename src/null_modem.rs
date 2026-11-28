@@ -1,20 +1,17 @@
-//! Alt+N and Alt+Shift+N: the null modem - files sent from one fm84 to
-//! another on the same network, panel to panel, as LapLink sent them down a
-//! cable.
+//! Alt+N and Alt+Shift+N: the null modem - files sent between fm84s on the same
+//! network, panel to panel, as LapLink sent them down a cable.
 //!
-//! The receiving end listens only while its popup is open: a socket on
-//! PORT answers machines looking for it, and a server on a port the system
-//! gives takes what they send, one sender at a time, into the directory its
-//! panel is in. Unless F11 says otherwise, each sender is asked about first -
-//! who, how many files, how big - and nothing is written until the answer is
-//! yes.
+//! The receiver listens only while its popup is open: a socket on PORT answers
+//! discovery, and a server on a system-given port takes what is sent, one
+//! sender at a time, into its panel's directory. Unless F11 says otherwise,
+//! each sender is asked about first - who, how many files, how big - and
+//! nothing is written until yes.
 //!
-//! The talk between them is lines of text, fields between tabs, names
-//! written so no tab or line end can be in them; a file's bytes follow its
-//! line as they are. A file is written beside where it goes and put there
-//! once it is whole, so one given up on halfway leaves nothing. What would
-//! be written over is said to the sender, who asks there, as a copy asks.
-//! Nothing but the standard library's sockets.
+//! The protocol is lines of text, tab-separated fields, names encoded so no tab
+//! or line end can appear; a file's raw bytes follow its line. Files are
+//! written beside their target and moved there once complete, so an abandoned
+//! one leaves nothing. A clash is reported to the sender, who asks there, as a
+//! copy asks. Only std's sockets.
 
 use std::collections::HashSet;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -25,27 +22,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The port a listening fm84 answers on, to be found. '84.
+/// The discovery port a listening fm84 answers on. '84.
 pub const PORT: u16 = 18484;
 
-/// What one asks the network, and how an answer to it starts.
+/// The discovery query, and the start of its answer.
 const QUERY: &[u8] = b"FM84 NULL MODEM 1 ?";
 const ANSWER: &str = "FM84 NULL MODEM 1 !";
-/// The first line a sender says, which is how a listener knows it.
+/// A sender's first line, by which a listener recognises it.
 const GREETING: &str = "FM84 NULL MODEM 1";
 
-/// How often a wait looks up to see whether it has been told to stop.
+/// How often a wait checks whether it was told to stop.
 const TICK: Duration = Duration::from_millis(250);
-/// How long a line may be waited for: the other side may be asking its user
-/// whether to write over a file, and a user may take a while.
+/// How long to wait for a line: the other side may be asking its user about
+/// overwriting a file, which can take a while.
 const IDLE: Duration = Duration::from_secs(60 * 60);
-/// How long a file's bytes may stop coming before it is given up on.
+/// How long a file's bytes may stall before it is abandoned.
 const STALL: Duration = Duration::from_secs(60);
-/// How long a sender waits on the question to the receiving user.
+/// How long a sender waits for the receiving user's answer.
 pub const ASK_FOR: Duration = Duration::from_secs(120);
 
-/// An fm84 listening somewhere: where to reach it, who it is, and the name
-/// of the directory it takes files into.
+/// A listening fm84: its address, its name, and its receiving directory's name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
     pub address: SocketAddr,
@@ -53,8 +49,7 @@ pub struct Peer {
     pub dir: String,
 }
 
-/// Looking for listening fm84s, asking the network again every second.
-/// Dropped, it stops.
+/// Finds listening fm84s, querying the network every second. Dropped, it stops.
 pub struct Scanner {
     pub found: Receiver<Peer>,
     stop: Arc<AtomicBool>,
@@ -66,8 +61,8 @@ impl Drop for Scanner {
     }
 }
 
-/// Ask every network the machine is on - and the machine itself, for a
-/// second fm84 on it - for whatever listens on `port`.
+/// Query every network the machine is on - and the machine itself, for a second
+/// local fm84 - for listeners on `port`.
 pub fn scan(port: u16) -> io::Result<Scanner> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
     socket.set_broadcast(true)?;
@@ -98,14 +93,14 @@ pub fn scan(port: u16) -> io::Result<Scanner> {
     Ok(Scanner { found, stop })
 }
 
-/// What a listener says when asked: who it is, where its server is, and the
-/// directory it takes files into.
+/// A listener's discovery answer: its name, its server's address, and its
+/// receiving directory.
 fn answer_text(tcp_port: u16, name: &str, dir: &str) -> String {
     format!("{ANSWER}\n{tcp_port}\n{}\n{}", encode(name.as_bytes()), encode(dir.as_bytes()))
 }
 
-/// An answer heard from `from`, as the peer it describes. None for anything
-/// else that came to the socket.
+/// An answer from `from`, as the peer it describes. None for anything else
+/// arriving at the socket.
 pub fn parse_answer(bytes: &[u8], from: SocketAddr) -> Option<Peer> {
     let text = std::str::from_utf8(bytes).ok()?;
     let mut lines = text.split('\n');
@@ -122,34 +117,34 @@ pub fn parse_answer(bytes: &[u8], from: SocketAddr) -> Option<Peer> {
     })
 }
 
-/// What a listening fm84 has to say, as it says it.
+/// A listener's events.
 pub enum Update {
-    /// A sender asks to send, and waits on the answer: true to take it.
+    /// A sender asks permission and waits: true to accept.
     Asking { from: String, files: u64, bytes: u64, answer: Sender<bool> },
-    /// A sender has been let in.
+    /// A sender was accepted.
     Connected { from: String },
-    /// A file is coming, named so, of so many bytes.
+    /// A file is coming, with this name and size.
     Started { name: String, size: u64 },
-    /// So many bytes of it are here.
+    /// This many bytes have arrived.
     Got(u64),
-    /// It is whole, and in its place.
+    /// It is complete, and in place.
     Saved { size: u64 },
-    /// It did not come, or could not be put where it was to go, and why.
+    /// It failed to arrive or to be placed, and why.
     Lost { name: String, reason: String },
-    /// Something that was not there before - a file, or a directory with
-    /// whatever then came into it - for Ctrl+Z to take back.
+    /// Something new - a file, or a directory with what then arrived in it -
+    /// for Ctrl+Z to undo.
     Created(PathBuf),
-    /// The sender is gone: said goodbye, or did not.
+    /// The sender left: with a goodbye, or without.
     Ended { from: String, complete: bool },
     /// The server could not go on.
     Failed(String),
 }
 
-/// A directory taking files from other fm84s. Dropped, it stops.
+/// A directory receiving from other fm84s. Dropped, it stops.
 pub struct Listening {
     pub dir: PathBuf,
-    /// The port its server is on, and the one it is found on - PORT, but
-    /// for the tests, which ask the system for one each.
+    /// Its server's port, and its discovery port - PORT, except in tests, which
+    /// each get one from the system.
     pub port: u16,
     #[cfg_attr(not(test), allow(dead_code))]
     pub beacon_port: u16,
@@ -163,7 +158,7 @@ impl Drop for Listening {
     }
 }
 
-/// What every thread of a listener needs.
+/// What every listener thread needs.
 struct Shared {
     dir: PathBuf,
     ask: bool,
@@ -173,9 +168,9 @@ struct Shared {
     busy: AtomicBool,
 }
 
-/// Take files into `dir` from other fm84s, as `name`, found on
-/// `beacon_port` - PORT, or 0 for any. `ask` holds each sender until the
-/// user says yes.
+/// Receive files into `dir` from other fm84s, as `name`, discoverable on
+/// `beacon_port` (PORT, or 0 for any). `ask` holds each sender until the user
+/// says yes.
 pub fn listen(dir: PathBuf, name: String, ask: bool, beacon_port: u16) -> io::Result<Listening> {
     let beacon = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, beacon_port)).map_err(|error| match error.kind() {
         io::ErrorKind::AddrInUse => io::Error::new(io::ErrorKind::AddrInUse, t!("Another null modem is listening on this machine")),
@@ -213,7 +208,7 @@ pub fn listen(dir: PathBuf, name: String, ask: bool, beacon_port: u16) -> io::Re
     Ok(Listening { dir, port, beacon_port, updates, stop })
 }
 
-/// Take connections until told to stop, each on a thread of its own.
+/// Accept connections until stopped, each on its own thread.
 fn accept_all(listener: TcpListener, shared: Arc<Shared>) {
     while !shared.stop.load(Ordering::Relaxed) {
         match listener.accept() {
@@ -241,7 +236,7 @@ impl Drop for Busy<'_> {
     }
 }
 
-/// One sender, from its greeting to its goodbye.
+/// One sender, from greeting to goodbye.
 fn session(stream: TcpStream, shared: &Shared) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(TICK))?;
@@ -291,10 +286,10 @@ fn session(stream: TcpStream, shared: &Shared) -> io::Result<()> {
     Ok(())
 }
 
-/// What a sender says once let in, until it says goodbye: true for one that
-/// did, false for one that went without a word.
+/// A sender's requests once accepted, until goodbye: true if it said goodbye,
+/// false if it left without a word.
 fn take_all(reader: &mut BufReader<TcpStream>, writer: &mut TcpStream, shared: &Shared) -> io::Result<bool> {
-    // Directories made here, whose contents were not there before either.
+    // Directories created here, whose contents are new too.
     let mut made: HashSet<PathBuf> = HashSet::new();
     loop {
         let line = read_line(reader, IDLE, &shared.stop)?;
@@ -355,8 +350,8 @@ fn take_all(reader: &mut BufReader<TcpStream>, writer: &mut TcpStream, shared: &
                 match save(reader, &target, size, modified, mode, how, shared) {
                     Ok(path) => {
                         let saved = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                        // A file written over was there before, and is not
-                        // for Ctrl+Z to delete.
+                        // An overwritten file existed before, so Ctrl+Z must
+                        // not delete it.
                         if path != target || how != How::Replace {
                             let inside_made = path.parent().is_some_and(|parent| made.contains(parent));
                             if !inside_made {
@@ -381,13 +376,13 @@ fn take_all(reader: &mut BufReader<TcpStream>, writer: &mut TcpStream, shared: &
     }
 }
 
-/// How a file sent is put where it goes.
+/// How a sent file is placed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum How {
     /// Nothing was there; if something is by now, it is kept and this goes
     /// beside it.
     New,
-    /// Write over what is there.
+    /// Overwrite what is there.
     Replace,
     /// Keep what is there, and put this beside it as `name (2).ext`.
     KeepBoth,
@@ -403,19 +398,18 @@ impl How {
     }
 }
 
-/// Why a file was not saved: something here - the disk, a name taken -
-/// after which the sender goes on, or the connection, after which it
-/// cannot.
+/// Why a file was not saved: a local problem (the disk, a taken name), after
+/// which the sender continues, or the connection, after which it cannot.
 enum Saving {
     Here(io::Error),
     Link(io::Error),
 }
 
-/// `size` bytes from the sender, into a file beside `target`, then put there
-/// as `how` says. Where it went.
+/// Read `size` bytes from the sender into a file beside `target`, then place it
+/// as `how` says. Returns where it went.
 fn save(reader: &mut BufReader<TcpStream>, target: &Path, size: u64, modified: Option<SystemTime>, mode: Option<u32>, how: How, shared: &Shared) -> Result<PathBuf, Saving> {
-    // Somewhere to write to, or the bytes read and thrown away, so the talk
-    // can go on past them.
+    // Somewhere to write, or the bytes read and discarded, so the protocol can
+    // continue past them.
     let (temp, mut file) = match crate::fs_ops::temp_beside(target) {
         Ok(made) => made,
         Err(error) => {
@@ -441,7 +435,7 @@ fn save(reader: &mut BufReader<TcpStream>, target: &Path, size: u64, modified: O
                 return Err(Saving::Link(io::Error::new(io::ErrorKind::UnexpectedEof, t!("It stopped coming before its end"))));
             }
             Ok(read) => {
-                // A write that fails leaves the rest to be read and dropped.
+                // A failed write leaves the rest to be read and discarded.
                 if failed.is_none()
                     && let Err(error) = file.write_all(&buffer[..read])
                 {
@@ -480,7 +474,7 @@ fn save(reader: &mut BufReader<TcpStream>, target: &Path, size: u64, modified: O
     }
     #[cfg(not(unix))]
     let _ = mode;
-    // A name free now, and put there only if it still is.
+    // A name free now, placed only if still free.
     let mut tries = 0;
     loop {
         let (to, replacing) = match how {
@@ -499,7 +493,7 @@ fn save(reader: &mut BufReader<TcpStream>, target: &Path, size: u64, modified: O
     }
 }
 
-/// `size` bytes read and dropped.
+/// Read and discard `size` bytes.
 fn drain(reader: &mut BufReader<TcpStream>, size: u64, stop: &AtomicBool) -> io::Result<()> {
     let mut buffer = vec![0; 64 * 1024];
     let mut left = size;
@@ -522,30 +516,30 @@ fn drain(reader: &mut BufReader<TcpStream>, size: u64, stop: &AtomicBool) -> io:
     Ok(())
 }
 
-/// The sending end of a null modem: connected, and let in.
+/// A null modem's sending end: connected and accepted.
 pub struct Link {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
-    /// The name of the directory the files go into, over there.
+    /// The name of the receiving directory over there.
     pub dir: String,
 }
 
-/// What the other end says of a file about to be sent: nothing there, or
-/// something of this size and age.
+/// The far end's report on a file about to be sent: nothing there, or something
+/// of this size and age.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum There {
     Nothing,
     Something { size: u64, modified: Option<SystemTime> },
 }
 
-/// What a call on a link came to: the connection gone, which ends it, or the
-/// other end's answer - which may be that it could not, and why.
+/// A call's result: the connection lost, which ends it, or the far end's answer -
+/// possibly that it could not, and why.
 pub type Said<T> = io::Result<Result<T, String>>;
 
 impl Link {
-    /// Connect to `address`, and ask to send `files` files of `bytes` in all
-    /// as `from` - waiting, as long as the other end's user may take to
-    /// answer, unless `stop` is set. Refused, the reason is the error.
+    /// Connect to `address` and ask to send `files` files of `bytes` in all as
+    /// `from` - waiting as long as the far user may take to answer, unless
+    /// `stop` is set. A refusal's reason is the error.
     pub fn dial(address: SocketAddr, from: &str, files: u64, bytes: u64, stop: &AtomicBool) -> io::Result<Link> {
         let stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))?;
         stream.set_read_timeout(Some(TICK))?;
@@ -567,7 +561,7 @@ impl Link {
         }
     }
 
-    /// A directory, at `path` under the one the files go into.
+    /// A directory, at `path` under the receiving one.
     pub fn make_dir(&mut self, path: &Path) -> Said<()> {
         say(&mut self.writer, &["DIR", &encode_path(path)])?;
         let line = self.answer()?;
@@ -578,7 +572,7 @@ impl Link {
         })
     }
 
-    /// A file of `size` about to be sent to `path`, with its time and its
+    /// A file of `size` about to be sent to `path`, with its time and
     /// permissions: what is in its way there.
     pub fn offer(&mut self, path: &Path, size: u64, modified: Option<SystemTime>, mode: Option<u32>) -> Said<There> {
         let mode = mode.map_or_else(|| "-".to_string(), |mode| format!("{mode:o}"));
@@ -595,15 +589,14 @@ impl Link {
         })
     }
 
-    /// The file offered is not sent after all.
+    /// The offered file is not sent after all.
     pub fn skip(&mut self) -> io::Result<()> {
         say(&mut self.writer, &["SKIP"])
     }
 
-    /// The file offered, `size` bytes of `source`, put there as `how` says;
-    /// `step` hears of each chunk as it goes, and stops it by saying false.
-    /// The name it was saved under, or None when stopped - the link is no
-    /// use after that, and is dropped.
+    /// Send the offered file, `size` bytes of `source`, placed as `how` says;
+    /// `step` hears each chunk and stops it by returning false. Returns the
+    /// saved name, or None when stopped - the link is then useless and dropped.
     pub fn send(&mut self, how: How, source: &mut dyn Read, size: u64, step: &mut dyn FnMut(u64) -> bool) -> Said<Option<String>> {
         say(&mut self.writer, &["SEND", how.word()])?;
         let mut buffer = vec![0; 64 * 1024];
@@ -631,28 +624,28 @@ impl Link {
         })
     }
 
-    /// Goodbye, and the other end's to it.
+    /// Goodbye, and the far end's reply.
     pub fn end(mut self) -> io::Result<()> {
         say(&mut self.writer, &["END"])?;
         let line = self.answer()?;
         if line == b"BYE" { Ok(()) } else { Err(io::Error::new(io::ErrorKind::InvalidData, t!("Not understood"))) }
     }
 
-    /// The other end's next line. It answers at once - only the bytes of a
-    /// large file being written out take it a while.
+    /// The far end's next line. It answers at once - only writing out a large
+    /// file's bytes takes it a while.
     fn answer(&mut self) -> io::Result<Vec<u8>> {
         read_line(&mut self.reader, STALL, &AtomicBool::new(false))
     }
 }
 
-/// A line written: the fields between tabs, and the end of the line.
+/// Write a line: tab-separated fields, then the line end.
 fn say(writer: &mut TcpStream, fields: &[&str]) -> io::Result<()> {
     let line = fields.iter().map(|field| field.replace(['\t', '\n', '\r'], " ")).collect::<Vec<_>>().join("\t") + "\n";
     writer.write_all(line.as_bytes())
 }
 
-/// The next line, without its end; read across the short timeouts the
-/// socket has so a stop is heard, given up on after `limit`.
+/// The next line, without its end; read across the socket's short timeouts so a
+/// stop is noticed, abandoned after `limit`.
 fn read_line(reader: &mut BufReader<TcpStream>, limit: Duration, stop: &AtomicBool) -> io::Result<Vec<u8>> {
     const LONGEST: usize = 64 * 1024;
     let started = Instant::now();
@@ -679,8 +672,8 @@ fn read_line(reader: &mut BufReader<TcpStream>, limit: Duration, stop: &AtomicBo
     }
 }
 
-/// A read that found nothing yet, as the timeout set on a socket reports it
-/// - one way on Unix, another on Windows.
+/// A read that found nothing yet, as a socket timeout reports it - one way on
+/// Unix, another on Windows.
 fn waiting(error: &io::Error) -> bool {
     matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
 }
@@ -693,7 +686,7 @@ fn number(field: &[u8]) -> Option<u64> {
     std::str::from_utf8(field).ok()?.parse().ok()
 }
 
-/// The reason after a refusal or an error, as it was given.
+/// The reason after a refusal or error, as given.
 fn reason(fields: &[&[u8]]) -> String {
     match fields.get(1) {
         Some(reason) => String::from_utf8_lossy(reason).into_owned(),
@@ -701,8 +694,8 @@ fn reason(fields: &[&[u8]]) -> String {
     }
 }
 
-/// A time as seconds and nanoseconds since 1970, or `-` for none - or one
-/// before it.
+/// A time as seconds and nanoseconds since 1970, or `-` for none or one before
+/// it.
 fn time_text(time: Option<SystemTime>) -> String {
     match time.and_then(|time| time.duration_since(UNIX_EPOCH).ok()) {
         Some(since) => format!("{}.{:09}", since.as_secs(), since.subsec_nanos()),
@@ -717,8 +710,8 @@ fn time_from(field: &[u8]) -> Option<SystemTime> {
     UNIX_EPOCH.checked_add(since)
 }
 
-/// Bytes as they go in a line: a `%`, a separator, a tab, a line end or any
-/// other control written as `%` and two hex digits.
+/// Bytes encoded for a line: `%`, separators, tabs, line ends and other
+/// controls written as `%` plus two hex digits.
 fn encode(bytes: &[u8]) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     for &byte in bytes {
@@ -728,8 +721,8 @@ fn encode(bytes: &[u8]) -> String {
             out.push(byte);
         }
     }
-    // Bytes that are not UTF-8 - a name on Unix may be anything - are
-    // written as %XX too, so the line stays text.
+    // Non-UTF-8 bytes - a Unix name can be anything - are written as %XX too,
+    // keeping the line text.
     match String::from_utf8(out) {
         Ok(text) => text,
         Err(error) => {
@@ -765,8 +758,7 @@ fn decoded_text(field: &str) -> Option<String> {
     decode(field.as_bytes()).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// A path under the directory the files go into, each part encoded, `/`
-/// between them.
+/// A path under the receiving directory, each component encoded, joined by `/`.
 fn encode_path(path: &Path) -> String {
     path.components().map(|part| encode(&os_bytes(part.as_os_str()))).collect::<Vec<_>>().join("/")
 }
@@ -781,9 +773,9 @@ fn os_bytes(text: &std::ffi::OsStr) -> Vec<u8> {
     text.to_string_lossy().into_owned().into_bytes()
 }
 
-/// A path sent, made a path under the directory the files go into - and
-/// only under it: None for one that is empty, absolute, climbs out with
-/// `..`, or has a part no filesystem takes as a name.
+/// A sent path, made a path under the receiving directory - and only under it:
+/// None if empty, absolute, climbing out with `..`, or with a component no
+/// filesystem accepts as a name.
 pub fn relative(encoded: &[u8]) -> Option<PathBuf> {
     let mut path = PathBuf::new();
     for part in encoded.split(|&byte| byte == b'/') {
@@ -810,7 +802,7 @@ pub fn relative(encoded: &[u8]) -> Option<PathBuf> {
     (plain && path.components().next().is_some()).then_some(path)
 }
 
-/// Whether `address` is the machine's own, reached through its loopback.
+/// Whether `address` is this machine's own, via its loopback.
 pub fn is_loopback(address: &SocketAddr) -> bool {
     match address.ip() {
         IpAddr::V4(ip) => ip.is_loopback(),

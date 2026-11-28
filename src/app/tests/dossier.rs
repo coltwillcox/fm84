@@ -55,7 +55,7 @@ fn a_directory_is_summed_up() {
     let newest: Vec<PathBuf> = dossier.newest.iter().map(|(path, _)| path.clone()).collect();
     assert!(newest.iter().all(|path| path.is_relative()), "{newest:?}");
 
-    // Drawn, every section of it.
+    // Every section is drawn.
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 60)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
     let buffer = terminal.backend().buffer().clone();

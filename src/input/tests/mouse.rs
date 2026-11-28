@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// The key bar names what F8 does, and a click on a label is its key -
-/// F10 quitting as the key does.
+/// The key bar names F8's action, and clicking a label presses its key - F10
+/// quits as the key does.
 #[test]
 fn a_click_on_the_key_bar_is_the_key() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -34,13 +34,13 @@ fn a_click_on_the_key_bar_is_the_key() {
     let (f7, f10) = (hit(&app_state, 7).unwrap(), hit(&app_state, 10).unwrap());
     assert!(click(&mut app_state, f7));
     assert!(matches!(app_state.dialog, Some(Dialog::Create { is_dir: true, .. })));
-    // With a dialog up the bar is not a key; Esc puts it away.
+    // With a dialog up the bar is not a key; Esc closes the dialog.
     assert!(click(&mut app_state, f10));
     press(&mut app_state, KeyCode::Esc);
     assert!(!click(&mut app_state, f10));
 
-    // The viewer offers F3 over text, where it finds the next match, and
-    // not over a picture, where there is nothing to find.
+    // The viewer offers F3 over text, to find the next match, not over a
+    // picture, where there is nothing to find.
     let dir = std::env::temp_dir().join(format!("fm84-key-bar-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -60,7 +60,7 @@ fn a_click_on_the_key_bar_is_the_key() {
     press(&mut app_state, KeyCode::Esc);
     std::fs::remove_dir_all(&dir).unwrap();
 
-    // Narrow, labels are dropped whole from the end.
+    // When narrow, labels are dropped whole from the end.
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 30)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
     let shown = app_state.drawn.fkey_hits.len();
@@ -98,32 +98,32 @@ fn a_click_on_a_path_edits_it() {
     click(&mut app_state, bar.x + bar.width - 10);
     assert_eq!(app_state.active_side, Side::Right);
     assert!(going_to(&app_state).unwrap().starts_with(&*app_state.right.dir.to_string_lossy()));
-    // Typed into, a click on the same path leaves it be.
+    // Once typed into, a click on the same path leaves it alone.
     press(&mut app_state, KeyCode::Char('x'));
     let typed = going_to(&app_state);
     click(&mut app_state, bar.x + bar.width - 10);
     assert_eq!(going_to(&app_state), typed);
-    // The other one starts again, there.
+    // The other one starts afresh there.
     click(&mut app_state, bar.x + 5);
     assert_eq!(app_state.active_side, Side::Left);
     assert!(going_to(&app_state).unwrap().starts_with(&*app_state.left.dir.to_string_lossy()));
 
-    // A click anywhere else puts it away and is a click there too: on a
-    // row of the other panel, that panel becomes the active one.
+    // A click elsewhere closes it and also clicks there: on a row of the other
+    // panel, that panel becomes active.
     let right = app_state.drawn.table_areas[Side::Right];
     click_at(&mut app_state, right.x + 3, right.y + 1);
     assert!(going_to(&app_state).is_none());
     assert_eq!(app_state.active_side, Side::Right);
-    // As does one on the top bar, which has nothing of its own there.
+    // So does one on the top bar, which has nothing there.
     click(&mut app_state, bar.x + bar.width - 10);
     click_at(&mut app_state, bar.x + 1, 0);
     assert!(going_to(&app_state).is_none());
 }
 
-/// On a line of wide characters, End scrolls far enough to show the cursor,
-/// and a click lands on the character drawn there. Both counted a character
-/// as one column, where a CJK one is drawn in two: the cursor went off the
-/// right edge, and a click picked a character twice as far along.
+/// On a line of wide characters, End scrolls far enough to show the cursor, and
+/// a click lands on the character drawn there. Both used to count a character
+/// as one column, though CJK takes two: the cursor went off the right edge, and
+/// a click picked a character twice as far along.
 #[test]
 fn wide_characters_take_their_columns_in_the_editor() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -165,10 +165,9 @@ fn wide_characters_take_their_columns_in_the_editor() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// The scroll bars are the mouse's too, in the viewer and the editor alike:
-/// a press on the track pages towards it, and a thumb taken hold of follows
-/// the pointer - off the track as well - until the button comes up. Nothing
-/// under a bar is clicked through it.
+/// The scroll bars take the mouse in viewer and editor alike: a press on the
+/// track pages towards it, and a grabbed thumb follows the pointer - off the
+/// track too - until release. Nothing under a bar is clicked through it.
 #[test]
 fn scroll_bars_page_when_clicked_and_follow_a_drag() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -214,7 +213,7 @@ fn scroll_bars_page_when_clicked_and_follow_a_drag() {
         let vertical = bar(&app_state, true);
         let view = vertical.extent.view;
 
-        // The track below the thumb: a page down, and the cursor left alone.
+        // The track below the thumb: a page down, the cursor left alone.
         mouse(&mut app_state, down, (vertical.track.x, vertical.track.bottom() - 1));
         mouse(&mut app_state, up, (vertical.track.x, vertical.track.bottom() - 1));
         draw(&mut app_state);
@@ -225,7 +224,7 @@ fn scroll_bars_page_when_clicked_and_follow_a_drag() {
             assert_eq!(app_state.viewer().unwrap().selection, None, "the click went to the bar, not the text");
         }
 
-        // The thumb, taken hold of and dragged past the bottom, then let go.
+        // The thumb, grabbed, dragged past the bottom, then released.
         let vertical = bar(&app_state, true);
         let grabbed = thumb_cell(vertical);
         mouse(&mut app_state, down, grabbed);
@@ -252,11 +251,10 @@ fn scroll_bars_page_when_clicked_and_follow_a_drag() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A click on a panel's git branch lists the repository's branches, the one
-/// checked out highlighted. A click picks another and a second one on it
-/// switches there, and the path bar follows. A switch git refuses - it
-/// would lose edits not yet committed - says why and leaves the branch as
-/// it was.
+/// A click on a panel's git branch lists the branches, the checked-out one
+/// highlighted. A click picks another, a second click switches to it, and the
+/// path bar follows. A switch git refuses - it would lose uncommitted edits -
+/// says why and leaves the branch.
 #[test]
 fn a_click_on_the_branch_lists_branches_to_switch_to() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -272,7 +270,7 @@ fn a_click_on_the_branch_lists_branches_to_switch_to() {
             .output()
             .is_ok_and(|output| output.status.success())
     };
-    // Nothing to test without git to run.
+    // Nothing to test without git.
     if !git(&["init", "--quiet", "--initial-branch=main"]) {
         std::fs::remove_dir_all(&dir).unwrap();
         return;
@@ -307,7 +305,7 @@ fn a_click_on_the_branch_lists_branches_to_switch_to() {
     draw(&mut app_state);
     assert_eq!(app_state.left.branch.as_deref(), Some("main"));
 
-    // The branch on the path bar, clicked: the list, on the one checked out.
+    // The path bar's branch clicked: the list, on the checked-out one.
     let branch = app_state.drawn.branch_hits[Side::Left].expect("the branch is drawn");
     click(&mut app_state, branch);
     assert_eq!(listed(&app_state), Some((vec!["feature".to_string(), "main".to_string()], Some(1), 1)));
@@ -324,7 +322,7 @@ fn a_click_on_the_branch_lists_branches_to_switch_to() {
     assert_eq!(app_state.left.branch.as_deref(), Some("feature"));
     assert_eq!(std::fs::read_to_string(dir.join("file.txt")).unwrap(), "feature\n");
 
-    // An edit that the switch would lose: git refuses, and says so.
+    // An edit the switch would lose: git refuses, and says so.
     std::fs::write(dir.join("file.txt"), "not committed\n").unwrap();
     draw(&mut app_state);
     let branch = app_state.drawn.branch_hits[Side::Left].unwrap();
@@ -339,9 +337,8 @@ fn a_click_on_the_branch_lists_branches_to_switch_to() {
 }
 
 /// In the viewer, a click on a line of wide characters selects the one drawn
-/// there, and Ctrl+F scrolls far enough to show a match after them. Both
-/// counted a character as one column, where a CJK one is drawn in two: the
-/// click picked one twice as far along, and the match stayed off the edge.
+/// there, and Ctrl+F scrolls far enough to show a match after them. Both used
+/// to count a character as one column, though CJK takes two.
 #[test]
 fn the_viewer_counts_wide_characters_as_the_columns_they_take() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -379,9 +376,9 @@ fn the_viewer_counts_wide_characters_as_the_columns_they_take() {
     let at = (area.x..area.right()).position(|x| buffer[(x, area.y)].symbol() == "x").unwrap();
     assert_eq!(click(&mut app_state, at as u16), Some((0, 100)));
 
-    // Wrapped, a click on the second row lands in it by columns too.
+    // Wrapped, a click on the second row lands by columns too.
     app_state.viewer_mut().unwrap().wrap = true;
-    // As the main loop does: the rows are broken at the width just drawn.
+    // As the main loop does: rows are broken at the width just drawn.
     crate::ui::render_ui(&mut terminal, &mut app_state);
     app_state.fit_viewer_wrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
@@ -400,9 +397,8 @@ fn the_viewer_counts_wide_characters_as_the_columns_they_take() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// A second press on the same row, soon after the first, goes into the
-/// directory there; one press, or a second on another row, only moves the
-/// cursor.
+/// A second press on the same row soon after the first enters the directory
+/// there; one press, or a second on another row, only moves the cursor.
 #[test]
 fn a_double_click_enters_a_directory() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};

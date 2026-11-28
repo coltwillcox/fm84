@@ -1,11 +1,11 @@
-//! Alt+L, the floppy lock: what is chosen encrypted with a password in the
-//! age format - safe to share, or to carry on a stick - or a locked file
-//! opened again. A job as a pack is, with its bar and Esc, each file
-//! written beside where it goes and put there whole once it is.
+//! Alt+L, the floppy lock: encrypt the selection with a password in the age
+//! format - safe to share or carry on a stick - or unlock a locked file. A job
+//! like a pack, with a bar and Esc, each file written beside its target and
+//! moved into place once complete.
 //!
-//! age holds one stream, so a directory goes in as a tar of itself and comes
-//! out as that tar, for Enter to go into as any archive. The files are
-//! those of `age -p` and rage: any of them opens what another made.
+//! age holds one stream, so a directory is locked as a tar and unlocks to that
+//! tar, which Enter opens like any archive. The files are those of `age -p` and
+//! rage: each opens what the others make.
 
 use super::pack::{Counted, PackPlan, Shared, append_tar};
 use super::transfer::place;
@@ -13,40 +13,38 @@ use super::*;
 use age::secrecy::SecretString;
 use std::cell::{Cell, RefCell};
 
-/// What a locked file's name ends in.
+/// A locked file's name ending.
 pub const LOCKED_ENDING: &str = ".age";
 
-/// What a locked directory's name ends in: the tar it went in as, then age.
+/// A locked directory's name ending: tar, then age.
 const LOCKED_DIR_ENDING: &str = ".tar.age";
 
-/// The scrypt work factor locks are made with under test, as log2 of its
-/// cost: small, where age's own takes a second.
+/// The scrypt work factor under test, as log2 of its cost: small, where age's
+/// own takes a second.
 const TEST_WORK_FACTOR: u8 = 4;
 
-/// Whether `path` is named as a locked file - the ending, in any case. The
-/// name only: what is in it is not looked at until it is opened.
+/// Whether `path` is named as a locked file - the ending, any case. Only the
+/// name: the contents are not checked until unlocking.
 pub fn is_locked(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name.to_string_lossy().to_ascii_lowercase().ends_with(LOCKED_ENDING) && name.len() > LOCKED_ENDING.len())
 }
 
-/// The name `source` is locked under: a file's with `.age` on the end, a
-/// directory's with `.tar.age`.
+/// The name `source` locks to: a file's plus `.age`, a directory's plus
+/// `.tar.age`.
 pub fn locked_name(source: &Path, is_dir: bool) -> OsString {
     let mut name = source.file_name().unwrap_or_default().to_os_string();
     name.push(if is_dir { LOCKED_DIR_ENDING } else { LOCKED_ENDING });
     name
 }
 
-/// The name a locked file opens to: its own without `.age`, its bytes as
-/// they are - a name that is not UTF-8 included. None for one not locked,
-/// or with nothing before the ending.
+/// The name a locked file unlocks to: its own bytes without `.age`. None
+/// if it is not locked, or nothing comes before the ending.
 pub fn unlocked_name(source: &Path) -> Option<OsString> {
-    // The stem is all before the last dot: `notes.txt` of `notes.txt.age`.
+    // The stem: `notes.txt` of `notes.txt.age`.
     is_locked(source).then(|| source.file_stem().map(OsString::from)).flatten()
 }
 
-/// What is to be locked: a file, as long as it is, or a directory walked
-/// for the tar it goes in as.
+/// What to lock: a file and its length, or a directory walked for its tar.
 pub enum LockPlan {
     File { path: PathBuf, len: u64 },
     Dir(PackPlan),
@@ -62,8 +60,8 @@ impl LockPlan {
     }
 }
 
-/// Look at what is to be locked into `dest`: a file's length, or a
-/// directory's tree. None when the walk was stopped.
+/// Plan a lock into `dest`: a file's length, or a directory's tree. None when
+/// the walk was stopped.
 pub fn plan_lock(source: &Path, is_dir: bool, dest: &Path, report: Report<'_>) -> Result<Option<LockPlan>, Error> {
     if is_dir {
         return Ok(plan_pack(&[(source.to_path_buf(), true)], dest, PackFormat::Tar, None, report)?.map(LockPlan::Dir));
@@ -72,8 +70,8 @@ pub fn plan_lock(source: &Path, is_dir: bool, dest: &Path, report: Report<'_>) -
     Ok(Some(LockPlan::File { path: source.to_path_buf(), len }))
 }
 
-/// Lock what `plan` says into `dest` with `password`. Written beside `dest`
-/// and put there once whole; what was there is written over only when
+/// Lock `plan` into `dest` with `password`. Written beside `dest` and moved
+/// into place once complete; an existing file is overwritten only when
 /// `replacing`.
 pub fn lock(plan: &LockPlan, dest: &Path, password: &str, replacing: bool, report: Report<'_>) -> Result<Transfer, Error> {
     let (temp, file) = temp_beside(dest)?;
@@ -85,9 +83,8 @@ pub fn lock(plan: &LockPlan, dest: &Path, password: &str, replacing: bool, repor
 
 fn write_locked(file: File, plan: &LockPlan, password: &str, report: &Shared<'_, '_>, cancelled: &Cell<bool>) -> Result<File, Error> {
     let mut recipient = age::scrypt::Recipient::new(SecretString::from(password.to_owned()));
-    // age's own, worked out to take about a second, is what keeps a short
-    // password from being guessed - and would take a second for each lock
-    // in the tests.
+    // age's own factor, tuned to take about a second, is what stops a short
+    // password being guessed - and would cost a second per lock in tests.
     if cfg!(test) {
         recipient.set_work_factor(TEST_WORK_FACTOR);
     }
@@ -112,9 +109,9 @@ fn write_locked(file: File, plan: &LockPlan, password: &str, report: &Shared<'_,
     out.finish()?.into_inner().map_err(io::IntoInnerError::into_error)
 }
 
-/// Open the locked file `source`, `len` bytes long, into `dest` with
-/// `password`. A wrong password, or a file locked to a key rather than a
-/// password, is found before anything is written.
+/// Unlock `source`, `len` bytes long, into `dest` with `password`. A wrong
+/// password, or a file locked to a key instead of a password, is detected
+/// before anything is written.
 pub fn unlock(source: &Path, len: u64, dest: &Path, password: &str, replacing: bool, report: Report<'_>) -> Result<Transfer, Error> {
     if !report.step(Step::Starting(source)) {
         return Ok(Transfer::Cancelled);
@@ -134,9 +131,8 @@ pub fn unlock(source: &Path, len: u64, dest: &Path, password: &str, replacing: b
     finish_written(written, &temp, dest, replacing, &cancelled)
 }
 
-/// A password that does not open a locked file - told apart from a file
-/// that cannot be read, which is denied as well, as only another password
-/// can put it right.
+/// A wrong password, told apart from an unreadable file, which is also
+/// denied: only another password fixes it.
 #[derive(Debug)]
 struct WrongPassword;
 
@@ -148,12 +144,12 @@ impl std::fmt::Display for WrongPassword {
 
 impl std::error::Error for WrongPassword {}
 
-/// Whether `error` is a locked file's password being wrong.
+/// Whether `error` is a wrong password.
 pub fn is_wrong_password(error: &Error) -> bool {
     error.get_ref().is_some_and(|inner| inner.is::<WrongPassword>())
 }
 
-/// What went wrong opening a locked file, said plainly.
+/// An unlock error, in plain words.
 fn unlock_error(error: age::DecryptError, cancelled: &Cell<bool>) -> Error {
     use age::DecryptError;
     match error {
@@ -165,9 +161,8 @@ fn unlock_error(error: age::DecryptError, cancelled: &Cell<bool>) -> Error {
     }
 }
 
-/// The file written to `temp`, synced and put at `dest`; or, written only
-/// in part, taken away again - a stop said as one, anything else as the
-/// error it was.
+/// The file written to `temp`, synced and moved to `dest`; or, if only partly
+/// written, removed again - a stop reported as one, anything else as its error.
 fn finish_written(written: Result<File, Error>, temp: &Path, dest: &Path, replacing: bool, cancelled: &Cell<bool>) -> Result<Transfer, Error> {
     match written.and_then(|file| file.sync_all()) {
         Ok(()) => {

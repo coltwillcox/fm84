@@ -1,28 +1,26 @@
-//! Ctrl+Z in the panels: the last rename, move, copy or move to the trash
-//! taken back. Each job keeps a journal of what it actually did, and undoing
-//! goes through it a step at a time, refusing a step whose target has changed
-//! since - so taking a copy back never deletes something worked on after.
+//! Ctrl+Z in the panels: undo the last rename, move, copy or trash. Each job
+//! journals what it actually did, and undo replays that step by step, refusing
+//! any step whose target has changed since - so undoing a copy never deletes
+//! later work.
 
 use super::*;
 use std::io::Error;
 
-/// Jobs kept to undo, the oldest let go of first.
+/// Jobs kept to undo; the oldest are dropped first.
 const JOURNAL_LENGTH: usize = 32;
 
-/// What an entry was like when a job left it, to tell whether it has been
-/// changed since. A rename or a move undone only puts it back, so the entry
-/// itself is enough; a copy undone deletes it, so a directory copied is
-/// summed up all the way down.
+/// An entry's state when a job left it, to detect later changes. Undoing a
+/// rename or move only puts it back, so the entry itself is enough; undoing a
+/// copy deletes it, so a copied directory is summarised recursively.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mark {
     kind: Kind,
     len: u64,
     modified: Option<SystemTime>,
-    /// The inode, where there is one: another entry put under the same name
-    /// is not the one the job left.
+    /// The inode, where there is one: another entry under the same name is not
+    /// the one the job left.
     id: Option<(u64, u64)>,
-    /// For a directory summed up: its entries, their bytes, and the latest
-    /// any of them was changed.
+    /// For a summarised directory: its entry count, bytes, and latest change.
     inside: Option<(u64, u64, Option<SystemTime>)>,
 }
 
@@ -35,8 +33,8 @@ enum Kind {
 }
 
 impl Mark {
-    /// `path` as it is now, links not followed; None when it is not there.
-    /// `deep` sums up what is inside a directory as well.
+    /// `path` now, links not followed; None if missing. `deep` also summarises
+    /// a directory's contents.
     pub fn of(path: &Path, deep: bool) -> Option<Mark> {
         let metadata = std::fs::symlink_metadata(path).ok()?;
         let file_type = metadata.file_type();
@@ -74,10 +72,9 @@ impl Mark {
         self.kind == Kind::Dir
     }
 
-    /// Whether `now` is the entry this was taken of, whatever has been done
-    /// to it since: the same kind and the same inode. Where there is no
-    /// inode to go by, its size and time are all there is, and have to have
-    /// stayed.
+    /// Whether `now` is the entry this was taken of, whatever was done to it
+    /// since: same kind and inode. Without inodes, size and time are all there
+    /// is, and must be unchanged.
     fn same_entry(&self, now: &Mark) -> bool {
         match (self.id, now.id) {
             (Some(was), Some(is)) => self.kind == now.kind && was == is,
@@ -86,8 +83,8 @@ impl Mark {
     }
 }
 
-/// Every entry under `dir`, counted, its bytes added and its time weighed,
-/// links not followed into.
+/// Every entry under `dir`, counted, bytes summed and latest time kept, links
+/// not followed.
 fn sum_up(dir: &Path, sum: &mut (u64, u64, Option<SystemTime>)) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -109,33 +106,33 @@ fn sum_up(dir: &Path, sum: &mut (u64, u64, Option<SystemTime>)) {
     }
 }
 
-/// One thing a job did, and what undoes it.
+/// One thing a job did, and how to undo it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Done {
-    /// Renamed or moved from `from` to `to`, where it was left as `mark`.
-    /// Undone by putting it back.
+    /// Renamed or moved from `from` to `to`, left there as `mark`. Undone by
+    /// moving it back.
     Moved { from: PathBuf, to: PathBuf, mark: Mark },
-    /// Copied to `to`, where nothing was before. Undone by deleting the copy.
+    /// Copied to `to`, where nothing was. Undone by deleting the copy.
     Copied { to: PathBuf, mark: Mark },
-    /// Moved to the trash from `from`, no earlier than `since`, in seconds
-    /// as the trash keeps them. Undone by restoring it.
+    /// Trashed from `from`, no earlier than `since` (in the trash's seconds).
+    /// Undone by restoring it.
     Trashed { from: PathBuf, since: i64 },
 }
 
-/// What kind of job a journal entry was.
+/// A journal entry's job kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UndoKind {
-    /// F2, on one name or several: put back together, since names that
-    /// went round in a chain or were swapped need scratch names to go back.
+    /// F2, on one name or several: undone together, since chains and swaps need
+    /// scratch names to reverse.
     Rename,
     Copy,
     Move,
     Trash,
-    /// Ctrl+E: deletes to the trash, renames and copies, in that order.
+    /// Ctrl+E: trash deletes, renames and copies, in that order.
     Edit,
 }
 
-/// One job's journal: what it did, in the order it did it.
+/// One job's journal, in the order things were done.
 #[derive(Clone, Debug)]
 pub struct Undo {
     pub kind: UndoKind,
@@ -143,7 +140,7 @@ pub struct Undo {
 }
 
 impl AppState {
-    /// Keep what a job did, to be undone - if it did anything.
+    /// Journal a job's steps for undo, if it did anything.
     pub(super) fn journal(&mut self, kind: UndoKind, steps: Vec<Done>) {
         if steps.is_empty() {
             return;
@@ -154,7 +151,7 @@ impl AppState {
         self.undo.push(Undo { kind, steps });
     }
 
-    /// Ctrl+Z: the last job taken back, as a job of its own.
+    /// Ctrl+Z: undo the last job, as a job of its own.
     pub fn undo_last(&mut self) {
         let Some(undo) = self.undo.pop() else {
             self.find_note = Some(t!("Nothing to undo").to_string());
@@ -164,13 +161,13 @@ impl AppState {
     }
 }
 
-/// Seconds since the epoch, as the trash dates what it takes.
+/// Seconds since the epoch, as the trash dates items.
 pub(super) fn now_seconds() -> i64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
 }
 
-/// Passes a report on with every amount taken out: an undo counts in steps,
-/// and a move back or a copy deleted would count bytes or entries.
+/// Passes a report on with every amount zeroed: undo counts steps, while a move
+/// back or deleted copy would count bytes or entries.
 pub(super) struct InSteps<'a, 'b>(pub(super) &'a mut (dyn Progress + 'b));
 
 impl Progress for InSteps<'_, '_> {
@@ -190,8 +187,8 @@ impl Progress for InSteps<'_, '_> {
     }
 }
 
-/// Whether a step may go ahead: `check` says why not, and that is asked
-/// about like any failure - looked at again, skipped, or the end of it.
+/// Whether a step may proceed: `check` says why not, which is asked about like
+/// any failure - retried, skipped, or aborted.
 fn may(path: &Path, report: &mut dyn Progress, check: impl Fn() -> Result<(), Error>) -> Result<bool, Error> {
     loop {
         let Err(error) = check() else {
@@ -205,12 +202,12 @@ fn may(path: &Path, report: &mut dyn Progress, check: impl Fn() -> Result<(), Er
     }
 }
 
-/// Why `to` cannot be put back at `from`, if it cannot: it is gone, it has
-/// changed, or something has taken its old place.
+/// Why `to` cannot move back to `from`, if not: it is gone, it changed, or
+/// something took its old place.
 fn check_moved(from: &Path, to: &Path, mark: &Mark, leaving: &HashSet<&Path>) -> Result<(), Error> {
-    // Only put back, it may have been worked on since - a file saved in a
-    // directory moved - and lose nothing by going home. It has to be the
-    // same entry, not another under its name.
+    // Only moved back, it may have been changed since - a file saved in a moved
+    // directory - and loses nothing by going home. It must be the same entry,
+    // though, not another under its name.
     match Mark::of(to, false) {
         None => return Err(Error::new(std::io::ErrorKind::NotFound, t!("\"{name}\" is no longer there", name = to.display()))),
         Some(now) if !mark.same_entry(&now) => return Err(Error::other(t!("\"{name}\" has changed since", name = to.display()))),
@@ -223,7 +220,7 @@ fn check_moved(from: &Path, to: &Path, mark: &Mark, leaving: &HashSet<&Path>) ->
     Ok(())
 }
 
-/// Why `path` is not as a job left it, if it is not.
+/// Why `path` is not as the job left it, if not.
 fn check_left(path: &Path, mark: &Mark, deep: bool) -> Result<(), Error> {
     match Mark::of(path, deep) {
         None => Err(Error::new(std::io::ErrorKind::NotFound, t!("\"{name}\" is no longer there", name = path.display()))),
@@ -232,8 +229,8 @@ fn check_left(path: &Path, mark: &Mark, deep: bool) -> Result<(), Error> {
     }
 }
 
-/// The worker thread behind Ctrl+Z: the journal gone through backwards, a
-/// step at a time, each counted once.
+/// The worker behind Ctrl+Z: the journal replayed backwards, one step at a
+/// time, each counted once.
 fn run_undo(undo: Undo, mut progress: JobProgress<'_>) {
     let _ = progress.updates.send(JobUpdate::Total(undo.steps.len() as u64));
     let outcome = match undo.kind {
@@ -244,8 +241,8 @@ fn run_undo(undo: Undo, mut progress: JobProgress<'_>) {
     progress.finish(outcome);
 }
 
-/// Names put back all together, through scratch names where they went round
-/// in a chain - each refused on its own when it has changed.
+/// Names restored together, through scratch names for chains - each refused
+/// individually if changed.
 fn undo_renames(steps: &[Done], report: &mut dyn Progress) -> Result<Transfer, Error> {
     let leaving: HashSet<&Path> = steps
         .iter()
@@ -268,8 +265,8 @@ fn undo_renames(steps: &[Done], report: &mut dyn Progress) -> Result<Transfer, E
     Ok(if report.step(Step::Advanced(steps.len() as u64)) { Transfer::Done } else { Transfer::Cancelled })
 }
 
-/// Ctrl+E's job taken back the other way round: the copies deleted, the
-/// renames put back together, and what went to the trash restored.
+/// Undo Ctrl+E's job in reverse: delete the copies, restore the renames
+/// together, and restore what was trashed.
 fn undo_edit(steps: Vec<Done>, report: &mut dyn Progress) -> Result<Transfer, Error> {
     let (copies, rest): (Vec<Done>, Vec<Done>) = steps.into_iter().partition(|step| matches!(step, Done::Copied { .. }));
     let (renames, trashed): (Vec<Done>, Vec<Done>) = rest.into_iter().partition(|step| matches!(step, Done::Moved { .. }));
@@ -281,7 +278,7 @@ fn undo_edit(steps: Vec<Done>, report: &mut dyn Progress) -> Result<Transfer, Er
     Ok(Transfer::Done)
 }
 
-/// Each step taken back, the last one first.
+/// Undo each step, last first.
 fn undo_each(steps: Vec<Done>, report: &mut dyn Progress) -> Result<Transfer, Error> {
     for step in steps.into_iter().rev() {
         let outcome = match step {
@@ -320,16 +317,15 @@ fn undo_each(steps: Vec<Done>, report: &mut dyn Progress) -> Result<Transfer, Er
     Ok(Transfer::Done)
 }
 
-/// Put back what went to the trash from `from` no earlier than `since` -
-/// the latest of them, should it have gone more than once - unless something
-/// has taken its place.
+/// Restore what was trashed from `from` no earlier than `since` - the latest,
+/// if trashed more than once - unless something took its place.
 #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
 fn restore(from: &Path, since: i64) -> Result<(), Error> {
     if path_exists(from) {
         return Err(Error::new(std::io::ErrorKind::AlreadyExists, t!("{path} already exists", path = from.display())));
     }
-    // The trash keeps where it came from as the system spells it, which a
-    // path through a link is not.
+    // The trash records the system's spelling of the origin, which a path
+    // through a link is not.
     let resolved = from.parent().and_then(|parent| parent.canonicalize().ok()).zip(from.file_name()).map(|(parent, name)| parent.join(name));
     let items = trash::os_limited::list().map_err(|error| Error::other(error.to_string()))?;
     // A second either way: the trash keeps whole seconds, in local time.
@@ -348,7 +344,7 @@ fn restore(from: &Path, since: i64) -> Result<(), Error> {
     })
 }
 
-/// The trash on macOS can be put into but not looked through.
+/// On macOS the trash can be written but not browsed.
 #[cfg(not(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))))]
 fn restore(_from: &Path, _since: i64) -> Result<(), Error> {
     Err(Error::new(std::io::ErrorKind::Unsupported, t!("Restoring from the trash is not supported on macOS")))

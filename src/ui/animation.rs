@@ -1,8 +1,7 @@
-//! F11's Animation, drawn over what a frame drew without it: the cursor's
-//! bar on its way to its row, a directory's rows coming up one after
-//! another with a beam along the newest, the rows a job made glowing, and
-//! a popup wiped open from its middle. The timing is the app's; this only
-//! paints.
+//! F11's Animation, drawn over a frame drawn without it: the cursor bar sliding
+//! to its row, a directory's rows appearing in turn with a beam on the newest,
+//! a job's new rows glowing, and popups wiping open from the middle. The app
+//! does the timing; this only paints.
 
 use super::*;
 use crate::app::{Motion, PopupKind, ease_out};
@@ -10,27 +9,27 @@ use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 use std::time::Instant;
 
-/// What a side's table is to be drawn with, worked out before it is drawn.
+/// How a side's table is to be drawn, worked out beforehand.
 pub(super) struct PanelMotion {
-    /// The first entry on show, and how many are.
+    /// The first visible entry, and how many are visible.
     offset: usize,
     entries: usize,
-    /// How many of its rows are up, counted from the top.
+    /// How many rows are up, from the top.
     shown: usize,
-    /// The row the cursor's bar is drawn on while it slides there, the
-    /// table drawn without one of its own; None with it where it is.
+    /// The row the sliding cursor bar is on, the table drawn without its own;
+    /// None when it has arrived.
     bar: Option<u16>,
 }
 
 impl PanelMotion {
-    /// Whether the table draws its cursor itself this frame.
+    /// Whether the table draws its own cursor this frame.
     pub(super) fn table_cursor(&self) -> bool {
         self.bar.is_none()
     }
 }
 
-/// How `side`'s table moves this frame, its `entries` rows on show from
-/// `offset` on.
+/// How `side`'s table animates this frame, with `entries` rows visible from
+/// `offset`.
 pub(super) fn panel_motion(app_state: &AppState, side: Side, offset: usize, entries: usize, motion: &mut Motion, now: Instant) -> PanelMotion {
     let still = PanelMotion { offset, entries, shown: entries, bar: None };
     if !app_state.options.animation {
@@ -39,8 +38,8 @@ pub(super) fn panel_motion(app_state: &AppState, side: Side, offset: usize, entr
     let panel = app_state.panel(side);
     let shown = motion.booted_rows(side, &panel.dir, entries, now);
     let renaming = app_state.active_side == side && matches!(app_state.dialog, Some(Dialog::Rename(_)));
-    // The tree draws a cursor of its own, and the rename field sits where
-    // the cursor is: neither slides, and the next move starts afresh.
+    // The tree draws its own cursor, and the rename field sits at the cursor:
+    // neither slides, and the next move starts fresh.
     let Some(selected) = panel.state.selected().filter(|_| panel.tree.is_none() && !renaming && entries > 0) else {
         motion.forget_cursor(side);
         return PanelMotion { offset, entries, shown, bar: None };
@@ -55,9 +54,9 @@ pub(super) fn panel_motion(app_state: &AppState, side: Side, offset: usize, entr
     }
 }
 
-/// The animations over `side`'s table, just drawn in `inner` - its heading
-/// first, then the rows `moving` was worked out for - and `cursor` the style
-/// its cursor is drawn in.
+/// The animations over `side`'s table, just drawn in `inner` - heading first,
+/// then the rows `moving` was computed for - with `cursor` as the cursor's
+/// style.
 pub(super) fn animate_panel(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: &AppState, side: Side, moving: &PanelMotion, cursor: Style, now: Instant) {
     if !app_state.options.animation {
         return;
@@ -69,7 +68,7 @@ pub(super) fn animate_panel(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: 
         buffer.set_style(row_area(usize::from(bar)), cursor);
     }
 
-    // What the last copy or move made, glowing and fading.
+    // The last copy or move's new rows, glowing and fading.
     if let Some(flash) = &app_state.flash
         && let Some(glow) = flash.glow(now)
     {
@@ -81,7 +80,7 @@ pub(super) fn animate_panel(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: 
         }
     }
 
-    // Still coming up: the rows not yet up blank, a beam along the newest.
+    // Still appearing: rows not yet up are blank, with a beam on the newest.
     if moving.shown < entries {
         for row in moving.shown..entries {
             blank(buffer, row_area(row));
@@ -94,10 +93,10 @@ pub(super) fn animate_panel(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: 
     }
 }
 
-/// The popup drawn over `before`, the frame as it was under it, opened as
-/// far as it has got: rows hidden from the middle out, and a beam along
-/// the edges of what is open. The popup is whatever the drawing of it
-/// changed, so every popup opens so, whatever its shape.
+/// The popup drawn over `before`, the frame beneath it, opened so far: rows
+/// hidden from the middle out, and a beam along the open edges. The popup is
+/// whatever its drawing changed, so every popup opens this way, whatever its
+/// shape.
 pub(super) fn wipe_popup(f: &mut ratatui::Frame<'_>, before: &Buffer, app_state: &AppState, motion: &mut Motion, now: Instant) {
     let buffer = f.buffer_mut();
     let area = changed(before, buffer);
@@ -123,8 +122,7 @@ pub(super) fn wipe_popup(f: &mut ratatui::Frame<'_>, before: &Buffer, app_state:
     }
 }
 
-/// Which popup is on show, for one new to wipe open and the same one drawn
-/// again not to.
+/// Which popup is showing, so a new one wipes open and a redrawn one does not.
 fn popup_kind(app_state: &AppState) -> Option<PopupKind> {
     if app_state.workers.job.is_some() {
         Some(PopupKind::Job)
@@ -135,7 +133,8 @@ fn popup_kind(app_state: &AppState) -> Option<PopupKind> {
     }
 }
 
-/// The smallest area holding every cell `after` has that `before` had not.
+/// The smallest area holding every cell that differs between `before` and
+/// `after`.
 fn changed(before: &Buffer, after: &Buffer) -> Option<Rect> {
     if before.area != after.area {
         return None;
@@ -152,7 +151,7 @@ fn changed(before: &Buffer, after: &Buffer) -> Option<Rect> {
     (left < right).then(|| Rect::new(left, top, right - left, bottom - top))
 }
 
-/// An area put back to nothing drawn on it.
+/// An area reset to blank.
 fn blank(buffer: &mut Buffer, area: Rect) {
     for y in area.top()..area.bottom() {
         for x in area.left()..area.right() {
@@ -165,8 +164,8 @@ fn blank(buffer: &mut Buffer, area: Rect) {
     }
 }
 
-/// An area's background taken `amount` of the way to `colour`, and made
-/// bold as well when `bold`.
+/// An area's background moved `amount` towards `colour`, and bold too when
+/// `bold`.
 fn tint(buffer: &mut Buffer, area: Rect, colour: Color, amount: f64, bold: bool) {
     for y in area.top()..area.bottom() {
         for x in area.left()..area.right() {
@@ -180,14 +179,14 @@ fn tint(buffer: &mut Buffer, area: Rect, colour: Color, amount: f64, bold: bool)
     }
 }
 
-/// What is behind everything: the theme's painted background, or its own
-/// where the terminal's shows through.
+/// The bottom layer: the theme's background, or its own where the terminal's
+/// shows through.
 fn base_background() -> Color {
     crate::display::background().unwrap_or(palette().background)
 }
 
-/// `from` taken `amount` of the way to `to`, from 0 to 1. Colours that are
-/// not red, green and blue - a terminal's own - go over half way.
+/// `from` moved `amount` (0 to 1) towards `to`. Non-RGB colours - the
+/// terminal's own - switch past halfway.
 pub(super) fn blend(from: Color, to: Color, amount: f64) -> Color {
     let amount = amount.clamp(0.0, 1.0);
     match (from, to) {

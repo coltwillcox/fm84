@@ -1,13 +1,13 @@
 use super::*;
 use crate::archive::fixtures::scratch;
 
-/// Answers every failure the same way, remembers what it was asked about,
-/// and can stop after so many files.
+/// Answers every failure the same way, records what it was asked, and can stop
+/// after a number of files.
 struct Asking {
     reply: Reply,
     failures: Vec<PathBuf>,
     files_left: Option<usize>,
-    /// How a name taken twice is answered.
+    /// How a duplicate name is answered.
     clash: Clash,
 }
 
@@ -52,8 +52,8 @@ fn pack_into(sources: &[(PathBuf, bool)], dest: &Path, asking: &mut Asking) -> R
     pack(&plan, dest, format, PackLevel::Normal, None, false, asking)
 }
 
-/// Everything in an archive, by fm84's own reading of it: each path with
-/// what it holds - a file's contents, a link's target, or "/" for a directory.
+/// An archive's contents as fm84 reads them: each path with a file's contents,
+/// a link's target, or "/" for a directory.
 fn contents(archive: &Path) -> Vec<(String, String)> {
     use crate::archive::{EntryKind, Next};
     let index = crate::archive::index(archive).unwrap();
@@ -81,8 +81,8 @@ fn contents(archive: &Path) -> Vec<(String, String)> {
     found
 }
 
-/// A tree to pack: a directory with a file, an empty file, a directory
-/// inside it, and a link; and a file beside it.
+/// A tree to pack: a directory with a file, an empty file, a subdirectory and a
+/// link; and a file beside it.
 fn tree(dir: &Path) -> Vec<(PathBuf, bool)> {
     let docs = dir.join("docs");
     fs::create_dir_all(docs.join("deep")).unwrap();
@@ -95,8 +95,8 @@ fn tree(dir: &Path) -> Vec<(PathBuf, bool)> {
     vec![(docs, true), (dir.join("top.txt"), false)]
 }
 
-/// Every format packs the same tree, read back the same - links as links -
-/// and leaves no temporary behind.
+/// Every format packs the same tree, reads back the same - links as links - and
+/// leaves no temporary behind.
 #[test]
 fn every_format_packs_what_it_is_given() {
     let dir = scratch("pack-formats");
@@ -118,7 +118,7 @@ fn every_format_packs_what_it_is_given() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A tar keeps a file's mode and time as they were.
+/// A tar keeps a file's mode and time.
 #[cfg(unix)]
 #[test]
 fn a_tar_keeps_modes_and_times() {
@@ -136,14 +136,14 @@ fn a_tar_keeps_modes_and_times() {
         let index = crate::archive::index(&dest).unwrap();
         let entry = index.entry(index.find(Path::new("run.sh")).unwrap());
         assert_eq!(entry.mode.map(|mode| mode & 0o777), Some(0o750), "{name}");
-        // A zip holds local time to the even second; this one is even.
+        // A zip stores local time to the even second; this one is even.
         assert_eq!(entry.modified, Some(when), "{name}");
     }
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// An archive made inside the directory being packed is not packed into
-/// itself, nor is one already at its name that is being replaced.
+/// An archive created inside the directory being packed is not packed into
+/// itself, nor is an existing one at its name being replaced.
 #[test]
 fn an_archive_inside_what_is_packed_leaves_itself_out() {
     let dir = scratch("pack-inside");
@@ -176,7 +176,7 @@ fn a_cancel_leaves_nothing() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file that cannot be read is asked about; skipped, the rest goes in.
+/// An unreadable file is asked about; skipped, the rest goes in.
 #[cfg(unix)]
 #[test]
 fn an_unreadable_file_is_asked_about_and_can_be_left_out() {
@@ -185,7 +185,7 @@ fn an_unreadable_file_is_asked_about_and_can_be_left_out() {
     fs::write(dir.join("fine.txt"), "fine").unwrap();
     fs::write(dir.join("locked.txt"), "locked").unwrap();
     fs::set_permissions(dir.join("locked.txt"), fs::Permissions::from_mode(0o000)).unwrap();
-    // Root reads it anyway, and there is nothing to ask.
+    // Root reads it anyway, so there is nothing to ask.
     if File::open(dir.join("locked.txt")).is_ok() {
         return fs::remove_dir_all(&dir).unwrap();
     }
@@ -201,8 +201,8 @@ fn an_unreadable_file_is_asked_about_and_can_be_left_out() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A name that is not UTF-8 goes into a tar as it is; a zip or a 7z cannot
-/// hold it, and says so.
+/// A non-UTF-8 name goes into a tar as is; a zip or 7z cannot hold it, and says
+/// so.
 #[cfg(unix)]
 #[test]
 fn a_name_that_is_not_utf8_goes_only_into_a_tar() {
@@ -223,8 +223,7 @@ fn a_name_that_is_not_utf8_goes_only_into_a_tar() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Something already at the name is only written over when that was said
-/// to be all right.
+/// An existing file at the name is overwritten only when allowed.
 #[test]
 fn an_archive_already_there_is_kept_unless_replacing() {
     let dir = scratch("pack-taken");
@@ -237,9 +236,8 @@ fn an_archive_already_there_is_kept_unless_replacing() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Every level of every format reads back the same, and makes a different
-/// archive from the others; a plain tar has no level, and is the same
-/// whichever is asked for.
+/// Every level of every format reads back the same and makes a distinct
+/// archive; a plain tar has no level, and is the same whichever is asked.
 #[test]
 fn every_level_packs_what_it_is_given() {
     let dir = scratch("pack-levels");
@@ -256,8 +254,8 @@ fn every_level_packs_what_it_is_given() {
             assert_eq!(contents(&dest), [("words.txt".to_string(), text.clone())], "{format:?} {level:?}");
             sizes.push(fs::metadata(&dest).unwrap().len());
         }
-        // Which is smaller depends on what is packed - LZMA's fast mode can
-        // win on text this regular - but the level has to have reached it.
+        // Which is smaller depends on the content - LZMA's fast mode can win on
+        // text this regular - but the level must have taken effect.
         if format.has_levels() {
             assert_ne!(sizes[0], sizes[2], "{format:?}: {sizes:?}");
         } else {
@@ -267,7 +265,7 @@ fn every_level_packs_what_it_is_given() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The levels go round either way.
+/// The levels cycle either way.
 #[test]
 fn a_level_steps_round() {
     assert_eq!(PackLevel::Normal.step(true), PackLevel::Best);
@@ -276,9 +274,9 @@ fn a_level_steps_round() {
     assert_eq!(PackLevel::default(), PackLevel::Normal);
 }
 
-/// Moved into the archive: what went in is gone from the disk, directories
-/// and links with it; what turned up meanwhile, and what changed since the
-/// walk, stay, and so does the directory that still holds them.
+/// Moved into the archive: what went in is removed from disk, directories and
+/// links too; what appeared meanwhile or changed since the walk stays, and so
+/// does the directory holding it.
 #[test]
 fn what_went_in_is_removed_and_nothing_else() {
     let dir = scratch("pack-move");
@@ -300,12 +298,12 @@ fn what_went_in_is_removed_and_nothing_else() {
     assert!(docs.join("link").symlink_metadata().is_err());
     assert_eq!(fs::read_to_string(docs.join("deep/new.txt")).unwrap(), "new");
     assert_eq!(fs::read_to_string(docs.join("notes.txt")).unwrap(), "notes, and more");
-    // And everything still in the archive.
+    // And everything is still in the archive.
     assert!(contents(&dest).iter().any(|(path, held)| path == "docs/deep/more.txt" && held == "more!"));
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A whole tree packed and moved leaves nothing of it.
+/// A whole tree packed and moved leaves nothing.
 #[test]
 fn a_tree_moved_in_whole_is_gone() {
     let dir = scratch("pack-move-whole");
@@ -318,14 +316,13 @@ fn a_tree_moved_in_whole_is_gone() {
         assert_eq!(pack(&plan, &dest, format, PackLevel::Fast, None, false, &mut asking).unwrap(), Transfer::Done);
         assert_eq!(remove_packed(&plan, &mut asking).unwrap(), Transfer::Done);
         assert!(!dir.join("in/docs").exists() && !dir.join("in/top.txt").exists(), "{format:?}");
-        // Put back from what was packed, for the next format.
+        // Restored from what was packed, for the next format.
         tree(&dir.join("in"));
     }
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file left out when it could not be read stays where it is, and so
-/// does the directory it is in.
+/// A file skipped as unreadable stays, and so does its directory.
 #[cfg(unix)]
 #[test]
 fn what_was_left_out_is_not_removed() {
@@ -354,15 +351,15 @@ fn what_was_left_out_is_not_removed() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A write that fails under the zstd encoder - which would panic on it -
-/// comes back as the error it was, whether the writes stop on it or only
-/// the end does, and nothing goes down.
+/// A failing write under the zstd encoder - which would panic on it - comes
+/// back as its error, whether writes stop on it or only the finish does, and
+/// nothing crashes.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_zstd_write_that_fails_says_so() {
     let full = File::options().write(true).open("/dev/full").unwrap();
     let mut zst = Compressor::new(full, PackFormat::TarZst, PackLevel::Normal).unwrap();
-    // What does not compress, so the encoder writes as it goes.
+    // Incompressible data, so the encoder writes as it goes.
     let mut seed = 0x2545_f491_4f6c_dd1du64;
     let noise: Vec<u8> = (0..64 * 1024)
         .map(|_| {
@@ -373,16 +370,16 @@ fn a_zstd_write_that_fails_says_so() {
         })
         .collect();
     let error = match (0..256).try_for_each(|_| zst.write_all(&noise)) {
-        // As Pack stops: on the write, the end never reached.
+        // As Pack stops: on the write, never reaching the finish.
         Err(error) => error,
         Ok(()) => zst.finish().unwrap_err(),
     };
     assert_eq!(error.kind(), ErrorKind::StorageFull, "{error}");
 }
 
-/// With a password a zip's files and a 7z's whole are encrypted: without
-/// it nothing is read - a 7z not even listed - and with the wrong one,
-/// that is said and the password let go of; with the right one, all of it.
+/// With a password, a zip's files and a whole 7z are encrypted: without it
+/// nothing is read - a 7z not even listed - and with the wrong one, that is
+/// said and the password forgotten; with the right one, everything.
 #[test]
 fn a_password_locks_a_zip_and_a_7z() {
     use crate::archive::{forget_password, locked, set_password};
@@ -398,7 +395,7 @@ fn a_password_locks_a_zip_and_a_7z() {
         forget_password(&dest);
         assert!(crate::archive::is_encrypted(&dest) || format == PackFormat::SevenZ, "{name}");
         let needs = |dest: &Path| match crate::archive::index(dest) {
-            // A 7z keeps its names locked too.
+            // A 7z encrypts its names too.
             Err(error) => locked(&error),
             Ok(index) => {
                 let at = index.find(Path::new("docs/notes.txt")).unwrap();
@@ -424,9 +421,9 @@ fn a_password_locks_a_zip_and_a_7z() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What is left out is not packed, nor anything under it: a name for a
-/// file or a directory alike, one ending in `/` for directories alone, and
-/// a path for one place only.
+/// Excluded entries are not packed, nor anything under them: a name for files
+/// and directories alike, one ending in `/` for directories only, and a path
+/// for one place only.
 #[test]
 fn what_is_left_out_is_not_packed() {
     let dir = scratch("pack-leave-out");
@@ -450,13 +447,12 @@ fn what_is_left_out_is_not_packed() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Two of what is packed with one name - files from the basket, or from
-/// Find files, each from a directory of its own - do not go in twice under
-/// it: a zip will not hold that, and a tar or a 7z would keep only the
-/// last of them when unpacked. The second is asked about as a copy asks,
-/// and goes as it says: in place of the first, left out, or beside it,
-/// numbered. Two directories of one name are merged; a file and a
-/// directory are asked about as a failure, the second left out.
+/// Two sources with one name - files from the basket, or from Find files, in
+/// different directories - do not go in twice under it: a zip cannot hold that,
+/// and a tar or 7z would keep only the last when unpacked. The second is asked
+/// about like a copy, and goes as answered: replacing the first, skipped, or
+/// numbered beside it. Two directories of one name merge; a file and a
+/// directory are a failure, the second skipped.
 #[test]
 fn two_of_one_name_are_asked_about() {
     let dir = scratch("pack-same-name");
@@ -480,7 +476,7 @@ fn two_of_one_name_are_asked_about() {
             expected.sort();
             assert_eq!(contents(&dest), expected, "{format:?} {clash:?}");
         }
-        // A directory where a file is: a failure, and the directory left out.
+        // A directory where a file is: a failure, the directory skipped.
         let dest = dir.join(format!("out-mixed{}", format.extension()));
         let mut asking = Asking::new(Reply::Skip);
         assert_eq!(pack_into(&[(dir.join("one/a.txt"), false), (dir.join("three/a.txt"), true)], &dest, &mut asking).unwrap(), Transfer::Done);

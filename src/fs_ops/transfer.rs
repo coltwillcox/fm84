@@ -1,28 +1,28 @@
-//! Copying and moving, an entry at a time, asking about what is in the way and
-//! what fails, so one bad entry does not sink the job.
+//! Copying and moving, one entry at a time, asking about clashes and failures,
+//! so one bad entry does not sink the job.
 
 use super::*;
 
-/// What a running transfer reports as it goes.
+/// A running transfer's progress reports.
 pub enum Step<'a> {
-    /// Starting this file. Bytes reported after it belong to it.
+    /// Starting this file. Bytes reported after belong to it.
     Starting(&'a Path),
-    /// Another `amount` of the current entry is done. Bytes for a copy, and
-    /// entries removed for a delete, which is what each counts its total in.
+    /// Another `amount` of the current entry is done: bytes for a copy, entries
+    /// removed for a delete, each counting its total in that unit.
     Advanced(u64),
 }
 
-/// How a transfer ended. Cancelled leaves everything already finished where it
-/// is; only the one file that was in flight is cleaned up.
+/// How a transfer ended. Cancelled leaves everything finished in place; only
+/// the in-flight file is cleaned up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Transfer {
     Done,
     Cancelled,
 }
 
-/// How one entry went, inside a walk. Skipped tells the directory around it
-/// that something in it was left where it was: a delete then keeps the
-/// directory, and a move keeps the source directory.
+/// How one entry went, inside a walk. Skipped tells the enclosing directory
+/// that something in it was left: a delete then keeps the directory, and a move
+/// keeps the source directory.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Outcome {
     Done,
@@ -30,8 +30,7 @@ pub(super) enum Outcome {
     Cancelled,
 }
 
-/// A walk with entries skipped still finished: what was skipped was answered
-/// for, one at a time, as it came up.
+/// A walk with skips still finished: each skip was answered for as it came.
 impl From<Outcome> for Transfer {
     fn from(outcome: Outcome) -> Self {
         match outcome {
@@ -41,65 +40,63 @@ impl From<Outcome> for Transfer {
     }
 }
 
-/// What to do about an entry that could not be dealt with.
+/// What to do about an entry that failed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reply {
-    /// Try the same thing again - after freeing some space, say, or
-    /// remounting a drive.
+    /// Try again - after freeing space, say, or remounting a drive.
     Retry,
-    /// Leave this entry where it is and go on with the rest.
+    /// Leave this entry and continue with the rest.
     Skip,
     /// Stop the whole job, passing the error up.
     Abort,
-    /// Delete it for good instead. Offered only when moving to the trash,
-    /// for what the trash will not take; anywhere else it is a Skip.
+    /// Delete it for good instead. Offered only when trashing, for what the
+    /// trash refuses; anywhere else it is a Skip.
     Delete,
 }
 
 /// Follows a running transfer.
 pub trait Progress {
-    /// Takes progress and answers whether to carry on. Returning false stops
-    /// the transfer at the next chunk or file, whichever comes first.
+    /// Takes progress and says whether to continue. False stops the transfer at
+    /// the next chunk or file, whichever comes first.
     fn step(&mut self, step: Step<'_>) -> bool;
 
     /// `path` could not be copied, moved or removed, for `error`. Asked once
-    /// for each failure. Left alone, the first one ends the job.
+    /// per failure. By default the first one ends the job.
     fn failed(&mut self, _path: &Path, _error: &Error) -> Reply {
         Reply::Abort
     }
 
-    /// `dest` is already there - a file or a link - and `source` is about to
-    /// be written over it. Asked once for each; a directory onto a directory
-    /// is never asked about, but merged, its files asked about one at a time.
-    /// Left alone, what is there is replaced: a caller with nobody to ask has
-    /// already said it may be.
+    /// `dest` exists (a file or a link) and `source` is about to overwrite it.
+    /// Asked once each; a directory onto a directory is never asked about but
+    /// merged, its files asked about one at a time. By default the existing one
+    /// is replaced: a caller with nobody to ask has already allowed it.
     fn exists(&mut self, _source: &Path, _dest: &Path) -> Clash {
         Clash::Replace
     }
 
-    /// Whether each file copied is read back from where it went and its
-    /// checksum compared with the original's, before it takes its place.
+    /// Whether each copied file is read back and its checksum compared with the
+    /// original's before it takes its place.
     fn verify(&self) -> bool {
         false
     }
 }
 
-/// The answer to a name already taken.
+/// The answer to a taken name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Clash {
-    /// Write over what is there.
+    /// Overwrite it.
     Replace,
-    /// Leave what is there, and the source where it was.
+    /// Keep the existing one, and the source where it was.
     Keep,
-    /// Leave what is there, and write the source beside it under a name of
-    /// its own: `name (2).ext`.
+    /// Keep the existing one, and write the source beside it under a new name:
+    /// `name (2).ext`.
     KeepBoth,
     /// Stop the whole job.
     Abort,
 }
 
-/// A closure is a Progress that never answers for a failure, which is all a
-/// caller wants when it has nobody to ask.
+/// A closure is a Progress that never answers failures, which is all a caller
+/// with nobody to ask needs.
 impl<F: FnMut(Step<'_>) -> bool> Progress for F {
     fn step(&mut self, step: Step<'_>) -> bool {
         self(step)
@@ -108,8 +105,8 @@ impl<F: FnMut(Step<'_>) -> bool> Progress for F {
 
 pub type Report<'a> = &'a mut dyn Progress;
 
-/// Do `op` for `path`, and when it fails ask what next: try it again, leave
-/// this entry where it is (None), or give up with the error.
+/// Run `op` for `path`, asking on failure: retry, skip this entry (None), or
+/// give up with the error.
 pub(super) fn attempt<T>(path: &Path, report: Report<'_>, mut op: impl FnMut(Report<'_>) -> Result<T, Error>) -> Result<Option<T>, Error> {
     loop {
         match op(&mut *report) {
@@ -123,9 +120,9 @@ pub(super) fn attempt<T>(path: &Path, report: Report<'_>, mut op: impl FnMut(Rep
     }
 }
 
-/// The next entry of a listing and what kind it is, or None when reading it
-/// failed and the answer was to go on past it. Retry is taken as Skip here:
-/// the listing has moved on, and there is no asking it for the same entry.
+/// A listing's next entry and its kind, or None when reading it failed and the
+/// answer was to continue. Retry counts as Skip here: the listing has moved on,
+/// and cannot be asked for the same entry.
 pub(super) fn next_entry(dir: &Path, entry: Result<fs::DirEntry, Error>, report: Report<'_>) -> Result<Option<(fs::DirEntry, fs::FileType)>, Error> {
     match entry.and_then(|entry| entry.file_type().map(|file_type| (entry, file_type))) {
         Ok(pair) => Ok(Some(pair)),
@@ -136,16 +133,16 @@ pub(super) fn next_entry(dir: &Path, entry: Result<fs::DirEntry, Error>, report:
     }
 }
 
-/// Move by renaming, which only works within one filesystem. True if it did;
-/// the caller copies instead when it did not. Kept separate from move_path so
-/// a caller can get the instant moves out of the way before measuring the rest.
+/// Move by renaming, which only works within one filesystem. True if it worked;
+/// otherwise the caller copies instead. Separate from move_path so callers can
+/// do the instant moves before measuring the rest.
 pub fn rename_in_place(source: &Path, dest: &Path) -> bool {
     rename(source, dest).is_ok()
 }
 
-/// Bytes a transfer will move, for the progress bar to count against. A
-/// directory is walked; anything unreadable counts as nothing rather than
-/// failing the job, since this is only ever a denominator.
+/// Bytes a transfer will move, for the progress bar. Directories are walked;
+/// anything unreadable counts as nothing instead of failing the job, since this
+/// is only a denominator.
 pub fn measure(items: &[(PathBuf, PathBuf, bool)]) -> u64 {
     items
         .iter()
@@ -162,18 +159,18 @@ pub fn measure(items: &[(PathBuf, PathBuf, bool)]) -> u64 {
         .sum()
 }
 
-/// A filesystem that has not the room for what a job is about to write to it.
+/// A filesystem without room for what a job is about to write to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shortfall {
-    /// The directory written into, standing for its filesystem.
+    /// The target directory, standing for its filesystem.
     pub dir: PathBuf,
     pub needed: u64,
     pub free: u64,
 }
 
-/// What each of `items` will write, by where it goes, given `sizes` as
-/// `measure` counts them. A move within one filesystem renames rather than
-/// writes, so it needs no room - only a move to another one does.
+/// What each of `items` will write, by destination, given `sizes` as `measure`
+/// counts them. A move within one filesystem renames instead of writing, so it
+/// needs no room - only a move to another one does.
 pub fn writes(items: &[(PathBuf, PathBuf, bool)], sizes: &[u64], is_copy: bool) -> Vec<(PathBuf, u64)> {
     items
         .iter()
@@ -185,12 +182,12 @@ pub fn writes(items: &[(PathBuf, PathBuf, bool)], sizes: &[u64], is_copy: bool) 
         .collect()
 }
 
-/// The first filesystem among `writes` - each where something goes and its
-/// bytes - with less room than all that goes to it, before anything does.
-/// One that will not say how much room it has is taken to have enough: a
-/// copy that then fails asks about it as any failure does.
+/// The first filesystem among `writes` (each a destination and its bytes) with
+/// less room than all that goes to it, before anything is written. One that
+/// will not report its space is assumed to have enough: a copy that then fails
+/// is asked about like any failure.
 pub fn short_of_room(writes: &[(PathBuf, u64)]) -> Option<Shortfall> {
-    // Each filesystem written to, by a directory on it, and what it takes.
+    // Each target filesystem, keyed by a directory on it, and what goes there.
     let mut filesystems: Vec<(PathBuf, u64)> = Vec::new();
     for (dest, bytes) in writes {
         let Some(dir) = nearest_existing_dir(dest) else { continue };
@@ -205,8 +202,8 @@ pub fn short_of_room(writes: &[(PathBuf, u64)]) -> Option<Shortfall> {
     })
 }
 
-/// Whether `a` and `b` are on one filesystem: each as it is, or, when it is
-/// not there yet, the directory it would go into.
+/// Whether `a` and `b` share a filesystem: each as is, or, if not yet created,
+/// its parent directory.
 fn same_filesystem(a: &Path, b: &Path) -> bool {
     let on = |path: &Path| fs::symlink_metadata(path).ok().map(|_| path.to_path_buf()).or_else(|| nearest_existing_dir(path));
     let (Some(a), Some(b)) = (on(a), on(b)) else {
@@ -217,7 +214,7 @@ fn same_filesystem(a: &Path, b: &Path) -> bool {
         use std::os::unix::fs::MetadataExt;
         matches!((fs::symlink_metadata(&a), fs::symlink_metadata(&b)), (Ok(a), Ok(b)) if a.dev() == b.dev())
     }
-    // A drive letter, or a share, is a filesystem of its own.
+    // A drive letter or a share is its own filesystem.
     #[cfg(not(unix))]
     {
         let root = |path: &Path| path.components().next().map(|component| component.as_os_str().to_ascii_lowercase());
@@ -225,15 +222,15 @@ fn same_filesystem(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// True when copying `source` to `dest` would descend into what it is writing:
-/// a directory copied to somewhere inside itself. copy_dir_recursive creates
-/// the destination before it reads the source, so it then finds it, copies it,
-/// finds it again, and carries on until the path outgrows PATH_MAX - around a
-/// thousand levels, re-copying every file at each one.
+/// True when copying `source` to `dest` would descend into its own output: a
+/// directory copied inside itself. copy_dir_recursive creates the destination
+/// before reading the source, so it then finds it, copies it, finds it again,
+/// and so on until the path outgrows PATH_MAX - around a thousand levels,
+/// recopying every file at each.
 ///
 /// Paths are resolved first, so a destination reaching the source through a
-/// symlink counts. A symlink source does not: it is recreated as a link rather
-/// than walked, so it cannot recurse.
+/// symlink counts. A symlink source does not: it is recreated as a link, not
+/// walked, so it cannot recurse.
 pub fn copies_into_itself(source: &Path, dest: &Path) -> bool {
     if fs::symlink_metadata(source).map(|meta| meta.file_type().is_symlink()).unwrap_or(false) || !source.is_dir() {
         return false;
@@ -241,26 +238,26 @@ pub fn copies_into_itself(source: &Path, dest: &Path) -> bool {
 
     let resolve = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let source = resolve(source);
-    // The destination does not exist yet, so its parent is what can be resolved.
+    // The destination does not exist yet, so its parent is resolved.
     let dest = match (dest.parent(), dest.file_name()) {
         (Some(parent), Some(name)) => resolve(parent).join(name),
         _ => resolve(dest),
     };
-    // Component-wise, so "/x/subfoo" is not inside "/x/sub".
+    // By component, so "/x/subfoo" is not inside "/x/sub".
     dest.starts_with(&source)
 }
 
 pub fn copy_path(source: PathBuf, dest: PathBuf, is_dir: bool, report: Report<'_>) -> Result<Transfer, Error> {
     // Refused here as well as before the transfer starts, so no caller can
-    // reach the runaway however it assembles its paths.
+    // trigger the runaway however it builds its paths.
     if copies_into_itself(&source, &dest) {
         return Err(Error::new(ErrorKind::InvalidInput, t!("Cannot copy \"{path}\" into itself", path = source.display())));
     }
 
-    // A symlink is copied as the link itself, never as its target, matching
-    // cp -r. is_dir can't decide this: it comes from DirEntry::metadata(),
-    // which doesn't follow links, so a link to a directory arrives false here
-    // and would otherwise be handed to copy_file_content.
+    // A symlink is copied as the link itself, never its target, as cp -r does.
+    // is_dir cannot decide this: it comes from DirEntry::metadata(), which does
+    // not follow links, so a link to a directory arrives false here and would
+    // otherwise reach copy_file_content.
     let Some(metadata) = attempt(&source, report, |_| fs::symlink_metadata(&source))? else {
         return Ok(Transfer::Done);
     };
@@ -280,12 +277,11 @@ pub fn copy_path(source: PathBuf, dest: PathBuf, is_dir: bool, report: Report<'_
     Ok(outcome.into())
 }
 
-/// Where `source` is to be written, when `dest` may already be there: at
-/// `dest` itself, or beside it under a name of its own. A file or a link in
-/// the way is asked about; a directory is not - a directory is merged into
-/// it, and a file onto it fails, which is asked about as a failure. Err for
-/// how the entry came out without being written: left where it was, or the
-/// job stopped.
+/// Where to write `source` when `dest` may exist: at `dest` itself, or beside
+/// it under a new name. A file or link in the way is asked about; a directory
+/// is not - a directory merges into it, and a file onto it fails, asked about
+/// as a failure. Err for how the entry ended unwritten: skipped, or the job
+/// stopped.
 pub(super) fn settle_clash(source: &Path, dest: &Path, report: Report<'_>) -> Result<PathBuf, Outcome> {
     match dest.symlink_metadata() {
         Ok(existing) if !existing.is_dir() => {}
@@ -295,7 +291,7 @@ pub(super) fn settle_clash(source: &Path, dest: &Path, report: Report<'_>) -> Re
         Clash::Replace => Ok(dest.to_path_buf()),
         Clash::KeepBoth => Ok(free_name(dest)),
         Clash::Keep => {
-            // Counted as dealt with, so the bar still reaches the end.
+            // Counted as done, so the bar still reaches the end.
             let bytes = source.symlink_metadata().map_or(0, |metadata| if metadata.is_file() { metadata.len() } else { 0 });
             let carry_on = report.step(Step::Starting(source)) && report.step(Step::Advanced(bytes));
             Err(if carry_on { Outcome::Skipped } else { Outcome::Cancelled })
@@ -304,7 +300,7 @@ pub(super) fn settle_clash(source: &Path, dest: &Path, report: Report<'_>) -> Re
     }
 }
 
-/// Recreate a link, asking about it if that fails.
+/// Recreate a link, asking on failure.
 fn copy_link(source: &Path, dest: &Path, report: Report<'_>) -> Result<Outcome, Error> {
     let copied = attempt(source, report, |_| {
         clear_for_link(dest)?;
@@ -313,8 +309,8 @@ fn copy_link(source: &Path, dest: &Path, report: Report<'_>) -> Result<Outcome, 
     Ok(if copied.is_some() { Outcome::Done } else { Outcome::Skipped })
 }
 
-/// Copy a file, asking about it if that fails. A retry starts the file over:
-/// copy_file_content has cleared away what it wrote before failing.
+/// Copy a file, asking on failure. A retry starts the file over:
+/// copy_file_content has removed what it wrote before failing.
 fn copy_file(source: &Path, dest: &Path, report: Report<'_>) -> Result<Outcome, Error> {
     Ok(match attempt(source, report, |report| copy_file_content(source, dest, report))? {
         Some(Transfer::Done) => Outcome::Done,
@@ -323,7 +319,7 @@ fn copy_file(source: &Path, dest: &Path, report: Report<'_>) -> Result<Outcome, 
     })
 }
 
-/// Recreate a symlink at the destination, pointing where the original pointed.
+/// Recreate a symlink at the destination, with the original's target.
 #[cfg(unix)]
 fn copy_symlink(source: &Path, dest: &Path) -> Result<(), Error> {
     std::os::unix::fs::symlink(fs::read_link(source)?, dest)
@@ -333,25 +329,24 @@ fn copy_symlink(source: &Path, dest: &Path) -> Result<(), Error> {
 fn copy_symlink(source: &Path, dest: &Path) -> Result<(), Error> {
     let target = fs::read_link(source)?;
     // Windows picks the call by link kind, and creating one needs Developer
-    // Mode or elevation - the error surfaces to the user either way.
+    // Mode or elevation - the error reaches the user either way.
     if source.is_dir() { std::os::windows::fs::symlink_dir(target, dest) } else { std::os::windows::fs::symlink_file(target, dest) }
 }
 
-/// Copy a file's content, then its times and permissions - so a script or a
-/// program stays executable, and a move across filesystems leaves the file
-/// dated as it was. Setting them is allowed to fail: on a filesystem with no
-/// Unix permissions (ext4 to exFAT, say) it would, with EPERM, and the copy
-/// itself is still good.
+/// Copy a file's content, then its times and permissions - so scripts and
+/// programs stay executable, and a move across filesystems keeps the file's
+/// dates. Setting them may fail: on a filesystem without Unix permissions (ext4
+/// to exFAT, say) it does, with EPERM, and the copy is still good.
 ///
-/// The copy runs in COPY_CHUNK pieces so there is somewhere to report progress
-/// from and somewhere to notice a cancel. Each piece is still an io::copy, over
-/// a reader limited to the chunk rather than a buffer of our own, which is what
-/// keeps the platform's fast path - copy_file_range on Linux.
+/// The copy runs in COPY_CHUNK pieces, giving a place to report progress and
+/// notice a cancel. Each piece is still an io::copy, over a reader limited to
+/// the chunk instead of our own buffer, which keeps the platform's fast path -
+/// copy_file_range on Linux.
 fn copy_file_content(source: &Path, dest: &Path, report: Report<'_>) -> Result<Transfer, Error> {
-    // Links are recreated before this is reached, so what arrives here is the
-    // entry itself. A pipe or a device would block the worker in open() or
-    // read forever, out of reach of Esc. cp -R recreates them instead of
-    // reading them; short of doing that, refusing is what is safe.
+    // Links are recreated before this point, so what arrives is the entry
+    // itself. A pipe or device would block the worker in open() or read
+    // forever, beyond Esc's reach. cp -R recreates them instead of reading;
+    // short of that, refusing is safe.
     let metadata = fs::symlink_metadata(source)?;
     if !metadata.is_file() {
         return Err(not_regular(source));
@@ -368,14 +363,14 @@ fn copy_file_content(source: &Path, dest: &Path, report: Report<'_>) -> Result<T
     if !report.verify() {
         return write_beside(dest, &mut src_file, report, &finish, None);
     }
-    // The source hashed as it is read for the copy, so it is read once; the
-    // copy then read back and hashed on its own.
+    // The source is hashed while read for the copy, so it is read once; the
+    // copy is then read back and hashed separately.
     let hasher = std::cell::RefCell::new(sha2::Sha256::default());
     let mut hashing = Hashing { inner: src_file, hasher: &hasher };
     write_beside(dest, &mut hashing, report, &finish, Some(&|temp, report| read_back(temp, &hasher, report)))
 }
 
-/// A reader that hashes what passes through it.
+/// A reader hashing what passes through it.
 pub(super) struct Hashing<'a, R> {
     pub(super) inner: R,
     pub(super) hasher: &'a std::cell::RefCell<sha2::Sha256>,
@@ -389,11 +384,10 @@ impl<R: Read> Read for Hashing<'_, R> {
     }
 }
 
-/// Read a copy back, written whole beside where it goes, and say whether it
-/// holds what `source` hashed: Done when it does, an error when it does not.
-/// Flushed to the device first and its pages let go of, so what is read is
-/// what the device kept, not what the system still has in memory from
-/// writing it. Counted on the bar as the copy was.
+/// Read back a copy, written whole beside its target, and check it matches
+/// `source`'s hash: Done if so, an error if not. Flushed to the device and
+/// dropped from the page cache first, so the read sees what the device kept,
+/// not what memory still holds from writing. Counted on the bar like the copy.
 pub(super) fn read_back(temp: &Path, source: &std::cell::RefCell<sha2::Sha256>, report: Report<'_>) -> Result<Transfer, Error> {
     use sha2::Digest;
     let mut file = File::open(temp)?;
@@ -419,13 +413,13 @@ pub(super) fn read_back(temp: &Path, source: &std::cell::RefCell<sha2::Sha256>, 
     Ok(Transfer::Done)
 }
 
-/// Let go of what the system holds of `file` in memory, so the next read
-/// goes to the device. Where there is no saying so, the read may come from
-/// memory; the flush before it has still made the device take the bytes.
+/// Drop `file` from the page cache, so the next read goes to the device. Where
+/// that is impossible the read may come from memory; the preceding flush has
+/// still made the device take the bytes.
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
 fn forget_cached(file: &File) {
     use std::os::fd::AsRawFd;
-    // SAFETY: a valid descriptor, and advice the kernel is free to ignore.
+    // SAFETY: a valid descriptor, and advice the kernel may ignore.
     unsafe {
         libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
     }
@@ -434,7 +428,7 @@ fn forget_cached(file: &File) {
 #[cfg(target_vendor = "apple")]
 fn forget_cached(file: &File) {
     use std::os::fd::AsRawFd;
-    // SAFETY: a valid descriptor; reads through it then skip the cache.
+    // SAFETY: a valid descriptor; reads through it then bypass the cache.
     unsafe {
         libc::fcntl(file.as_raw_fd(), libc::F_NOCACHE, 1);
     }
@@ -443,31 +437,28 @@ fn forget_cached(file: &File) {
 #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_vendor = "apple")))]
 fn forget_cached(_file: &File) {}
 
-/// A look at a file written whole, before it takes its place: Done to let
-/// it, Cancelled or an error to throw it away.
+/// A check of a fully written file before it takes its place: Done to allow it,
+/// Cancelled or an error to discard it.
 pub(super) type Check<'a> = &'a dyn Fn(&Path, Report<'_>) -> Result<Transfer, Error>;
 
-/// Write what `reader` holds to `dest`, reporting each chunk as it goes, and
-/// `finish` the file - its times, its mode - before it takes its place.
-/// Generic, not a `dyn Read`, so a file copied from a file keeps the
-/// platform's fast path.
+/// Write `reader`'s content to `dest`, reporting each chunk, and `finish` the
+/// file (times, mode) before it takes its place. Generic, not `dyn Read`, so
+/// file-to-file copies keep the platform's fast path.
 ///
-/// The bytes go to a temporary beside the destination, and a rename puts
-/// them in place once they are all there. Only an overwrite, or a directory
-/// merged into another, finds something already at the destination; that
-/// file is somebody's, and writing straight over it would destroy it the
-/// moment the copy began. Where nothing is there, a file written under its
-/// own name would still be half a file whenever the copy stopped short of
-/// the end - fm84 quit partway, or killed - and would pass for a whole one.
-/// A temporary that is left behind is plainly not one.
+/// The bytes go to a temporary beside the destination, renamed into place once
+/// complete. Only an overwrite, or a merge into an existing directory, finds
+/// something at the destination; that file is somebody's, and writing over it
+/// directly would destroy it the moment the copy began. Where nothing is there,
+/// a file written under its final name would still be half a file whenever the
+/// copy stopped short - fm84 quit or killed - and would pass for a whole one. A
+/// leftover temporary plainly is not.
 ///
-/// `check`, when there is one, looks at the temporary once it is finished
-/// and before it takes its place: an error from it leaves nothing behind,
-/// as a failed write does.
+/// `check`, if given, inspects the finished temporary before it takes its
+/// place: an error leaves nothing behind, as a failed write does.
 pub(super) fn write_beside<R: Read + ?Sized>(dest: &Path, reader: &mut R, report: Report<'_>, finish: &dyn Fn(&File, &Path), check: Option<Check<'_>>) -> Result<Transfer, Error> {
     let replacing = dest.symlink_metadata().is_ok();
     let (temp, mut dst_file) = temp_beside(dest)?;
-    // What a failure or a cancel partway leaves: nothing, of ours.
+    // What a failure or cancel midway leaves: nothing of ours.
     let discard = |dst_file: File| {
         drop(dst_file);
         let _ = remove_file(&temp);
@@ -476,8 +467,8 @@ pub(super) fn write_beside<R: Read + ?Sized>(dest: &Path, reader: &mut R, report
         let copied = match io::copy(&mut (&mut *reader).take(COPY_CHUNK), &mut dst_file) {
             Ok(copied) => copied,
             Err(e) => {
-                // A read or write that failed partway - a full disk, a device
-                // gone. What was at the destination, if anything, is untouched.
+                // A read or write failing midway - a full disk, a lost device.
+                // Whatever was at the destination is untouched.
                 discard(dst_file);
                 return Err(e);
             }
@@ -505,20 +496,19 @@ pub(super) fn write_beside<R: Read + ?Sized>(dest: &Path, reader: &mut R, report
     }
 }
 
-/// Put a temporary, written whole, where it belongs: the one moment the
-/// destination changes, and it changes all at once - anything reading it sees
-/// the old bytes or the new ones. `replacing` says something was there when
-/// the writing began and may be written over. The temporary goes either way.
+/// Move a complete temporary into place: the one moment the destination
+/// changes, all at once - readers see the old bytes or the new. `replacing`
+/// says something was there when writing began and may be overwritten. The
+/// temporary goes either way.
 pub(crate) fn place(temp: &Path, dest: &Path, replacing: bool) -> Result<(), Error> {
     let placed = if replacing {
-        // A rename takes a link's place without following it, and in one
-        // step. Cleared first, the link was lost whenever the rename then
-        // failed; that is kept for where it refuses - Windows, over a link
-        // to a directory.
+        // A rename replaces a link without following it, in one step. Clearing
+        // it first lost the link whenever the rename then failed; that is kept
+        // for where the rename refuses - Windows, over a link to a directory.
         rename(temp, dest).or_else(|_| clear_link(dest).and_then(|()| rename(temp, dest)))
     } else if path_exists(dest) {
-        // Taken while the copy ran, and nobody said it could be replaced. A
-        // rename would replace it without a word.
+        // Taken during the copy, and nobody allowed replacing it. A rename
+        // would replace it silently.
         Err(Error::new(ErrorKind::AlreadyExists, t!("Destination already exists: {path}", path = dest.display())))
     } else {
         rename(temp, dest)
@@ -529,9 +519,9 @@ pub(crate) fn place(temp: &Path, dest: &Path, replacing: bool) -> Result<(), Err
     placed
 }
 
-/// Give a copy the access and modification times of what it was copied
-/// from, as cp -p and file managers do. Allowed to fail, like the permissions:
-/// some filesystems keep no such times, or will not take them from us.
+/// Give a copy its source's access and modified times, as cp -p and file
+/// managers do. May fail, like permissions: some filesystems keep no such
+/// times, or refuse ours.
 pub(super) fn keep_times(dest: &File, metadata: &fs::Metadata) {
     let mut times = fs::FileTimes::new();
     if let Ok(modified) = metadata.modified() {
@@ -543,9 +533,9 @@ pub(super) fn keep_times(dest: &File, metadata: &fs::Metadata) {
     let _ = dest.set_times(times);
 }
 
-/// keep_times for a directory, once everything is inside it - each file
-/// copied in moves its modification time on. Opening a directory to set them
-/// fails on Windows, which only costs the times.
+/// keep_times for a directory, once everything is inside - each copied file
+/// changes its modified time. Opening a directory to set them fails on Windows,
+/// which only loses the times.
 pub(super) fn keep_dir_times(dest: &Path, metadata: &fs::Metadata) {
     if let Ok(dir) = File::open(dest) {
         keep_times(&dir, metadata);
@@ -570,9 +560,9 @@ fn copy_dir_recursive(source: &Path, dest: &Path, report: Report<'_>) -> Result<
         let dest_path = dest.join(entry.file_name());
 
         // file_type() describes the entry itself; is_dir() would follow the
-        // link, copying the target's contents - and a link pointing at an
-        // ancestor recurses until the path outgrows PATH_MAX. cp -r recreates
-        // the link, so do the same.
+        // link, copying the target's contents - and a link to an ancestor
+        // recurses until the path outgrows PATH_MAX. cp -r recreates the link,
+        // so do that.
         let outcome = if file_type.is_dir() {
             copy_dir_recursive(&entry_path, &dest_path, &mut *report)?
         } else {
@@ -590,8 +580,7 @@ fn copy_dir_recursive(source: &Path, dest: &Path, report: Report<'_>) -> Result<
     }
 
     // Last, once everything is inside: a read-only directory given its mode
-    // first would refuse the files being copied into it. Allowed to fail, as
-    // for files.
+    // first would refuse the files copied into it. May fail, as for files.
     if let Ok(metadata) = fs::metadata(source) {
         keep_dir_times(dest, &metadata);
         let _ = fs::set_permissions(dest, metadata.permissions());
@@ -599,16 +588,15 @@ fn copy_dir_recursive(source: &Path, dest: &Path, report: Report<'_>) -> Result<
     Ok(if skipped { Outcome::Skipped } else { Outcome::Done })
 }
 
-/// Move `source` to `dest`. Where something is already at `dest`, it goes
-/// by way of move_across: a file in the way is asked about, and a directory
-/// moved onto a directory is merged into it - a rename cannot replace a
-/// directory that holds anything, so that goes entry by entry.
+/// Move `source` to `dest`. Where `dest` exists it goes through move_across: a
+/// file in the way is asked about, and a directory onto a directory is merged -
+/// a rename cannot replace a non-empty directory, so that goes entry by entry.
 pub fn move_path(source: PathBuf, dest: PathBuf, report: Report<'_>) -> Result<Transfer, Error> {
     if path_exists(&dest) {
         return Ok(move_across(&source, &dest, report)?.into());
     }
 
-    // Try rename first (fast, same filesystem)
+    // Try a rename first (fast, same filesystem).
     let renamed = attempt(&source, report, |_| match rename(&source, &dest) {
         Ok(()) => Ok(true),
         Err(e) if is_cross_device(&e) => Ok(false),
@@ -620,20 +608,20 @@ pub fn move_path(source: PathBuf, dest: PathBuf, report: Report<'_>) -> Result<T
     }
 }
 
-/// Move what one rename could not: across filesystems, or into a directory
-/// already there. Entry by entry, each source removed only once its copy is
-/// whole - so a skip, a cancel or an error partway leaves every entry either
-/// moved or where it was, and never gone from both. A directory with anything
-/// skipped inside stays behind, holding what was not moved.
+/// Move what one rename could not: across filesystems, or into an existing
+/// directory. Entry by entry, each source removed only once its copy is
+/// complete - so a skip, cancel or error midway leaves every entry either moved
+/// or in place, never lost from both. A directory with skipped contents stays
+/// behind, holding them.
 fn move_across(source: &Path, dest: &Path, report: Report<'_>) -> Result<Outcome, Error> {
     let Some(metadata) = attempt(source, report, |_| fs::symlink_metadata(source))? else {
         return Ok(Outcome::Skipped);
     };
-    // Another name for the very same file - a hard link to it. It is there
-    // already, so what is left of the move is to take away the name it had,
-    // as mv does. A rename between the two would report success and do
-    // nothing, leaving the source where it was and its directory refusing to
-    // go as not empty. Nothing would be written over, so nothing is asked.
+    // Another name for the very same file - a hard link. It is already there,
+    // so the move only needs to remove the old name, as mv does. A rename
+    // between the two would report success and do nothing, leaving the source
+    // in place and its directory refusing removal as non-empty. Nothing would
+    // be overwritten, so nothing is asked.
     if !metadata.is_dir() && is_same_entry(source, dest) {
         let bytes = if metadata.is_file() { metadata.len() } else { 0 };
         if !report.step(Step::Starting(source)) || !report.step(Step::Advanced(bytes)) {
@@ -643,8 +631,8 @@ fn move_across(source: &Path, dest: &Path, report: Report<'_>) -> Result<Outcome
         return Ok(if removed.is_some() { Outcome::Done } else { Outcome::Skipped });
     }
 
-    // Asked first, since the rename below would replace it without a word -
-    // and asked where to: over it, or beside it.
+    // Asked first, since the rename below would replace it silently - and asked
+    // where: over it, or beside it.
     let dest = if metadata.is_dir() {
         dest.to_path_buf()
     } else {
@@ -655,10 +643,10 @@ fn move_across(source: &Path, dest: &Path, report: Report<'_>) -> Result<Outcome
     };
     let dest = dest.as_path();
 
-    // Within one filesystem - merging into a directory already there - a
-    // rename does it at once: a file replaces the one in the way, and a
-    // directory goes whole when nothing is in its way. Across filesystems it
-    // fails at once, and costs nothing to try.
+    // Within one filesystem - merging into an existing directory - a rename
+    // does it at once: a file replaces the one in the way, and a directory
+    // moves whole when nothing blocks it. Across filesystems it fails at once,
+    // costing nothing to try.
     if rename(source, dest).is_ok() {
         if !metadata.is_dir() {
             let bytes = if metadata.file_type().is_symlink() { 0 } else { metadata.len() };
@@ -706,16 +694,16 @@ fn move_across(source: &Path, dest: &Path, report: Report<'_>) -> Result<Outcome
     Ok(if removed.is_some() { Outcome::Done } else { Outcome::Skipped })
 }
 
-/// A directory itself, not a link to one.
+/// A real directory, not a link to one.
 fn is_real_dir(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|metadata| metadata.is_dir())
 }
 
-/// Where each source goes when copied or moved to `destination`, read the
-/// way cp and mv read it. Into a directory that is there, or one named with a
-/// separator on the end (`names_dir`), each goes under its own name. Anything
-/// else is the new path of the one source being copied - several cannot all
-/// take one name - and the directory it would go in has to be there.
+/// Each source's destination when copied or moved to `destination`, as cp and
+/// mv read it. Into an existing directory, or one named with a trailing
+/// separator (`names_dir`), each goes under its own name. Anything else is the
+/// single source's new path - several cannot share one name - and its parent
+/// directory must exist.
 pub fn transfer_targets(sources: &[(PathBuf, bool)], destination: &Path, names_dir: bool) -> Result<Vec<(PathBuf, PathBuf, bool)>, String> {
     if destination.is_dir() {
         return Ok(sources.iter().map(|(source, is_dir)| (source.clone(), destination.join(source.file_name().unwrap_or_default()), *is_dir)).collect());
@@ -733,13 +721,13 @@ pub fn transfer_targets(sources: &[(PathBuf, bool)], destination: &Path, names_d
     }
 }
 
-/// What a copy or move would write over, checked for every item before any
-/// is started - bailing out partway would leave some done and the rest not.
-/// Returns the destinations already taken, for the caller to ask about or
-/// refuse. What no answer could make safe is an error instead: an item onto
-/// itself, which overwriting would empty before reading; a directory into
-/// itself, which never ends; and a file and a directory in each other's
-/// place, where replacing would throw away a whole tree.
+/// What a copy or move would overwrite, checked for every item before any
+/// starts - bailing out midway would leave some done and others not. Returns
+/// the taken destinations, for the caller to ask about or refuse. What no
+/// answer could make safe is an error instead: an item onto itself, which
+/// overwriting would empty before reading; a directory into itself, which never
+/// ends; and a file and a directory in each other's place, where replacing
+/// would discard a whole tree.
 pub fn check_destinations(items: &[(PathBuf, PathBuf, bool)]) -> Result<Vec<PathBuf>, String> {
     let mut taken = Vec::new();
     for (source, dest, _) in items {
@@ -764,9 +752,9 @@ pub fn check_destinations(items: &[(PathBuf, PathBuf, bool)]) -> Result<Vec<Path
     Ok(taken)
 }
 
-/// True for the error a rename gives across filesystems: EXDEV on Unix,
-/// ERROR_NOT_SAME_DEVICE on Windows. By kind rather than number - the two are
-/// 18 and 17, and 17 on Unix is EEXIST, which is no reason to copy anything.
+/// True for a rename's cross-filesystem error: EXDEV on Unix,
+/// ERROR_NOT_SAME_DEVICE on Windows. Matched by kind, not number - they are 18
+/// and 17, and 17 on Unix is EEXIST, which is no reason to copy.
 pub(super) fn is_cross_device(error: &Error) -> bool {
     error.kind() == ErrorKind::CrossesDevices
 }

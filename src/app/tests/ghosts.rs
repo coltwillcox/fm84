@@ -1,5 +1,5 @@
-//! Alt+Shift+G: the files nobody has touched in years, fed to the panel
-//! faded, oldest first, nothing chosen.
+//! Alt+Shift+G: files untouched for years, fed to the panel faded, oldest
+//! first, none selected.
 
 use super::*;
 use std::time::{Duration, Instant, SystemTime};
@@ -29,7 +29,7 @@ fn files_untouched_for_years_are_fed_as_ghosts() {
     let year = Duration::from_secs(365 * 24 * 60 * 60);
     aged(&dir.join("old/attic/letter.txt"), year * 9, year * 10);
     aged(&dir.join("old/tax-2019.pdf"), year * 3, year * 5);
-    // Read last month, if written long ago: not forgotten.
+    // Read last month, though written long ago: not forgotten.
     aged(&dir.join("old/read.txt"), year / 12, year * 6);
     // Written last month, whatever the access time says.
     aged(&dir.join("written.txt"), year * 6, year / 12);
@@ -49,7 +49,7 @@ fn files_untouched_for_years_are_fed_as_ghosts() {
     assert_eq!(feed, [std::path::Path::new("old/attic/letter.txt"), std::path::Path::new("old/tax-2019.pdf")]);
     assert!(app_state.left.selected.is_empty(), "nothing chosen for F8");
 
-    // None to find: said, and the panel left as it was.
+    // None found: said so, and the panel is left alone.
     std::fs::remove_dir_all(dir.join("old")).unwrap();
     app_state.left.flat = None;
     app_state.reload_panel(Side::Left, None);

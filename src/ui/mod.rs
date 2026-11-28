@@ -1,5 +1,5 @@
-//! Drawing: the screen laid out from top to bottom, the styles everything is
-//! drawn in, and the cursor placed once a frame is done.
+//! Drawing: the screen laid out top to bottom, the shared styles, and the
+//! cursor placed once a frame is done.
 
 use crate::app::{AppState, AttributeKind, AttributesForm, BranchList, Dialog, Drawn, FindFiles, PromptKind, Screen, Side, TextInput, TransferKind};
 use crate::constants::*;
@@ -43,7 +43,7 @@ pub use self::help::*;
 pub use self::tree::tree_prefix;
 use self::{animation::*, bars::*, checksums::*, dossier::*, minimap::*, null_modem::*, options_popup::*, outrun::*, panels::*, popups::*, screens::*, scroll_bars::*, share::*, spans::*, tree::*};
 
-// The styles used throughout rendering, from whichever palette is showing.
+// The styles used throughout rendering, from the current palette.
 fn style_border() -> Style {
     Style::new().fg(palette().border)
 }
@@ -62,13 +62,13 @@ fn style_dir() -> Style {
 fn style_dir_dark() -> Style {
     Style::new().fg(palette().directory_dark)
 }
-/// What a key is drawn in, beside what it does.
+/// The style of a key, beside its action.
 fn style_key() -> Style {
     style_columns().add_modifier(Modifier::BOLD)
 }
 
-/// Names of keys that stand alone, as the languages write them. Chords,
-/// F-keys and letters are told by their shape instead.
+/// Standalone key names, as the languages write them. Chords, F-keys and
+/// letters are recognised by shape instead.
 const KEY_NAMES: [&str; 27] = [
     "Tab",
     "Esc",
@@ -99,20 +99,19 @@ const KEY_NAMES: [&str; 27] = [
     "PgDn",
 ];
 
-/// Whether a word is a key: a chord, which has a `+` in it in any language
-/// (Ctrl+F, Strg+F, +/-); an F-key, or several (F3/Shift+F3); a letter or a
-/// sign alone (X, [N], =, *); or a key's name.
+/// Whether a word is a key: a chord, containing `+` in any language (Ctrl+F,
+/// Strg+F, +/-); one or more F-keys (F3/Shift+F3); a lone letter or sign (X,
+/// `[N]`, =, *); or a key name.
 fn is_key(word: &str) -> bool {
     let mut characters = word.chars();
     let (first, second) = (characters.next(), characters.next());
     word.contains('+') || (first == Some('F') && second.is_some_and(|c| c.is_ascii_digit())) || (second.is_none() && first.is_some_and(|c| c.is_ascii_uppercase() || "=*".contains(c))) || KEY_NAMES.contains(&word)
 }
 
-/// A row of keys and what each does, as the popups give them: `Enter - Save
-/// Esc - Cancel`, two spaces or more between one and the next. Before the
-/// dash is the key. A part with no dash is a key only as far as its words
-/// look like one - `Del Delete`, `→ ← Copy` - and otherwise is all words,
-/// as `Type to narrow` is.
+/// A row of key hints as popups give them, such as `Enter - Save` and `Esc -
+/// Cancel` separated by two or more spaces. The key comes before the dash. A
+/// part without a dash is a key only as far as its words look like keys - `Del
+/// Delete`, `→ ← Copy` - and otherwise all words, like `Type to narrow`.
 fn key_hints(text: &str) -> Line<'static> {
     let mut spans = Vec::new();
     let mut rest = text;
@@ -124,7 +123,7 @@ fn key_hints(text: &str) -> Line<'static> {
         let key_len = match part.find(" - ") {
             Some(at) => at,
             None => {
-                // Leading words that look like keys, with something after them.
+                // Leading key-like words, with something after them.
                 let mut taken = 0;
                 for word in part.split_inclusive(' ') {
                     let bare = word.trim_end();
@@ -133,7 +132,8 @@ fn key_hints(text: &str) -> Line<'static> {
                     }
                     taken += word.len();
                 }
-                // Every word one - `Del Delete` - and the last is what it does.
+                // All words key-like - `Del Delete` - and the last is the
+                // action.
                 let taken = if taken >= part.len() { part.trim_end().rfind(' ').unwrap_or(0) } else { taken };
                 part[..taken].trim_end().len()
             }
@@ -153,10 +153,10 @@ fn key_hints(text: &str) -> Line<'static> {
     Line::from(spans)
 }
 
-// A field being typed into, wherever it is: the colours of a name being
-// renamed in a panel, so every one reads the same and stands out from what is
-// around it. The cell the cursor is on carries a mark, for show_cursor to
-// put the terminal's cursor there - or, for Classic, to reverse it.
+// A field being typed into, wherever it is: the colours of a panel rename, so
+// every field reads the same and stands out. The cursor's cell carries a mark,
+// for show_cursor to put the terminal cursor there - or, for Classic, to
+// reverse it.
 fn style_input() -> Style {
     Style::new().fg(palette().selected_foreground).bg(palette().rename_background).add_modifier(Modifier::BOLD)
 }
@@ -164,30 +164,30 @@ fn style_input_cursor() -> Style {
     style_input().add_modifier(FIELD_CURSOR)
 }
 
-// Where the cursor is, marked on its cell as it is drawn: a field's, and the
-// editor's. Each field draws its own text in its own place - centred in a
-// popup, after a label, scrolled - and the mark finds the cell wherever that
-// put it. Two modifiers nothing else draws with, both taken off again before
-// the frame reaches the terminal, where they would make text blink.
+// The cursor's position, marked on its cell as drawn: a field's, and the
+// editor's. Each field draws its text in its own place - centred in a popup,
+// after a label, scrolled - and the mark finds the cell wherever it landed. Two
+// otherwise unused modifiers, both removed before the frame reaches the
+// terminal, where they would make text blink.
 const FIELD_CURSOR: Modifier = Modifier::SLOW_BLINK;
 const EDITOR_CURSOR: Modifier = Modifier::RAPID_BLINK;
 fn style_selection() -> Style {
     Style::new().bg(palette().selected_background_inactive)
 }
-// The other matches of a search. Marked rather than coloured, so it reads in
-// every theme and leaves the syntax colours underneath alone.
+// A search's other matches. Marked instead of coloured, so it reads in every
+// theme and leaves syntax colours alone.
 fn style_match() -> Style {
     Style::new().add_modifier(Modifier::UNDERLINED | Modifier::BOLD)
 }
 
-/// Draw a frame. The frame only reads the state: what it drew, and where,
-/// goes into a `Drawn` of its own, taken out of the state while it draws and
-/// put back after for the keys and the mouse to read; and what it worked out
-/// the state should take on - scrolls kept in range, strips laid out - comes
-/// back as `Settled`, applied once it is done.
+/// Draw a frame. Drawing only reads the state: what it drew, and where, goes
+/// into its own `Drawn`, taken from the state during drawing and returned after
+/// for keys and mouse to read; and what it decided the state should become -
+/// scrolls clamped, strips laid out - comes back as `Settled`, applied
+/// afterwards.
 pub fn render_ui<B: Backend>(terminal: &mut Terminal<B>, app_state: &mut AppState) {
     let mut drawn = std::mem::take(&mut app_state.drawn);
-    // Update cached clock
+    // Update the cached clock.
     let current_time = match app_state.options.clock {
         Clock::Hours24 => Local::now().format(" %H:%M:%S ").to_string(),
         Clock::Hours12 => Local::now().format(" %I:%M:%S %p ").to_string(),
@@ -208,23 +208,23 @@ pub fn render_ui<B: Backend>(terminal: &mut Terminal<B>, app_state: &mut AppStat
     settled.apply(app_state);
 }
 
-/// What a frame worked out that the state takes on after it - a scroll kept
-/// to what the room allows, now the room is known. Drawing only reads the
-/// state; this is how what it found goes back.
+/// What a frame decided the state should become - a scroll clamped to the
+/// now-known room. Drawing only reads the state; this is how its findings
+/// return.
 #[derive(Default)]
 struct Settled {
-    /// F1's list, kept to its room, so a screen that has grown does not
-    /// leave the keys scrolling through lines past the end.
+    /// F1's list clamped to its room, so a grown screen does not leave the keys
+    /// scrolling past the end.
     help_scroll: Option<usize>,
-    /// The open popup's list - checksums, a sync plan or a multi-rename:
-    /// the rows it had room for, and its scroll kept to them.
+    /// The open popup's list - checksums, a sync plan or a multi-rename: the
+    /// rows that fit, and its scroll clamped to them.
     popup_list: Option<(usize, usize)>,
-    /// The diff's scroll, kept so the last row stays at the bottom.
+    /// The diff's scroll, clamped so the last row stays at the bottom.
     diff_scroll: Option<usize>,
-    /// The editor's scroll down and across, kept with the cursor in view.
+    /// The editor's vertical and horizontal scroll, keeping the cursor visible.
     editor_scroll: Option<(usize, usize)>,
-    /// The drive strips and the tab strips, left then right, as laid out:
-    /// which items they show, and where each was drawn.
+    /// The drive and tab strips, left then right, as laid out: which items
+    /// show, and where each was drawn.
     strips: Option<([Strip; 2], [Strip; 2])>,
 }
 
@@ -257,7 +257,7 @@ impl Settled {
     }
 }
 
-/// Turbo's scanlines: every other row of `area` dimmed, as a CRT draws.
+/// Turbo's scanlines: every other row of `area` dimmed, as on a CRT.
 fn scanlines(f: &mut ratatui::Frame<'_>, area: Rect) {
     let buffer = f.buffer_mut();
     for y in (area.top()..area.bottom()).skip(1).step_by(2) {
@@ -268,8 +268,8 @@ fn scanlines(f: &mut ratatui::Frame<'_>, area: Rect) {
 }
 
 /// The strokes of a light or rounded line character: up, down, left, right.
-/// None for anything else - text, and the scroll bars' thumbs, which are
-/// drawn in other lines and stay where they are.
+/// None for anything else - text, and scroll bar thumbs, drawn in other lines
+/// and left alone.
 fn strokes(symbol: &str) -> Option<[bool; 4]> {
     Some(match symbol {
         "─" => [false, false, true, true],
@@ -287,11 +287,10 @@ fn strokes(symbol: &str) -> Option<[bool; 4]> {
     })
 }
 
-/// F11's Outer frame off: the line around the screen taken out of `area`'s
-/// outermost cells, whatever drew it. Only the strokes running along the
-/// edge go - a line inside that met the frame, as the path bar's does with
-/// `├`, still runs out to the side - and whatever is written on the frame,
-/// the title, the clock, the F-keys, stays where it is.
+/// F11's Outer frame off: the line around the screen removed from `area`'s
+/// outermost cells, whatever drew it. Only strokes along the edge go - an inner
+/// line meeting the frame, as the path bar's `├` does, still runs out to the
+/// side - and whatever is written on the frame (title, clock, F-keys) stays.
 fn drop_outer_frame(f: &mut ratatui::Frame<'_>, area: Rect) {
     if area.width < 2 || area.height < 2 {
         return;
@@ -320,13 +319,12 @@ fn drop_outer_frame(f: &mut ratatui::Frame<'_>, area: Rect) {
     }
 }
 
-/// Show the cursor where the frame marked it. A field's wins over the
-/// editor's, as a prompt over the editor is where the typing goes; and the
-/// editor's shows only with nothing over it, as a question such as Save
-/// changes? takes the keys while the editor stays in sight. As Classic
-/// has it, each marked cell is drawn reversed instead and the terminal's own
-/// cursor stays hidden - as it does under a running job or an error, which
-/// take the keys from whatever is behind them.
+/// Show the cursor where the frame marked it. A field's wins over the editor's,
+/// since a prompt over the editor is where typing goes; and the editor's shows
+/// only with nothing over it, since a question like Save changes? takes the
+/// keys while the editor stays visible. For Classic, each marked cell is
+/// reversed instead and the terminal cursor stays hidden - as under a running
+/// job or an error, which take the keys.
 fn show_cursor(f: &mut ratatui::Frame<'_>, app_state: &AppState) {
     let classic = app_state.options.cursor == crate::options::CursorShape::Classic;
     let buffer = f.buffer_mut();
@@ -334,11 +332,10 @@ fn show_cursor(f: &mut ratatui::Frame<'_>, app_state: &AppState) {
     for y in buffer.area.top()..buffer.area.bottom() {
         for x in buffer.area.left()..buffer.area.right() {
             let cell = &mut buffer[(x, y)];
-            // Past the end of what is typed, the cell takes the colour of the
-            // one after it - the rest of a field padded out to its width, or
-            // whatever the field ends against - so the text does not look a
-            // character longer than it is. Classic's block is the cursor
-            // itself, and keeps the field's colour.
+            // Past the end of the text, the cell takes the colour of the next
+            // one - the field's padding, or whatever the field ends against -
+            // so the text does not look a character longer. Classic's block is
+            // the cursor itself, and keeps the field's colour.
             if cell.modifier.contains(crate::app::PAST_END) {
                 cell.modifier.remove(crate::app::PAST_END);
                 if !classic && x + 1 < buffer.area.right() {
@@ -346,9 +343,9 @@ fn show_cursor(f: &mut ratatui::Frame<'_>, app_state: &AppState) {
                     buffer[(x, y)].set_bg(after);
                 }
             }
-            // The last character typed, with the cursor past it: the
-            // terminal's cursor goes in the cell after - however wide this
-            // one is - on whatever the field ends against.
+            // The last typed character, with the cursor past it: the terminal
+            // cursor goes in the next cell, however wide this one is, on
+            // whatever the field ends against.
             let cell = &mut buffer[(x, y)];
             if cell.modifier.contains(crate::app::CURSOR_AFTER) {
                 cell.modifier.remove(crate::app::CURSOR_AFTER);
@@ -381,9 +378,9 @@ fn show_cursor(f: &mut ratatui::Frame<'_>, app_state: &AppState) {
     }
 }
 
-/// The screen, top to bottom: the top bar, the path bar, the panels (or the
-/// viewer, the editor, the diff), the status bar and the key bar. Popups are
-/// placed by it too, over the panels and no taller than them.
+/// The screen, top to bottom: top bar, path bar, panels (or viewer, editor,
+/// diff), status bar and key bar. It places popups too, over the panels and no
+/// taller.
 fn screen_layout(area: Rect) -> std::rc::Rc<[Rect]> {
     Layout::default()
         .direction(Direction::Vertical)
@@ -397,7 +394,7 @@ fn draw_frame(f: &mut ratatui::Frame<'_>, app_state: &AppState, drawn: &mut Draw
         let area = f.area();
         paint_background(f, area);
 
-        // Guard against terminal too small to render
+        // Guard against a terminal too small to render.
         if area.height < 10 || area.width < 30 {
             let msg = Paragraph::new(t!("Terminal too small")).alignment(Alignment::Center).style(style_title());
             let y = area.height / 2;
@@ -407,14 +404,14 @@ fn draw_frame(f: &mut ratatui::Frame<'_>, app_state: &AppState, drawn: &mut Draw
             return settled;
         }
 
-        // The POST screen has the whole screen too, while fm84 starts.
+        // The POST screen takes the whole screen too, during startup.
         if let Some(post) = &app_state.post {
             render_post(f, area, post);
             return settled;
         }
 
-        // The night drive has the whole screen, drawn as Turbo draws when
-        // it is on; the panels are left as they were, for the next key.
+        // The night drive takes the whole screen, drawn as Turbo draws when on;
+        // the panels stay as they were, for the next key.
         if let Some(started) = app_state.night_drive {
             let turbo = crate::display::turbo();
             let frame = (started.elapsed().as_millis() / 100) as u64;
@@ -437,7 +434,7 @@ fn draw_frame(f: &mut ratatui::Frame<'_>, app_state: &AppState, drawn: &mut Draw
         };
         drawn.branch_hits = render_path_bar(f, chunks_main[1], app_state, going_to);
         drawn.path_bar_area = chunks_main[1];
-        // Only the viewer and the editor have bars, and they put theirs back.
+        // Only the viewer and editor have bars, and they put theirs back.
         drawn.scroll_bars.clear();
         drawn.minimap = None;
         match app_state.screen {
@@ -471,15 +468,16 @@ fn draw_frame(f: &mut ratatui::Frame<'_>, app_state: &AppState, drawn: &mut Draw
         }
         render_fkey_bar(f, chunks_main[4], app_state, drawn);
         render_detail(f, chunks_main[4].inner(Margin { vertical: 0, horizontal: 2 }), app_state);
-        // Before the popups, which keep their own frames wherever they sit.
+        // Before the popups, which keep their own frames wherever they are.
         if !app_state.options.outer_frame {
             drop_outer_frame(f, area);
         }
 
-        // The rename field, the prompt and the drive picker are drawn where
-        // they sit, in the panel, the status bar and the drive strip - and so
-        // is the replace question, under the match it is asking about.
-        // What is under the popups, for one opening to be wiped in over it.
+        // The rename field, prompt and drive picker are drawn in place - in the
+        // panel, status bar and drive strip - as is the replace question, under
+        // its match.
+        //
+        // What lies under the popups, for a new one to wipe in over.
         let under_popups = app_state.options.animation.then(|| f.buffer_mut().clone());
         let mut find_files_page = None;
         let mut attribute_rows = Vec::new();
@@ -551,8 +549,8 @@ fn draw_frame(f: &mut ratatui::Frame<'_>, app_state: &AppState, drawn: &mut Draw
         }
         drawn.attribute_rows = attribute_rows;
         drawn.branch_rows = branch_rows;
-        // Over everything: a job, which holds the keys while it runs, or an
-        // error, which holds them until it is put away.
+        // Over everything: a job, which holds the keys while running, or an
+        // error, which holds them until dismissed.
         if app_state.workers.job.is_some() {
             render_transfer_popup(f, area, app_state);
         } else if let Some(message) = &app_state.error {
@@ -565,28 +563,28 @@ fn draw_frame(f: &mut ratatui::Frame<'_>, app_state: &AppState, drawn: &mut Draw
     settled
 }
 
-/// A path's last component, lossy where it has to be and with anything that
-/// would reach the terminal taken out of it.
+/// A path's last component, lossy where needed, with anything that would reach
+/// the terminal removed.
 fn shown_name(path: &std::path::Path) -> String {
     path.file_name().map(|name| printable_name(&name.to_string_lossy())).unwrap_or_default()
 }
 
-/// Fill an area with the theme's background, when F11 has it painted. Cells
-/// drawn over it keep it unless they set their own.
+/// Fill an area with the theme's background, when F11 paints it. Cells drawn
+/// over it keep it unless they set their own.
 fn paint_background(f: &mut ratatui::Frame<'_>, area: Rect) {
     if let Some(background) = crate::display::background() {
         f.render_widget(Block::new().style(Style::new().bg(background)), area);
     }
 }
 
-/// Blank an area for a popup to draw on. Clear alone would hand it back to
-/// the terminal's background, showing through a painted theme.
+/// Blank an area for a popup. Clear alone would revert to the terminal's
+/// background, showing through a painted theme.
 fn clear(f: &mut ratatui::Frame<'_>, area: Rect) {
     f.render_widget(Clear, area);
     paint_background(f, area);
 }
 
-/// A `width` x `height` area in the middle of `area`, shrunk to fit inside it.
+/// A `width` x `height` area centred in `area`, shrunk to fit inside it.
 fn centered(area: Rect, width: usize, height: usize) -> Rect {
     let width = width.min(area.width as usize) as u16;
     let height = height.min(area.height as usize) as u16;

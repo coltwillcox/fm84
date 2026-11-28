@@ -1,5 +1,5 @@
-//! What an archive holds, read once into a tree that can be listed a
-//! directory at a time.
+//! An archive's contents, read once into a tree listable one directory at a
+//! time.
 
 use super::{Kind, open, sevenz_error, tar_reader, zip_error};
 use std::collections::HashMap;
@@ -14,29 +14,29 @@ pub enum EntryKind {
     File,
     /// A symbolic link. Listed and recreated as one, never followed.
     Link,
-    /// A tar entry that is another name for one before it.
+    /// A tar entry that is another name for an earlier one.
     HardLink,
-    /// A device, a pipe: nothing to read out of the archive.
+    /// A device or pipe: nothing to read from the archive.
     Other,
 }
 
 #[derive(Clone, Debug)]
 pub struct Entry {
-    /// Where it is, from the archive's root.
+    /// Its path from the archive's root.
     pub path: PathBuf,
     pub kind: EntryKind,
     pub size: u64,
     pub modified: Option<SystemTime>,
     pub mode: Option<u32>,
-    /// `user:group`, which a tar keeps and a zip does not.
+    /// `user:group`, which a tar stores and a zip does not.
     pub owner: Option<String>,
-    /// Where a link points: as written for a symbolic link, from the root for
-    /// a hard link. A zip keeps a link's target as its contents, so it is
-    /// only known once read.
+    /// A link's target: as written for a symlink, from the root for a hard
+    /// link. A zip stores a link's target as its contents, so it is known only
+    /// once read.
     pub link: Option<PathBuf>,
-    /// Which entry of the archive it is: the index in a zip, the count from
-    /// the start in a tar. None for a directory only implied by the names
-    /// under it, which has no entry of its own.
+    /// Which archive entry it is: the index in a zip, the count from the start
+    /// in a tar. None for a directory only implied by names under it, which has
+    /// no entry of its own.
     pub position: Option<usize>,
     pub encrypted: bool,
 }
@@ -78,30 +78,29 @@ pub struct Index {
     pub kind: Kind,
     entries: Vec<Entry>,
     by_path: HashMap<PathBuf, usize>,
-    /// What each directory holds, by entry; the root is the empty path.
+    /// Each directory's entries; the root is the empty path.
     children: HashMap<PathBuf, Vec<usize>>,
-    /// Entries left out: a name that would reach outside the archive - with
-    /// `..` in it, or a drive - or one that would have to be written through
-    /// a link, or over a directory with a file.
+    /// Entries left out: names that would escape the archive (with `..` or a
+    /// drive), or that would be written through a link or over a directory with
+    /// a file.
     pub refused: usize,
-    /// For a git commit, the object each file is, by its position.
+    /// For a git commit, each file's object, by position.
     objects: Vec<String>,
-    /// For the trash, where each file's bytes are, by its position.
+    /// For the trash, where each file's bytes are, by position.
     real: Vec<PathBuf>,
-    /// For the trash, what the system knows each thing in it by, by the
-    /// name it is listed under.
+    /// For the trash, each item's system id, by its listed name.
     trashed: HashMap<PathBuf, std::ffi::OsString>,
-    /// For a .deb or an .iso, where each file's bytes are, by its position.
+    /// For a .deb or .iso, where each file's bytes are, by position.
     pieces: Vec<Piece>,
 }
 
-/// Where in a .deb or an .iso a file is.
+/// Where a file is in a .deb or .iso.
 #[derive(Debug)]
 pub enum Piece {
-    /// These pieces of the archive file, one after another.
+    /// These extents of the archive file, in order.
     Spans(Vec<(u64, u64)>),
-    /// Entry `ordinal` of the tar that is the `length` bytes from `at` -
-    /// one in a .deb - compressed as `kind` says.
+    /// Entry `ordinal` of the tar in the `length` bytes from `at` (a .deb
+    /// member), compressed as `kind` says.
     InTar { at: u64, length: u64, kind: Kind, ordinal: usize },
 }
 
@@ -120,35 +119,34 @@ impl Index {
         }
     }
 
-    /// Where the file at `position` is, in a .deb or an .iso.
+    /// Where the file at `position` is, in a .deb or .iso.
     pub fn piece(&self, position: usize) -> Option<&Piece> {
         self.pieces.get(position)
     }
 
-    /// A piece found, and the position it is known by.
+    /// A found extent, and its position.
     fn keep_piece(&mut self, piece: Piece) -> usize {
         self.pieces.push(piece);
         self.pieces.len() - 1
     }
 
-    /// Where the trash keeps the bytes of the file at `position`.
+    /// Where the trash stores the bytes of the file at `position`.
     pub fn real(&self, position: usize) -> Option<&Path> {
         self.real.get(position).map(PathBuf::as_path)
     }
 
-    /// What the system knows the thing in the trash listed as `name` by.
+    /// The system id of the trashed item listed as `name`.
     pub fn trash_id(&self, name: &Path) -> Option<&std::ffi::OsStr> {
         self.trashed.get(name).map(std::ffi::OsString::as_os_str)
     }
 
-    /// The trash: each thing in it by the name it had - two of one name
-    /// told apart as `name (2)` - dated when it went, and what is inside a
-    /// directory in it as it is there now. Read from where the trash keeps
-    /// it; what cannot be read is left out.
+    /// The trash: each item by original name (duplicates as `name (2)`), dated
+    /// when trashed, with a trashed directory's contents as they are now. Read
+    /// from the trash's storage; unreadable items are left out.
     pub(super) fn read_trash(items: &[super::trash::Trashed]) -> Self {
         let mut index = Index::new(Kind::Trash);
         let mut items: Vec<&super::trash::Trashed> = items.iter().collect();
-        // The latest first, for it to keep the name as it was.
+        // Latest first, so it keeps the original name.
         items.sort_by_key(|item| std::cmp::Reverse(item.deleted));
         for item in items {
             let name = Path::new(&item.name);
@@ -185,7 +183,8 @@ impl Index {
                     path,
                     kind,
                     size: if kind == EntryKind::File { metadata.len() } else { 0 },
-                    // What went is dated when it went; what is in it, as it is.
+                    // A trashed item is dated when trashed; its contents, as
+                    // they are.
                     modified: modified.or_else(|| metadata.modified().ok()),
                     mode: mode_of(&metadata),
                     owner: None,
@@ -198,15 +197,14 @@ impl Index {
         index
     }
 
-    /// The git object the file at `position` is.
+    /// The git object of the file at `position`.
     pub fn object(&self, position: usize) -> Option<&str> {
         self.objects.get(position).map(String::as_str)
     }
 
-    /// A commit's tree, from `git ls-tree`: its files, directories, links -
-    /// whose target is what the object holds - and submodules, which are
-    /// another repository's and listed as nothing to read. Every entry dated
-    /// when the commit was made.
+    /// A commit's tree from `git ls-tree`: files, directories, links (whose
+    /// target is the object's content) and submodules (another repository's,
+    /// listed as unreadable). Every entry is dated at the commit.
     pub(super) fn read_git(top: &Path, commit: &str) -> io::Result<Self> {
         let listing = crate::git::tree(top, commit).map_err(io::Error::other)?;
         let modified = crate::git::commit_time(top, commit);
@@ -219,9 +217,9 @@ impl Index {
             let (Some(mode), Some(kind), Some(object), Some(size)) = (fields.next(), fields.next(), fields.next(), fields.next()) else {
                 continue;
             };
-            // Git keeps a tree named `..` when it was made by hand and is
-            // not checked, and lists what is in it as `../x`: refused as in
-            // any archive, or copying it out would write outside.
+            // Git keeps a hand-made, unchecked tree named `..`, listing its
+            // contents as `../x`: refused as in any archive, or extracting it
+            // would write outside.
             let Some(path) = inner_path(&record[tab + 1..]) else {
                 index.refused += 1;
                 continue;
@@ -265,13 +263,13 @@ impl Index {
         inner.as_os_str().is_empty() || self.find(inner).is_some_and(|at| self.entries[at].kind == EntryKind::Dir)
     }
 
-    /// What the directory at `inner` holds.
+    /// The entries of the directory at `inner`.
     pub fn children(&self, inner: &Path) -> impl Iterator<Item = &Entry> {
         self.children.get(inner).into_iter().flatten().map(|&at| &self.entries[at])
     }
 
-    /// The entry at `inner` and everything under it, parents before what they
-    /// hold; everything in the archive for the root.
+    /// The entry at `inner` and everything under it, parents first; everything
+    /// for the root.
     pub fn subtree(&self, inner: &Path) -> Vec<usize> {
         let mut found: Vec<usize> = Vec::new();
         let mut stack: Vec<PathBuf> = Vec::new();
@@ -296,15 +294,15 @@ impl Index {
         found
     }
 
-    /// The bytes in the files at and under `inner`, as the archive gives
-    /// them - instantly, with no walk.
+    /// The bytes in files at and under `inner`, as the archive states them -
+    /// instant, with no walk.
     pub fn size_of(&self, inner: &Path) -> u64 {
         self.subtree(inner).iter().map(|&at| &self.entries[at]).filter(|entry| entry.kind == EntryKind::File).map(|entry| entry.size).sum()
     }
 
-    /// Put an entry in its place in the tree, making the directories above it
-    /// that the archive only implies. A later entry of the same name replaces
-    /// an earlier one, as extracting a tar would.
+    /// Place an entry in the tree, creating the directories the archive only
+    /// implies above it. A later entry with the same name replaces the earlier,
+    /// as tar extraction would.
     fn add(&mut self, entry: Entry) {
         let mut parent = PathBuf::new();
         if let Some(above) = entry.path.parent() {
@@ -312,8 +310,8 @@ impl Index {
                 let next = parent.join(component);
                 match self.by_path.get(&next) {
                     Some(&at) if self.entries[at].kind == EntryKind::Dir => {}
-                    // Under a file, or under a link - where writing it out
-                    // would go through the link to wherever that points.
+                    // Under a file, or under a link - where extracting would
+                    // write through the link to its target.
                     Some(_) => {
                         self.refused += 1;
                         return;
@@ -327,15 +325,16 @@ impl Index {
             Some(&at) => {
                 let existing = &mut self.entries[at];
                 match (existing.kind, entry.kind) {
-                    // A directory implied first and given later, or given twice.
+                    // A directory implied first and listed later, or listed
+                    // twice.
                     (EntryKind::Dir, EntryKind::Dir) => {
                         existing.modified = entry.modified;
                         existing.mode = entry.mode;
                         existing.owner = entry.owner;
                         existing.position = entry.position;
                     }
-                    // A file and a directory at one name: whichever came
-                    // first stays, and what is under the directory with it.
+                    // A file and a directory with one name: the first stays,
+                    // along with what is under the directory.
                     (EntryKind::Dir, _) | (_, EntryKind::Dir) => self.refused += 1,
                     _ => *existing = entry,
                 }
@@ -397,15 +396,14 @@ impl Index {
         Ok(index)
     }
 
-    /// A 7z keeps its list of entries in one header, read without unpacking
-    /// anything. Its names may be written with either separator. A mode is
-    /// there when Unix wrote it, in the top half of the Windows attributes.
+    /// A 7z keeps its entry list in one header, read without unpacking. Names
+    /// may use either separator. A Unix-written mode sits in the top half of
+    /// the Windows attributes.
     fn read_7z(archive: &Path) -> io::Result<Self> {
         const UNIX_EXTENSION: u32 = 0x8000;
         const LINK: u32 = 0o120000;
         let mut index = Index::new(Kind::SevenZ);
-        // A 7z can keep even its names encrypted, which takes the password
-        // to list.
+        // A 7z can encrypt even its names, needing the password to list.
         let reader = sevenz_rust2::ArchiveReader::new(open(archive)?, super::sevenz_password(archive)).map_err(|error| super::forgetting(archive, sevenz_error(error)))?;
         let sealed: Vec<bool> = reader
             .archive()
@@ -415,7 +413,7 @@ impl Index {
             .collect();
         let block_of = &reader.archive().stream_map.file_block_index;
         for (position, file) in reader.archive().files.iter().enumerate() {
-            // What an update deleted, not something in the archive.
+            // An update's deletion, not an archive entry.
             if file.is_anti_item {
                 continue;
             }
@@ -455,14 +453,14 @@ impl Index {
         Ok(index)
     }
 
-    /// A tar's entries, put under `under`, each at the position `position`
-    /// gives for where it is in the tar.
+    /// A tar's entries placed under `under`, each at the position `position`
+    /// gives for its place in the tar.
     fn add_tar(&mut self, reader: Box<dyn io::Read>, under: &Path, position: &mut dyn FnMut(&mut Self, usize) -> usize) -> io::Result<()> {
         let mut tar = tar::Archive::new(reader);
         let mut read_any = false;
         for (ordinal, entry) in tar.entries()?.enumerate() {
-            // Cut short, or damaged past some point: what came before it is
-            // still worth showing. Nothing at all is an archive that is not.
+            // Truncated or damaged past some point: what came before is still
+            // worth showing. Nothing at all means it is not an archive.
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) if !read_any => return Err(error),
@@ -501,7 +499,7 @@ impl Index {
                 path,
                 kind,
                 size: if kind == EntryKind::File { size } else { 0 },
-                // As the header says, which can be past what the clock holds.
+                // As the header says, which may exceed what the clock holds.
                 modified: modified.and_then(|seconds| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds))),
                 mode,
                 owner,
@@ -513,10 +511,10 @@ impl Index {
         Ok(())
     }
 
-    /// A Debian package: an ar archive of a `debian-binary` and two tars,
-    /// control and data. Each tar is a folder named for it - `data` for
-    /// `data.tar.xz` - with what is in it inside; anything else, a tar
-    /// compressed in a way fm84 does not read among them, a file.
+    /// A Debian package: an ar archive of `debian-binary` and two tars, control
+    /// and data. Each tar is a folder named after it (`data` for `data.tar.xz`)
+    /// holding its contents; anything else, including a tar compressed in a way
+    /// fm84 cannot read, is a file.
     fn read_deb(archive: &Path) -> io::Result<Self> {
         use io::{Read, Seek};
         let not_one = || io::Error::new(io::ErrorKind::InvalidData, t!("Not an archive: {path}", path = archive.display()));
@@ -539,13 +537,13 @@ impl Index {
             let field = |range: std::ops::Range<usize>| String::from_utf8_lossy(&header[range]).trim().to_string();
             let Ok(length) = field(48..58).parse::<u64>() else { break };
             let start = at + 60;
-            // A size past the end of the file: cut short, or not an ar.
+            // A size past the end of the file: truncated, or not an ar.
             if start.checked_add(length).is_none_or(|end| end > total) {
                 break;
             }
             at = start + length + length % 2;
             let raw = field(0..16);
-            // GNU's tables of symbols and of long names, not members.
+            // GNU's symbol and long-name tables, not members.
             if raw.starts_with('/') {
                 continue;
             }
@@ -619,7 +617,7 @@ impl Index {
     }
 }
 
-/// A zip keeps local time, to the even second, with no zone.
+/// A zip stores local time, to the even second, without a zone.
 fn zip_time(time: zip::DateTime) -> Option<SystemTime> {
     use chrono::TimeZone;
     let date = chrono::NaiveDate::from_ymd_opt(time.year().into(), time.month().into(), time.day().into())?;
@@ -627,10 +625,10 @@ fn zip_time(time: zip::DateTime) -> Option<SystemTime> {
     chrono::Local.from_local_datetime(&at).earliest().map(SystemTime::from)
 }
 
-/// An entry's name as a path from the archive's root, or None for one that
-/// must not be written anywhere: `..`, or a part that is not a plain name on
-/// this system - a drive, a separator of its own. A leading `/` is dropped,
-/// as tar does. Empty for the root itself.
+/// An entry's name as a path from the archive's root, or None for one that must
+/// never be written: `..`, or a component that is not a plain name on this
+/// system (a drive, a native separator). A leading `/` is dropped, as tar does.
+/// Empty for the root itself.
 pub(crate) fn inner_path(raw: &[u8]) -> Option<PathBuf> {
     let mut path = PathBuf::new();
     for part in raw.split(|&byte| byte == b'/') {
@@ -650,7 +648,7 @@ pub(crate) fn inner_path(raw: &[u8]) -> Option<PathBuf> {
     Some(path)
 }
 
-/// A link's target, kept as written.
+/// A link's target, as written.
 pub(super) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
     os_from_bytes(bytes).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(String::from_utf8_lossy(bytes).into_owned()))
 }
@@ -661,7 +659,7 @@ fn os_from_bytes(bytes: &[u8]) -> Option<OsString> {
     Some(std::ffi::OsStr::from_bytes(bytes).to_os_string())
 }
 
-/// Elsewhere a name is text, and one that is not UTF-8 cannot be made.
+/// Elsewhere names are text, and a non-UTF-8 one cannot be made.
 #[cfg(not(unix))]
 fn os_from_bytes(bytes: &[u8]) -> Option<OsString> {
     std::str::from_utf8(bytes).ok().map(OsString::from)

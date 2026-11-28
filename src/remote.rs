@@ -1,11 +1,10 @@
 //! Alt+W: a phone as fm84's remote - for a terminal on a TV across the room.
-//! A server of its own, on a port the system gives it and a path no one can
-//! guess, gives the phone a page with the active panel's listing on it and
-//! a pad of keys. A tap on an entry moves the cursor to it, and a tap on the
-//! one it is on opens it; the keys go to fm84 as if typed - only these keys,
-//! so the phone can look and open, page the viewer and close it, and do
-//! nothing else. The page asks for what fm84 shows every half second.
-//! Until stopped.
+//! Its own server, on a system-given port and an unguessable path, gives the
+//! phone a page with the active panel's listing and a key pad. A tap on an
+//! entry moves the cursor there, a tap on the current one opens it; the keys
+//! reach fm84 as if typed - only these keys, so the phone can browse, open,
+//! page the viewer and close it, nothing else. The page polls every half
+//! second, until stopped.
 
 use crate::share::read_request;
 use std::io::{self, Read, Write};
@@ -15,7 +14,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The keys the phone has, by the names its page sends.
+/// The phone's keys, by the names its page sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Up,
@@ -51,38 +50,37 @@ impl Key {
         ("view", Key::View),
     ];
 
-    /// The key the page names; None for any other name.
+    /// The key the page names; None for anything else.
     pub fn named(name: &str) -> Option<Key> {
         Key::ALL.iter().find(|(known, _)| *known == name).map(|&(_, key)| key)
     }
 }
 
-/// What the phone has done, as it does it.
+/// The phone's actions, as they happen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Update {
-    /// A phone at this address has opened the page, or asked since.
+    /// A phone at this address opened the page, or polled since.
     Heard(IpAddr),
     /// A key pressed.
     Key(Key),
-    /// An entry tapped: the cursor to its row.
+    /// An entry tapped: move the cursor to its row.
     Pick(usize),
     /// The server could not go on.
     Failed(String),
 }
 
-/// A remote being served. Dropped, it stops.
+/// A running remote. Dropped, it stops.
 pub struct Remote {
     pub port: u16,
     token: String,
-    /// What fm84 shows, as the page reads it - kept up to date by whoever
-    /// holds this.
+    /// What fm84 shows, as the page reads it - kept current by the holder.
     shown: Arc<Mutex<String>>,
     pub updates: Receiver<Update>,
     stop: Arc<AtomicBool>,
 }
 
 impl Remote {
-    /// What a phone opens to reach it at `address`.
+    /// The URL a phone opens at `address`.
     pub fn url(&self, address: IpAddr) -> String {
         format!("http://{}/{}", SocketAddr::new(address, self.port), self.token)
     }
@@ -103,8 +101,8 @@ impl Drop for Remote {
     }
 }
 
-/// A remote at `address` - every address the machine has, for the
-/// unspecified one - on a port the system gives, under a path made up now.
+/// A remote at `address` - every address for the unspecified one - on a
+/// system-given port, under a fresh random path.
 pub fn serve(address: IpAddr) -> io::Result<Remote> {
     let listener = TcpListener::bind(SocketAddr::new(address, 0))?;
     listener.set_nonblocking(true)?;
@@ -124,7 +122,7 @@ pub fn serve(address: IpAddr) -> io::Result<Remote> {
     Ok(Remote { port, token, shown, updates, stop })
 }
 
-/// What every connection's thread needs to answer.
+/// What each connection thread needs to answer.
 struct Shared {
     token: String,
     page: String,
@@ -133,7 +131,7 @@ struct Shared {
     updates: Sender<Update>,
 }
 
-/// Take connections until told to stop, each on a thread of its own.
+/// Accept connections until stopped, each on its own thread.
 fn listen(listener: TcpListener, shared: Arc<Shared>) {
     while !shared.stop.load(Ordering::Relaxed) {
         match listener.accept() {
@@ -158,7 +156,7 @@ fn reply(stream: &mut TcpStream, status: &str, kind: &str, body: &str) {
     );
 }
 
-/// One connection: the page, what fm84 shows, a key or a tap - or nothing.
+/// One connection: the page, fm84's state, a key or a tap - or nothing.
 fn answer(mut stream: TcpStream, peer: IpAddr, shared: &Shared) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
@@ -182,7 +180,7 @@ fn answer(mut stream: TcpStream, peer: IpAddr, shared: &Shared) {
             reply(&mut stream, "200 OK", "application/json", &shown);
         }
         ("POST", "/key" | "/pick") => {
-            // A word or a number: nothing a phone would send runs longer.
+            // A word or a number: nothing a phone sends is longer.
             let size = request.header("Content-Length").and_then(|length| length.parse::<u64>().ok()).unwrap_or(0).min(32);
             let mut body = String::new();
             let _ = request.body_start.as_slice().chain(&mut stream).take(size).read_to_string(&mut body);
@@ -199,8 +197,8 @@ fn answer(mut stream: TcpStream, peer: IpAddr, shared: &Shared) {
     }
 }
 
-/// Text as a JSON string, quotes and all - with `<` written so it cannot
-/// close a script it is put in.
+/// Text as a quoted JSON string - with `<` escaped so it cannot close an
+/// enclosing script.
 pub fn json_string(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
@@ -216,7 +214,7 @@ pub fn json_string(text: &str) -> String {
     out
 }
 
-/// The page a phone opens, in fm84's language and its theme's colours.
+/// The phone's page, in fm84's language and theme colours.
 fn page() -> String {
     page_in(crate::display::palette())
 }
@@ -228,7 +226,7 @@ fn page_in(palette: &crate::display::Palette) -> String {
         ("%BACK%", html(t!("Back"))),
         ("%VIEW%", html(t!("View"))),
         ("%PANEL%", html(t!("Panel"))),
-        // The keys' names as the language's keyboards print them.
+        // Key names as the language's keyboards print them.
         ("%HOME%", html(t!("Home"))),
         ("%END%", html(t!("End"))),
         ("%PAGE_UP%", html(t!("PgUp"))),
@@ -242,8 +240,8 @@ fn page_in(palette: &crate::display::Palette) -> String {
     page
 }
 
-/// The page, its words filled in where it says `%THEM%`. The listing above,
-/// the pad below it, held at the foot of the screen for a thumb.
+/// The page, its words filled in at each `%THEM%`. The listing on top, the pad
+/// below, held at the screen's foot for a thumb.
 const PAGE: &str = r##"<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <meta name="theme-color" content="%BG%">
@@ -312,7 +310,7 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
 
-    /// A request as the page makes it; the status line and what comes back.
+    /// A request as the page makes it; returns the status line and the body.
     fn ask(url: &str, method: &str, path: &str, body: &str) -> (String, String) {
         let rest = url.strip_prefix("http://").unwrap();
         let (host, base) = rest.split_at(rest.find('/').unwrap());
@@ -332,8 +330,8 @@ mod tests {
         heard
     }
 
-    /// The page, what fm84 shows, and the keys and taps it sends - only the
-    /// keys it has, and only at its own path.
+    /// The page, fm84's state, and the keys and taps it sends - only its own
+    /// keys, and only at its own path.
     #[test]
     fn the_phone_sees_and_presses() {
         let remote = serve(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
@@ -346,7 +344,7 @@ mod tests {
 
         assert!(ask(&url, "POST", "/key", "page-down").0.contains("204"));
         assert!(ask(&url, "POST", "/pick", "7").0.contains("204"));
-        // A key the phone has not got, as Delete or F10 would be, does nothing.
+        // A key the phone lacks, like Delete or F10, does nothing.
         assert!(ask(&url, "POST", "/key", "delete").0.contains("400"));
         assert!(ask(&url, "POST", "/key", "f10").0.contains("400"));
         assert!(ask(&url, "POST", "/pick", "minus one").0.contains("400"));

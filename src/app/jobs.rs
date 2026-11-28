@@ -1,18 +1,16 @@
-//! Copies, moves and deletes, run off the interface thread, and what they ask
-//! about as they go.
+//! Copies, moves and deletes, run off the UI thread, and their questions along
+//! the way.
 
 use super::*;
 
-/// A copy, move or delete running on a worker thread, and what it has told us
-/// so far.
-/// The work is off the UI thread because a single write to a stalled network
-/// mount can block for seconds, and that is exactly when a progress bar and a
-/// way out of it are wanted.
+/// A copy, move or delete on a worker thread, and what it has reported so far.
+///
+/// Off the UI thread because one write to a stalled network mount can block for
+/// seconds - exactly when a progress bar and a way out are wanted.
 pub struct TransferJob {
     pub kind: TransferKind,
-    /// None until the counting pass has something to report. Counted in bytes
-    /// for a copy or move, in entries removed for a delete, and in items for a
-    /// move to the trash.
+    /// None until the counting pass has something to report. In bytes for a
+    /// copy or move, entries removed for a delete, and items for a trash.
     pub total: Option<u64>,
     pub done: u64,
     pub current: PathBuf,
@@ -20,49 +18,44 @@ pub struct TransferJob {
     /// Set by Esc, read by the worker between entries.
     pub(super) cancel: Arc<AtomicBool>,
     updates: Receiver<JobUpdate>,
-    /// An entry the worker could not deal with, waiting on Retry, Skip, Skip
-    /// all or Abort - or Delete, for what the trash would not take. The worker
-    /// sits still until it hears which.
+    /// A failed entry, awaiting Retry, Skip, Skip all or Abort - or Delete, for
+    /// what the trash refused. The worker waits for the answer.
     pub problem: Option<JobProblem>,
-    /// A file in the way of one being copied or moved, waiting on whether to
-    /// write over it. The worker sits still until it hears.
+    /// A clash, awaiting whether to overwrite. The worker waits for the answer.
     pub clash: Option<JobClash>,
-    /// A filesystem without the room for what is about to go to it, waiting
-    /// on whether to look again, go on anyway or stop. Asked before anything
-    /// is written.
+    /// A filesystem without room for what is about to go there, awaiting
+    /// whether to check again, continue anyway or stop. Asked before writing.
     pub room: Option<Shortfall>,
-    /// A file larger than where it goes takes in one, waiting on whether to
-    /// split it into pieces, skip it or stop. Asked before anything is
-    /// written.
+    /// A file too large for its destination's file size limit, awaiting whether
+    /// to split, skip or stop. Asked before writing.
     pub too_big: Option<TooBig>,
     answers: Sender<Answer>,
-    /// Entries left where they were, by Skip or Skip all, to say so at the end.
+    /// Entries skipped by Skip or Skip all, reported at the end.
     pub skipped: u64,
-    /// What to do with what was copied out, once it all is.
+    /// What to do with the extracted files, once all are out.
     after: Option<AfterJob>,
-    /// What a checksum job found, shown once it is done.
+    /// A checksum job's results, shown when done.
     checksums: Option<Box<crate::checksum::Report>>,
-    /// What it did, for Ctrl+Z to take back.
+    /// What it did, for Ctrl+Z.
     did: Vec<Done>,
-    /// What a search for duplicates found, fed to the panel once it is done.
+    /// A duplicate search's results, fed to the panel when done.
     duplicates: Option<Duplicates>,
-    /// What Alt+R found, shown once it is done.
+    /// Alt+R's results, shown when done.
     dossier: Option<Box<Dossier>>,
-    /// What a ghost hunt found, fed to the panel once it is done.
+    /// A ghost hunt's results, fed to the panel when done.
     ghosts: Option<Ghosts>,
     /// What `*` read of a tree, taken in however the job ends.
     tree: Option<TreeFound>,
-    /// Locked files the password did not open, and where they were to go:
-    /// asked about again, with another.
+    /// Files the password did not unlock, and their destination, to ask again.
     wrong_password: Option<(Vec<PathBuf>, PathBuf)>,
-    /// When the worker last said it had read or written something - for
-    /// F11's drive light, which flickers for a moment after.
+    /// When the worker last reported reading or writing - for F11's drive
+    /// light, which flickers briefly after.
     busy_at: Option<Instant>,
 }
 
-/// F11's drive light in the top bar, as a floppy drive's: dark with nothing
-/// running, flickering while a job reads or writes, lit and still while one
-/// runs with nothing moving, and amber while it waits on a question.
+/// F11's drive light in the top bar, like a floppy drive's: dark when idle,
+/// flickering while a job reads or writes, steadily lit while a job runs with
+/// nothing moving, and amber while it waits on a question.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DriveLed {
     Dark,
@@ -70,17 +63,18 @@ pub enum DriveLed {
     Waiting,
 }
 
-/// How long the light flickers after the worker last moved on.
+/// How long the light flickers after the worker last moved.
 pub const DRIVE_LED_BUSY: Duration = Duration::from_millis(300);
 
-/// How long each beat of the flicker lasts.
+/// How long each flicker beat lasts.
 const DRIVE_LED_BEAT: Duration = Duration::from_millis(60);
 
-/// On and off by the beat, unevenly, as a drive's light is - an even blink
-/// reads as a warning.
+/// On and off per beat, unevenly, as a drive light does - an even blink reads
+/// as a warning.
 const DRIVE_LED_FLICKER: [bool; 11] = [true, true, false, true, false, false, true, true, true, false, true];
 
-/// The light for a job: asking, when it last moved, and since when it runs.
+/// A job's light: whether it is asking, when it last moved, and when it
+/// started.
 pub fn drive_led(asking: bool, busy_at: Option<Instant>, started: Instant, now: Instant) -> DriveLed {
     if asking {
         return DriveLed::Waiting;
@@ -93,87 +87,87 @@ pub fn drive_led(asking: bool, busy_at: Option<Instant>, started: Instant, now: 
     if DRIVE_LED_FLICKER[beat % DRIVE_LED_FLICKER.len()] { DriveLed::Lit } else { DriveLed::Dark }
 }
 
-/// A checksum report on screen, and how far down it is scrolled.
+/// A checksum report on screen, and its scroll.
 #[derive(Debug)]
 pub struct ChecksumView {
     pub report: crate::checksum::Report,
     pub scroll: usize,
-    /// Rows the popup showed last, for a page up or down.
+    /// Rows the popup last showed, for paging.
     pub room: usize,
 }
 
-/// An entry of an archive copied out to be looked at, and what then: shown in
-/// the viewer, handed to the program the system opens it with, or compared.
+/// An archive entry extracted for a look, and what then: shown in the viewer,
+/// handed to the system's opener, or compared.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AfterJob {
     View(PathBuf),
     Open(PathBuf),
-    /// Opened with the program picked from Alt+O's chooser.
+    /// Opened with the program chosen in Alt+O.
     OpenWith(PathBuf, Box<crate::opener::Opener>),
-    /// Compare the two files, once out, shown under the paths they have in
-    /// the panels. `then` is a second archive to copy out of first, when the
-    /// two are in different ones.
+    /// Compare the two files once extracted, shown under their panel paths.
+    /// `then` is a second archive to extract from first, when they are in
+    /// different ones.
     Compare {
         files: (PathBuf, PathBuf),
         shown: (PathBuf, PathBuf),
         then: Option<(PathBuf, Vec<(PathBuf, PathBuf)>)>,
     },
-    /// Not from an archive: an archive packed, or what was made in one,
-    /// landed on in whichever panel shows where it went.
+    /// Not from an archive: a packed archive, or what was made in one, landed
+    /// on in whichever panel shows its directory.
     Land(PathBuf),
 }
 
 impl AfterJob {
-    /// Copied out only to be looked at, which changes nothing in the panels.
+    /// Extracted only for viewing, which changes nothing in the panels.
     fn to_scratch(&self) -> bool {
         !matches!(self, AfterJob::Land(_))
     }
 }
 
-/// Which of the long jobs is running. They share a popup, a worker and a
-/// way out, and differ only in what they count and what they are called.
+/// Which long job is running. They share a popup, a worker and a way out,
+/// differing only in what they count and what they are called.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TransferKind {
     Copy,
     Move,
     Delete,
     Trash,
-    /// Copying out of an archive.
+    /// Extracting from an archive.
     Extract,
-    /// Making one.
+    /// Creating one.
     Pack,
-    /// Writing into one: copied or moved in, deleted from it, made in it.
+    /// Writing into one: copying or moving in, deleting, creating.
     Update,
-    /// Working out checksums, or checking them.
+    /// Computing or verifying checksums.
     Checksum,
     /// Alt+S's plan: copies either way, and deletes.
     Sync,
-    /// Ctrl+Z, taking back the last of the others.
+    /// Ctrl+Z, undoing the last of the others.
     Undo,
-    /// F5 on the first of a file's pieces: all of them joined back into it.
+    /// F5 on a file's first piece: joining them all back into it.
     Join,
-    /// Alt+T's F6: what is in the trash put back where it came from.
+    /// Alt+T's F6: restoring from the trash.
     Restore,
     /// Ctrl+E's plan: deletes, renames and copies.
     DirEdit,
-    /// Alt+D, looking for files the same as another.
+    /// Alt+D, finding duplicate files.
     Duplicates,
-    /// Alt+R, summing a directory up.
+    /// Alt+R, summing up a directory.
     Dossier,
-    /// Alt+Shift+G, looking for files nobody has touched in years.
+    /// Alt+Shift+G, finding files untouched for years.
     Ghosts,
     /// `*` in Alt+F10's tree, reading everything under a directory.
     Tree,
-    /// Alt+N: sent to another fm84 over the network.
+    /// Alt+N: sending to another fm84 over the network.
     Send,
-    /// Alt+L: encrypted with a password, in the age format.
+    /// Alt+L: encrypting with a password, in the age format.
     Lock,
-    /// Alt+L on locked files: opened again with their password.
+    /// Alt+L on locked files: unlocking with their password.
     Unlock,
 }
 
 impl TransferKind {
-    /// The word the popup and the cancelled message use.
+    /// The word the popup and the cancel message use.
     pub fn title(self) -> &'static str {
         match self {
             TransferKind::Copy => tc!("job", "Copy"),
@@ -201,8 +195,8 @@ impl TransferKind {
 }
 
 impl TransferJob {
-    /// How far along, once there is a total to measure against. None while the
-    /// counting pass is still running, or when there is nothing to count.
+    /// Progress, once there is a total. None while counting, or with nothing to
+    /// count.
     pub fn fraction(&self) -> Option<f64> {
         match self.total {
             Some(total) if total > 0 => Some((self.done as f64 / total as f64).min(1.0)),
@@ -214,8 +208,7 @@ impl TransferJob {
         self.cancel.load(Ordering::Relaxed)
     }
 
-    /// Waiting on a question on screen, the worker sitting still until it
-    /// hears.
+    /// Waiting on an on-screen question, the worker paused until answered.
     pub fn is_asking(&self) -> bool {
         self.problem.is_some() || self.clash.is_some() || self.room.is_some() || self.too_big.is_some()
     }
@@ -225,7 +218,7 @@ impl TransferJob {
         drive_led(self.is_asking(), self.busy_at, self.started, now)
     }
 
-    /// Answer the question on screen, letting the worker go on.
+    /// Answer the on-screen question, letting the worker continue.
     pub fn answer(&mut self, answer: Answer) {
         if self.problem.take().is_some() || self.clash.take().is_some() || self.room.take().is_some() || self.too_big.take().is_some() {
             let _ = self.answers.send(answer);
@@ -233,9 +226,8 @@ impl TransferJob {
     }
 }
 
-/// What the popup shows while the worker waits on whether to write over a
-/// file: both of them, so the sizes and dates can be weighed against each
-/// other.
+/// What the popup shows while the worker waits on an overwrite: both files, so
+/// sizes and dates can be compared.
 pub struct JobClash {
     pub source: PathBuf,
     pub dest: PathBuf,
@@ -245,28 +237,27 @@ pub struct JobClash {
     pub dest_modified: Option<SystemTime>,
 }
 
-/// How a copy or move deals with files already there. Starts as F11's "When
-/// destination exists" says, and the answers to Ask can change it partway.
+/// How a copy or move handles existing files. Starts from F11's "When
+/// destination exists"; answers to Ask can change it midway.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Clashes {
     /// Stop and ask about each.
     Ask,
     ReplaceAll,
     KeepAll,
-    /// Keep every file in the way, and write each beside it under a name of
-    /// its own.
+    /// Keep every file in the way, writing each beside it under a new name.
     KeepBothAll,
-    /// Write over a file only when it is older than the one replacing it.
+    /// Overwrite a file only when it is older than its replacement.
     ReplaceOlder,
 }
 
-/// A file larger than the filesystem it is going to takes in one - past
-/// 4 GiB, onto FAT - and how large a file there may be.
+/// A file too large for its destination filesystem's file size limit - past 4
+/// GiB, onto FAT - and that limit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TooBig {
     pub path: PathBuf,
     pub size: u64,
-    /// The directory it goes into, standing for its filesystem.
+    /// The target directory, standing for its filesystem.
     pub dir: PathBuf,
     pub limit: u64,
 }
@@ -277,81 +268,80 @@ pub struct JobProblem {
     pub message: String,
 }
 
-/// The answer to a JobProblem or a JobClash, sent back to the worker.
+/// The answer to a JobProblem or JobClash, sent back to the worker.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Answer {
     Retry,
-    /// Leave this one where it is: the entry that failed, or the file that
-    /// would have been written over, along with the one that would have.
+    /// Leave this one: the failed entry, or the file that would have been
+    /// overwritten along with its replacement.
     Skip,
-    /// Skip this one and every other like it after it without asking.
+    /// Skip this one and every later one like it, without asking.
     SkipAll,
     Abort,
-    /// Delete it for good, when the trash would not take it.
+    /// Delete it for good, when the trash refused it.
     Delete,
-    /// Write over the file in the way.
+    /// Overwrite the file in the way.
     Overwrite,
-    /// Write over this one and every other in the way without asking.
+    /// Overwrite this one and every later clash, without asking.
     OverwriteAll,
-    /// Write over this one and every other in the way when it is older than
-    /// the one replacing it, and leave the rest - without asking again.
+    /// Overwrite this one and every later clash when older than its
+    /// replacement, leaving the rest - without asking again.
     OverwriteOlder,
-    /// Keep the file in the way, and write this one beside it as
-    /// `name (2).ext`.
+    /// Keep the file in the way, writing this one beside it as `name (2).ext`.
     KeepBoth,
-    /// Keep both, for this one and every other in the way.
+    /// Keep both, for this one and every later clash.
     KeepBothAll,
-    /// Go on although there seems not to be the room.
+    /// Continue though there seems to be too little room.
     GoOn,
-    /// Split a file too big for where it goes into pieces that fit.
+    /// Split a file too big for its destination into fitting pieces.
     Split,
 }
 
-/// What the worker sends back. Bytes are per chunk rather than a running total,
-/// so a message that arrives late still counts once.
+/// What the worker reports. Bytes are per chunk, not a running total, so a late
+/// message still counts once.
 pub(super) enum JobUpdate {
     Total(u64),
     Starting(PathBuf),
     Advanced(u64),
-    /// Stuck on this entry until an Answer comes back.
+    /// Stuck on this entry until an Answer returns.
     Problem(JobProblem),
-    /// Stuck on a file in the way until an Answer comes back.
+    /// Stuck on a clash until an Answer returns.
     Clash(JobClash),
-    /// Stuck on a filesystem without the room until an Answer comes back.
+    /// Stuck on a filesystem without room until an Answer returns.
     Room(Shortfall),
-    /// Stuck on a file too big for where it goes until an Answer comes back.
+    /// Stuck on a file too big for its destination until an Answer returns.
     TooBig(TooBig),
-    /// One more entry left where it was.
+    /// One more entry skipped.
     Skipped,
-    /// What a checksum job found.
+    /// A checksum job's results.
     Checksums(Box<crate::checksum::Report>),
     /// One more thing done, for the journal.
     Did(Done),
-    /// What a search for duplicates found.
+    /// A duplicate search's results.
     Duplicates(Duplicates),
-    /// What Alt+R found.
+    /// Alt+R's results.
     Dossier(Box<Dossier>),
-    /// What a ghost hunt found.
+    /// A ghost hunt's results.
     Ghosts(Ghosts),
     /// What `*` read of a tree.
     Tree(TreeFound),
-    /// Locked files the password did not open, and where they were to go.
+    /// Files the password did not unlock, and their destination.
     WrongPassword(Vec<PathBuf>, PathBuf),
     Finished(Result<Transfer, String>),
 }
 
 /// The worker's side of a job: passes progress to the UI, and when an entry
-/// fails, asks there what to do and waits for the answer.
+/// fails, asks there and waits for the answer.
 pub(super) struct JobProgress<'a> {
     pub(super) updates: &'a Sender<JobUpdate>,
     pub(super) cancel: &'a AtomicBool,
     pub(super) answers: &'a Receiver<Answer>,
     skip_all: bool,
     pub(super) clashes: Clashes,
-    /// Set once the answer was Abort, so the error it ends the job with is
-    /// reported as the cancel it was rather than as a failure all over again.
+    /// Set once the answer was Abort, so the job's final error is reported as
+    /// the cancel it was, not as a failure all over again.
     aborted: bool,
-    /// F11's Verify copies, as it was when the job started.
+    /// F11's Verify copies, as at the job's start.
     verify: bool,
 }
 
@@ -368,17 +358,17 @@ impl<'a> JobProgress<'a> {
         }
     }
 
-    /// What the bar counts for `bytes` copied: each byte again as it is read
-    /// back, when copies are verified.
+    /// What the bar counts for `bytes` copied: each byte again on read-back,
+    /// when verifying.
     fn to_count(&self, bytes: u64) -> u64 {
         if self.verify { bytes.saturating_mul(2) } else { bytes }
     }
 
-    /// Before anything is written: when a filesystem has not the room for
-    /// `writes`, ask whether to look again - once some has been made - to go
-    /// on anyway, or to stop. The count can be more than is needed: a file
-    /// written over gives its room back, and a filesystem may compress. True
-    /// to go on; false when the job has ended here, the reason said.
+    /// Before writing: when a filesystem lacks room for `writes`, ask whether
+    /// to check again (once space is freed), continue anyway, or stop. The
+    /// estimate may exceed the need: an overwritten file frees its space, and
+    /// filesystems may compress. True to continue; false when the job ended
+    /// here, with the reason shown.
     fn room_for(&mut self, writes: &[(PathBuf, u64)]) -> bool {
         loop {
             let Some(short) = crate::fs_ops::short_of_room(writes) else {
@@ -400,11 +390,10 @@ impl<'a> JobProgress<'a> {
         }
     }
 
-    /// Before anything is written: for each file larger than the filesystem
-    /// it goes to takes in one, ask whether to split it into pieces that
-    /// fit, to skip it, or to stop. By the items, the size of piece each is
-    /// to be cut into - or None to copy it as it is, or to leave it, as
-    /// `skipped` says. None for the lot when the job has stopped here.
+    /// Before writing: for each file exceeding its destination's file size
+    /// limit, ask whether to split it into fitting pieces, skip it, or stop.
+    /// Per item, the piece size to cut it into - or None to copy it whole, or
+    /// skip it, as `skipped` says. None overall when the job stopped here.
     fn splits(&mut self, items: &[(PathBuf, PathBuf, bool)], sizes: &[u64]) -> Option<(Vec<Option<u64>>, Vec<bool>)> {
         let mut splits = vec![None; items.len()];
         let mut skipped = vec![false; items.len()];
@@ -442,12 +431,12 @@ impl<'a> JobProgress<'a> {
         Some((splits, skipped))
     }
 
-    /// Tell the journal of something done.
+    /// Record something done in the journal.
     pub(super) fn did(&self, done: Done) {
         let _ = self.updates.send(JobUpdate::Did(done));
     }
 
-    /// The message that ends the job, given how its last item came out.
+    /// The job's final message, given how its last item ended.
     pub(super) fn finish(&self, outcome: Result<Transfer, std::io::Error>) {
         let outcome = match outcome {
             Err(_) if self.aborted => Ok(Transfer::Cancelled),
@@ -463,12 +452,12 @@ impl Progress for JobProgress<'_> {
             Step::Starting(path) => JobUpdate::Starting(path.to_path_buf()),
             Step::Advanced(amount) => JobUpdate::Advanced(amount),
         };
-        // A closed channel means the UI has gone, which is its own reason to stop.
+        // A closed channel means the UI is gone, reason enough to stop.
         self.updates.send(update).is_ok() && !self.cancel.load(Ordering::Relaxed)
     }
 
     fn failed(&mut self, path: &Path, error: &std::io::Error) -> Reply {
-        // Esc pressed before this came up already said to stop.
+        // Esc pressed before this appeared already said to stop.
         if self.cancel.load(Ordering::Relaxed) {
             self.aborted = true;
             return Reply::Abort;
@@ -480,7 +469,7 @@ impl Progress for JobProgress<'_> {
                 path: path.to_path_buf(),
                 message: error.to_string(),
             };
-            // Nobody left to ask, or nobody answering, is an Abort.
+            // Nobody left to ask, or nobody answering, means Abort.
             if self.updates.send(JobUpdate::Problem(problem)).is_err() { Answer::Abort } else { self.answers.recv().unwrap_or(Answer::Abort) }
         };
         match answer {
@@ -495,7 +484,7 @@ impl Progress for JobProgress<'_> {
                 Reply::Abort
             }
             Answer::Delete => Reply::Delete,
-            // Answers to other questions, which a failure is never asked.
+            // Answers to other questions, never asked about a failure.
             Answer::Overwrite | Answer::OverwriteAll | Answer::OverwriteOlder | Answer::KeepBoth | Answer::KeepBothAll | Answer::GoOn | Answer::Split => Reply::Skip,
         }
     }
@@ -508,8 +497,8 @@ impl Progress for JobProgress<'_> {
         if self.cancel.load(Ordering::Relaxed) {
             return Clash::Abort;
         }
-        // An entry of an archive is not on the disk to be asked; its archive
-        // says the same of it.
+        // An archive entry is not on disk to check; its archive describes it
+        // instead.
         let described = |path: &Path| {
             std::fs::metadata(path).or_else(|_| path.symlink_metadata()).ok().map(|metadata| (metadata.len(), metadata.modified().ok())).or_else(|| {
                 crate::archive::entry_at(path).map(|(index, at)| {
@@ -532,15 +521,14 @@ impl Progress for JobProgress<'_> {
 }
 
 impl JobProgress<'_> {
-    /// What to do about a file in the way, as described: asked on screen
-    /// under Ask, or as an earlier answer for all of them said. A file not
-    /// on this machine - one a null modem would send onto - is described by
-    /// the other end.
+    /// How to handle a clash, as described: asked on screen under Ask, or as an
+    /// earlier answer for all said. A file not on this machine - one a null
+    /// modem would overwrite - is described by the far end.
     pub(super) fn decide(&mut self, question: JobClash) -> Clash {
         let (source_modified, dest_modified) = (question.source_modified, question.dest_modified);
         let clash = match self.clashes {
             Clashes::Ask => {
-                // Nobody left to ask, or nobody answering, is an Abort.
+                // Nobody left to ask, or nobody answering, means Abort.
                 let answer = if self.updates.send(JobUpdate::Clash(question)).is_err() { Answer::Abort } else { self.answers.recv().unwrap_or(Answer::Abort) };
                 match answer {
                     Answer::Overwrite => Clash::Replace,
@@ -577,7 +565,7 @@ impl JobProgress<'_> {
     }
 }
 
-/// Why a job did not start for want of room, as the popup says it.
+/// Why a job did not start for lack of room, as the popup puts it.
 pub fn room_needed(short: &Shortfall) -> String {
     t!(
         "Needs {needed}, {free} free on {path}",
@@ -591,12 +579,11 @@ fn short_of_room_message(short: &Shortfall) -> String {
     format!("{}: {}", t!("Not enough room"), room_needed(short))
 }
 
-/// Overwrite older: write over what is there only when it is older than what
-/// would replace it. When either time cannot be read, it is left alone - it
-/// cannot be shown to be older, and what is left can still be copied again.
-/// Older by more than a filesystem rounds a time off: FAT to two seconds,
-/// NTFS to a tenth of a microsecond. A file copied there and back is the
-/// same age, not older, and is not copied again.
+/// Overwrite older: overwrite only when the existing file is older than its
+/// replacement. If either time is unreadable, it is left - it cannot be shown
+/// older, and can still be copied again. Older by more than a filesystem's
+/// rounding: FAT's two seconds, NTFS's tenth of a microsecond. A file copied
+/// there and back is the same age, not older, and is not copied again.
 fn replace_if_older(source: Option<SystemTime>, dest: Option<SystemTime>) -> Clash {
     match (source, dest) {
         (Some(source), Some(dest)) if source.duration_since(dest).is_ok_and(|gap| gap > crate::sync::SAME_TIME) => Clash::Replace,
@@ -604,9 +591,9 @@ fn replace_if_older(source: Option<SystemTime>, dest: Option<SystemTime>) -> Cla
     }
 }
 
-/// The worker thread behind a delete. The count comes first so the bar has a
-/// denominator; walking the tree twice costs a second pass of readdir, which is
-/// cheap beside the removals themselves.
+/// The worker behind a delete. The count comes first so the bar has a
+/// denominator; walking the tree twice costs a second readdir pass, cheap next
+/// to the removals.
 fn run_delete(items: Vec<(PathBuf, bool)>, mut progress: JobProgress<'_>) {
     let _ = progress.updates.send(JobUpdate::Total(count_entries(&items)));
 
@@ -619,15 +606,15 @@ fn run_delete(items: Vec<(PathBuf, bool)>, mut progress: JobProgress<'_>) {
     progress.finish(Ok(Transfer::Done));
 }
 
-/// The worker thread behind a move to the trash. Counted in items rather than
-/// entries, since each goes in one piece.
+/// The worker behind trashing. Counted in items, not entries, since each goes
+/// in one piece.
 fn run_trash(items: Vec<(PathBuf, bool)>, mut progress: JobProgress<'_>) {
     let _ = progress.updates.send(JobUpdate::Total(items.len() as u64));
 
     for (path, is_dir) in items {
         let since = super::undo::now_seconds();
         let outcome = crate::fs_ops::trash_path(path.clone(), is_dir, &mut progress);
-        // Skipped, it is still where it was.
+        // Skipped, it is still in place.
         if matches!(outcome, Ok(Transfer::Done)) && !path_exists(&path) {
             progress.did(Done::Trashed { from: path, since });
         }
@@ -639,8 +626,8 @@ fn run_trash(items: Vec<(PathBuf, bool)>, mut progress: JobProgress<'_>) {
     progress.finish(Ok(Transfer::Done));
 }
 
-/// The worker thread behind copying out of an archive: each item an entry's
-/// path inside it, and where it goes.
+/// The worker behind extraction: each item an entry's inner path and its
+/// destination.
 fn run_extract(archive: PathBuf, items: Vec<(PathBuf, PathBuf)>, mut progress: JobProgress<'_>) {
     let inners: Vec<PathBuf> = items.iter().map(|(inner, _)| inner.clone()).collect();
     let _ = progress.updates.send(JobUpdate::Total(crate::fs_ops::measure_extract(&archive, &inners)));
@@ -648,10 +635,9 @@ fn run_extract(archive: PathBuf, items: Vec<(PathBuf, PathBuf)>, mut progress: J
     progress.finish(outcome);
 }
 
-/// The worker thread behind working out checksums. What cannot be read is
-/// listed as such rather than asked about: a report is what is wanted.
-/// Every algorithm's at once, so the popup goes between them without
-/// reading anything again; SHA-256 shown first.
+/// The worker behind computing checksums. Unreadable files are listed as such
+/// instead of asked about: a report is what is wanted. All algorithms at once,
+/// so the popup switches between them without rereading; SHA-256 shown first.
 fn run_compute(sources: Vec<(PathBuf, bool)>, base: PathBuf, mut progress: JobProgress<'_>) {
     let (targets, unreadable) = crate::checksum::targets(&sources, &base);
     let _ = progress.updates.send(JobUpdate::Total(targets.iter().map(|target| target.size).sum()));
@@ -667,7 +653,7 @@ fn run_compute(sources: Vec<(PathBuf, bool)>, base: PathBuf, mut progress: JobPr
     progress.finish(Ok(Transfer::Done));
 }
 
-/// The worker thread behind checking a checksum file.
+/// The worker behind verifying a checksum file.
 fn run_check(file: PathBuf, mut progress: JobProgress<'_>) {
     let text = match std::fs::read(&file) {
         Ok(text) => text,
@@ -684,16 +670,16 @@ fn run_check(file: PathBuf, mut progress: JobProgress<'_>) {
     progress.finish(Ok(Transfer::Done));
 }
 
-/// One archive Alt+P is to make: what goes in, where it goes, and whether
-/// it may write over what is there.
+/// One archive for Alt+P to make: its contents, its destination, and whether it
+/// may overwrite.
 pub struct PackArchive {
     pub sources: Vec<(PathBuf, bool)>,
     pub dest: PathBuf,
     pub replacing: bool,
 }
 
-/// How Alt+P packs: into what, how hard, what is left out, with what
-/// password, and whether what went in is then taken off the disk.
+/// How Alt+P packs: format, level, exclusions, password, and whether the
+/// sources are then removed from disk.
 #[derive(Clone, Debug)]
 pub struct PackHow {
     pub format: crate::fs_ops::PackFormat,
@@ -703,10 +689,9 @@ pub struct PackHow {
     pub password: Option<String>,
 }
 
-/// The worker thread behind packing: what goes into every archive is found
-/// first, which gives the bar its total - and keeps one archive made from
-/// being found and packed into the next - and then each is written, and
-/// what went into it removed when it is a move.
+/// The worker behind packing: every archive's contents are found first, giving
+/// the bar its total - and keeping one new archive from being packed into the
+/// next - then each is written, removing its sources for a move.
 fn run_pack(archives: Vec<PackArchive>, how: PackHow, mut progress: JobProgress<'_>) {
     let mut plans = Vec::with_capacity(archives.len());
     let leave_out = how.leave_out.as_deref().and_then(crate::glob::Glob::exclude);
@@ -731,8 +716,8 @@ fn run_pack(archives: Vec<PackArchive>, how: PackHow, mut progress: JobProgress<
     progress.finish(Ok(Transfer::Done));
 }
 
-/// One of what Alt+L locks or opens, where it goes, and whether that is
-/// written over.
+/// One item Alt+L locks or unlocks, its destination, and whether that is
+/// overwritten.
 pub struct LockItem {
     pub source: PathBuf,
     pub is_dir: bool,
@@ -740,10 +725,10 @@ pub struct LockItem {
     pub replacing: bool,
 }
 
-/// The worker thread behind Alt+L: what is locked walked first, for the
-/// bar's total, then each locked or opened in turn. One that fails is asked
-/// about, and can be skipped - but for a wrong password, which no Retry
-/// would put right: those are set aside, to be asked for another.
+/// The worker behind Alt+L: locked items are walked first, for the bar's total,
+/// then each is locked or unlocked in turn. A failure is asked about, except a
+/// wrong password, which Retry cannot fix: those files are set aside to ask for
+/// another.
 fn run_lock(items: Vec<LockItem>, password: String, unlock: bool, mut progress: JobProgress<'_>) {
     let mut plans = Vec::with_capacity(items.len());
     for item in &items {
@@ -769,7 +754,7 @@ fn run_lock(items: Vec<LockItem>, password: String, unlock: bool, mut progress: 
             };
             match outcome {
                 Ok(Transfer::Done) => {
-                    // Made where nothing was, it is Ctrl+Z's to take away.
+                    // Created where nothing was, it is Ctrl+Z's to remove.
                     if !item.replacing
                         && let Some(mark) = Mark::of(&item.dest, false)
                     {
@@ -798,9 +783,9 @@ fn run_lock(items: Vec<LockItem>, password: String, unlock: bool, mut progress: 
     progress.finish(Ok(Transfer::Done));
 }
 
-/// The worker thread behind writing into an archive: what changes is
-/// worked out first - what comes in walked, names already taken asked about
-/// - which gives the bar its total, and then the archive is written again.
+/// The worker behind writing into an archive: the changes are planned first
+/// (incoming files walked, taken names asked about), giving the bar its total,
+/// then the archive is rewritten.
 fn run_repack(archive: PathBuf, edits: crate::fs_ops::Repack, move_after: bool, mut progress: JobProgress<'_>) {
     let outcome = match crate::fs_ops::plan_repack(&archive, &edits, &mut progress) {
         Ok(Some(plan)) => {
@@ -813,18 +798,18 @@ fn run_repack(archive: PathBuf, edits: crate::fs_ops::Repack, move_after: bool, 
     progress.finish(outcome);
 }
 
-/// The worker thread behind a copy or move.
+/// The worker behind a copy or move.
 ///
-/// Renames come first and on their own. A move within one filesystem is a
-/// rename, which takes no time and moves no bytes - measuring a large tree
-/// before doing it would hold up a transfer that was about to be instant.
+/// Renames go first, on their own. A move within one filesystem is a rename,
+/// instant and moving no bytes - measuring a large tree first would delay a
+/// transfer that was about to be instant.
 fn run_transfer(items: Vec<(PathBuf, PathBuf, bool)>, is_copy: bool, mut progress: JobProgress<'_>) {
     let mut remaining = Vec::new();
     for (source, dest, is_dir) in items {
-        // rename() replaces a file, or an empty directory, without a word, so
-        // only a name nothing has taken goes this way. One that is taken goes
-        // through move_path, which asks about a file and merges a directory.
-        // Nor one too big for where it goes, which is asked about below.
+        // rename() silently replaces a file or empty directory, so only untaken
+        // names go this way. Taken ones go through move_path, which asks about
+        // a file and merges a directory. Nor files too big for their
+        // destination, asked about below.
         let too_big = || {
             let limit = crate::fs_ops::nearest_existing_dir(&dest).and_then(|dir| crate::fs_ops::max_file_size(&dir));
             limit.is_some_and(|limit| std::fs::symlink_metadata(&source).is_ok_and(|metadata| metadata.is_file() && metadata.len() > limit))
@@ -838,21 +823,21 @@ fn run_transfer(items: Vec<(PathBuf, PathBuf, bool)>, is_copy: bool, mut progres
         remaining.push((source, dest, is_dir));
     }
 
-    // The first of a file's pieces, copied to a name that is not one: all
-    // of them joined, and counted as all of them.
+    // A file's first piece copied to a non-piece name: all pieces joined, and
+    // counted as all of them.
     let joins: Vec<Option<Vec<PathBuf>>> = remaining.iter().map(|(source, dest, is_dir)| if is_copy && !is_dir { crate::fs_ops::joining(source, dest) } else { None }).collect();
 
-    // Only what is actually going to be copied needs counting, and the
-    // room for it is looked for before any of it goes.
+    // Only what will actually be copied needs counting, and its room is checked
+    // before any of it goes.
     let sizes: Vec<u64> = remaining.iter().zip(&joins).map(|(item, join)| join.as_deref().map_or_else(|| measure(std::slice::from_ref(item)), crate::fs_ops::joined_size)).collect();
-    // A join is checked against its checksum file, not read back: counted
-    // once on the bar however copies are verified.
+    // A join is checked against its checksum file, not read back: counted once
+    // on the bar whatever the verify setting.
     let total = sizes.iter().zip(&joins).map(|(&size, join)| if join.is_some() { size } else { progress.to_count(size) }).sum();
     let _ = progress.updates.send(JobUpdate::Total(total));
     if !progress.room_for(&crate::fs_ops::writes(&remaining, &sizes, is_copy)) {
         return;
     }
-    // Too big for where it goes, a file is split, or left, as answered.
+    // Too big for its destination, a file is split or skipped, as answered.
     let Some((splits, skipped)) = progress.splits(&remaining, &sizes) else {
         return;
     };
@@ -862,9 +847,9 @@ fn run_transfer(items: Vec<(PathBuf, PathBuf, bool)>, is_copy: bool, mut progres
             continue;
         }
         if let Some(piece) = split {
-            // Moved, the file goes once all its pieces are there. Neither
-            // way is it taken back by Ctrl+Z: undoing a move split would
-            // delete the only copy left.
+            // Moved, the file is removed once all its pieces exist. Either way
+            // Ctrl+Z cannot undo it: undoing a move split would delete the only
+            // copy left.
             let result = match crate::fs_ops::split_file(&source, &dest, piece, &mut progress) {
                 Ok((Transfer::Done, written)) => {
                     if is_copy {
@@ -886,8 +871,8 @@ fn run_transfer(items: Vec<(PathBuf, PathBuf, bool)>, is_copy: bool, mut progres
                 outcome => return progress.finish(outcome),
             }
         }
-        // Only what went where nothing was can be undone: taking back what
-        // was written over, or merged into, would take what was there too.
+        // Only what went where nothing was can be undone: undoing an overwrite
+        // or merge would remove what was there too.
         let new = !path_exists(&dest);
         let result = if let Some(pieces) = join {
             crate::fs_ops::join_pieces(&pieces, &dest, &mut progress)
@@ -896,8 +881,8 @@ fn run_transfer(items: Vec<(PathBuf, PathBuf, bool)>, is_copy: bool, mut progres
         } else {
             move_path(source.clone(), dest.clone(), &mut progress)
         };
-        // However it ended: a copy cancelled partway is undone by deleting
-        // what it got as far as. A move partway is in two places, and not.
+        // However it ended: a copy cancelled midway is undone by deleting what
+        // it reached. A move midway is in two places, partly.
         if new
             && is_copy
             && let Some(mark) = Mark::of(&dest, true)
@@ -918,9 +903,8 @@ fn run_transfer(items: Vec<(PathBuf, PathBuf, bool)>, is_copy: bool, mut progres
     progress.finish(Ok(Transfer::Done));
 }
 
-/// The worker thread behind Alt+S: each copy and delete of the plan in its
-/// order, a copy writing over what is in the way - the plan said which way
-/// it goes. Counted in the bytes the copies move.
+/// The worker behind Alt+S: each copy and delete of the plan in order, copies
+/// overwriting - the plan set each direction. Counted in the bytes copied.
 fn run_sync_steps(steps: Vec<crate::app::SyncStep>, to_trash: bool, mut progress: JobProgress<'_>) {
     use crate::app::SyncStep;
     let copies: Vec<(PathBuf, PathBuf, bool)> = steps
@@ -950,8 +934,8 @@ fn run_sync_steps(steps: Vec<crate::app::SyncStep>, to_trash: bool, mut progress
 }
 
 impl AppState {
-    /// A job that has ended, counted onto F1's high scores: what it got
-    /// done, cancelled or not, and how long it took, when it finished.
+    /// A finished job, counted into F1's high scores: what it did, cancelled or
+    /// not, and how long it took.
     fn count_scores(&mut self, job: &TransferJob, result: &Result<Transfer, String>) {
         let verified = self.options.verify_copies;
         let scores = &mut self.scores;
@@ -963,7 +947,7 @@ impl AppState {
             }
         }
         match job.kind {
-            // Each byte counted twice on the bar, read back, when verified.
+            // Each byte counted twice on the bar, read back, when verifying.
             TransferKind::Copy => scores.bytes_copied += if verified { job.done / 2 } else { job.done },
             TransferKind::Join => scores.bytes_copied += job.done,
             TransferKind::Move => scores.bytes_moved += job.done,
@@ -985,7 +969,7 @@ impl AppState {
         scores.save();
     }
 
-    /// Alt+S's plan, run.
+    /// Run Alt+S's plan.
     pub fn start_sync(&mut self, steps: Vec<crate::app::SyncStep>, to_trash: bool) {
         self.start_job(TransferKind::Sync, Clashes::ReplaceAll, move |progress| run_sync_steps(steps, to_trash, progress));
     }
@@ -1028,19 +1012,19 @@ impl AppState {
         });
     }
 
-    /// Work out the checksums of `sources`, each named from `base`, and show
-    /// them once they are all in.
+    /// Compute the checksums of `sources`, each named relative to `base`, and
+    /// show them once all are in.
     pub fn start_checksums(&mut self, sources: Vec<(PathBuf, bool)>, base: PathBuf) {
         self.start_job(TransferKind::Checksum, Clashes::Ask, move |progress| run_compute(sources, base, progress));
     }
 
-    /// Check the files a checksum file names against it.
+    /// Verify the files a checksum file lists.
     pub fn start_check(&mut self, file: PathBuf) {
         self.start_job(TransferKind::Checksum, Clashes::Ask, move |progress| run_check(file, progress));
     }
 
-    /// Make each of `archives` as `how` says, and land on the first once
-    /// it is there.
+    /// Make each of `archives` as `how` says, and land on the first once it
+    /// exists.
     pub fn start_pack(&mut self, archives: Vec<PackArchive>, how: PackHow) {
         let land = archives.first().map(|archive| archive.dest.clone());
         self.start_job(TransferKind::Pack, Clashes::Ask, move |progress| run_pack(archives, how, progress));
@@ -1049,12 +1033,12 @@ impl AppState {
         }
     }
 
-    /// Write `edits` into `archive` - moving in, when `move_after`, what is
-    /// put in - names it already has going by `clashes`; then land on
-    /// `land`, when there is one.
+    /// Write `edits` into `archive` - moving in the added files when
+    /// `move_after` - with existing names handled per `clashes`; then land on
+    /// `land`, if given.
     pub fn start_repack(&mut self, archive: PathBuf, edits: crate::fs_ops::Repack, move_after: bool, clashes: Clashes, land: Option<PathBuf>) {
-        // An encrypted archive is read to be written again, and what goes
-        // into it is encrypted with the same password.
+        // An encrypted archive is read for rewriting, and new entries are
+        // encrypted with the same password.
         if crate::archive::password(&archive).is_none() && crate::archive::is_encrypted(&archive) {
             let again = archive.clone();
             return self.ask_password(archive, false, Box::new(move |app: &mut AppState| app.start_repack(again, edits, move_after, clashes, land)));
@@ -1065,8 +1049,8 @@ impl AppState {
         }
     }
 
-    /// Alt+L: lock each of `items` with `password`, or open each again. One
-    /// alone is landed on, in whichever panel shows where it went.
+    /// Alt+L: lock each of `items` with `password`, or unlock each. A lone item
+    /// is landed on, in whichever panel shows its directory.
     pub fn start_lock(&mut self, items: Vec<LockItem>, password: String, unlock: bool) {
         let land = match &items[..] {
             [item] => Some(item.dest.clone()),
@@ -1079,10 +1063,10 @@ impl AppState {
         }
     }
 
-    /// Copy entries out of `archive`, each its path inside and where it
-    /// goes, then do `after` with what came out.
+    /// Extract entries from `archive`, each an inner path and a destination,
+    /// then do `after` with the results.
     pub fn start_extract(&mut self, archive: PathBuf, items: Vec<(PathBuf, PathBuf)>, clashes: Clashes, after: Option<AfterJob>) {
-        // Encrypted, and no password yet: asked for first.
+        // Encrypted, and no password yet: ask first.
         let inners: Vec<PathBuf> = items.iter().map(|(inner, _)| inner.clone()).collect();
         if crate::archive::needs_password(&archive, &inners) {
             let again = archive.clone();
@@ -1094,9 +1078,8 @@ impl AppState {
         }
     }
 
-    /// `clashes` says what happens to a file already where one is going:
-    /// asked about, written over, or left. A directory onto a directory is
-    /// merged whichever it is.
+    /// `clashes` says what happens to an existing file at a destination: asked,
+    /// overwritten, or kept. A directory onto a directory always merges.
     pub fn start_transfer(&mut self, items: Vec<(PathBuf, PathBuf, bool)>, is_copy: bool, clashes: Clashes) {
         let kind = match &items[..] {
             [(source, dest, false)] if is_copy && crate::fs_ops::joining(source, dest).is_some() => TransferKind::Join,
@@ -1115,8 +1098,8 @@ impl AppState {
     }
 
     /// Ask a running transfer to stop. It ends at the next chunk or file, so
-    /// the job stays up for a moment afterwards rather than vanishing at once.
-    /// One waiting on a question is answered Abort, which is the same thing.
+    /// the job lingers a moment instead of vanishing at once. One waiting on a
+    /// question is answered Abort, which amounts to the same.
     pub fn cancel_transfer(&mut self) {
         if let Some(job) = &mut self.workers.job {
             job.cancel.store(true, Ordering::Relaxed);
@@ -1124,8 +1107,8 @@ impl AppState {
         }
     }
 
-    /// F11's drive light as it is now: dark with no job, or what the job
-    /// shows. None with the light off.
+    /// F11's drive light now: dark with no job, or the job's state. None with
+    /// the light off.
     pub fn drive_led(&self, now: Instant) -> Option<DriveLed> {
         if !self.options.drive_led {
             return None;
@@ -1133,8 +1116,8 @@ impl AppState {
         Some(self.workers.job.as_ref().map_or(DriveLed::Dark, |job| job.drive_led(now)))
     }
 
-    /// Take whatever the worker has sent since the last frame. Called once per
-    /// frame, so the bar advances at the rate the loop already runs at.
+    /// Take whatever the worker sent since the last frame. Called once per
+    /// frame, so the bar advances at the loop's rate.
     pub fn poll_transfer(&mut self) {
         let Some(job) = &mut self.workers.job else {
             return;
@@ -1156,8 +1139,9 @@ impl AppState {
                     job.done += amount;
                     moved = true;
                 }
-                // Asked after Esc, which answered nothing then: there was no
-                // question on screen yet. Esc is the answer, so it is not shown.
+                // Asked after Esc, which had nothing to answer then: no
+                // question was on screen yet. Esc is the answer, so the
+                // question is not shown.
                 Ok(JobUpdate::Problem(_) | JobUpdate::Clash(_) | JobUpdate::Room(_) | JobUpdate::TooBig(_)) if job.is_cancelling() => {
                     let _ = job.answers.send(Answer::Abort);
                 }
@@ -1178,7 +1162,7 @@ impl AppState {
                     break;
                 }
                 Err(TryRecvError::Empty) => break,
-                // Gone without a word, which only happens if it panicked.
+                // Gone without a word, which only happens on a panic.
                 Err(TryRecvError::Disconnected) => {
                     finished = Some(Err(t!("Transfer stopped unexpectedly").to_string()));
                     break;
@@ -1194,7 +1178,7 @@ impl AppState {
         };
         let mut job = self.workers.job.take().expect("checked at the top");
         self.count_scores(&job, &result);
-        // Whatever was done, the job finished or not.
+        // Whatever was done, finished or not.
         let undo_kind = match job.kind {
             TransferKind::Copy | TransferKind::Join | TransferKind::Lock | TransferKind::Unlock => Some(UndoKind::Copy),
             TransferKind::Move => Some(UndoKind::Move),
@@ -1209,18 +1193,18 @@ impl AppState {
             self.journal(kind, std::mem::take(&mut job.did));
         }
 
-        // An entry copied out to be looked at changed nothing anyone can
-        // see: the panels, their selections and sizes stay as they are.
+        // An entry extracted for viewing changed nothing visible: the panels,
+        // their selections and sizes stay.
         if !matches!(job.kind, TransferKind::Checksum | TransferKind::Duplicates | TransferKind::Dossier | TransferKind::Ghosts | TransferKind::Tree) && job.after.as_ref().is_none_or(|after| !after.to_scratch()) {
             // Both panels: a move empties one and fills the other, and a copy
-            // into the same directory shows up on the side it came from.
+            // into the same directory appears on its source side.
             self.reload_panel(Side::Left, None);
             self.reload_panel(Side::Right, None);
             self.clear_active_selections();
-            // Any directory size worked out before may now be wrong - the ones
-            // copied into, moved out of or deleted from, and every directory
-            // above them. Space works them out again. One still being counted
-            // may have walked through them halfway, so it goes too.
+            // Any computed directory size may now be wrong - those copied into,
+            // moved out of or deleted from, and all their ancestors. Space
+            // recomputes them. One still being counted may have walked through
+            // them midway, so it goes too.
             self.dir_sizes.clear();
             self.cancel_dir_sizes();
         }
@@ -1230,7 +1214,7 @@ impl AppState {
             self.take_tree(found);
         }
 
-        // The offer to quit covered this job, and this job is over.
+        // The quit offer covered this job, which is now over.
         self.quit_armed = false;
 
         if let (Ok(Transfer::Done), Some(report)) = (&result, job.checksums) {
@@ -1241,7 +1225,7 @@ impl AppState {
             self.dialog = Some(Dialog::Dossier(Box::new(DossierView { dossier, scroll: 0, room: 1 })));
             return;
         }
-        // Fed to the panel; anything that could not be read is said over it.
+        // Fed to the panel; anything unreadable is reported over it.
         if let (Ok(Transfer::Done), Some(found)) = (&result, job.duplicates.take()) {
             self.feed_duplicates(found);
             if job.skipped == 0 {
@@ -1274,7 +1258,7 @@ impl AppState {
             }
             _ => {}
         }
-        // What the password did not open, asked for another.
+        // A wrong password: the dialog again, on what it did not unlock.
         if let (Ok(Transfer::Done), Some((sources, dir))) = (&result, job.wrong_password.take()) {
             let mut form = LockForm::new(sources.into_iter().map(|source| (source, false)).collect(), true, dir);
             form.wrong = true;
@@ -1306,10 +1290,10 @@ mod job_tests {
     use super::{Clash, replace_if_older};
     use std::time::{Duration, SystemTime};
 
-    /// "Overwrite all older" takes times within two seconds for the same, as
-    /// Shift+F2 and Alt+S do: FAT keeps them to two seconds and NTFS to a
-    /// tenth of a microsecond, so a file copied there and back would always
-    /// look older, and be copied again for nothing.
+    /// "Overwrite all older" treats times within two seconds as equal, as
+    /// Shift+F2 and Alt+S do: FAT keeps two seconds and NTFS a tenth of a
+    /// microsecond, so a file copied there and back would always look older,
+    /// and be recopied for nothing.
     #[test]
     fn older_is_older_by_more_than_a_filesystem_rounds_off() {
         let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);

@@ -1,36 +1,36 @@
-//! Alt+F10: a panel turned into the tree of its drive's directories, as
-//! ncd drew it on DOS - opened down to where the panel is, each directory
-//! opened and closed with Right and Left. Enter sends the other panel to the
-//! directory under the cursor, and the tree stays; Esc or Alt+F10 again
-//! puts the panel back to listing files, in that directory.
+//! Alt+F10: a panel turned into its drive's directory tree, as ncd drew it on
+//! DOS - opened down to the panel's directory, with Right and Left opening and
+//! closing directories. Enter moves the other panel to the directory under the
+//! cursor, and the tree stays; Esc or Alt+F10 again returns to listing files,
+//! in that directory.
 //!
-//! Each directory's own are read the first time it is opened, on a thread
-//! waited for only as long as a listing is: a mount that does not answer
-//! shows as being read, and holds nothing else up.
+//! Each directory's children are read when it is first opened, on a thread
+//! waited for only as long as a listing: a dead mount shows as loading, and
+//! blocks nothing else.
 
 use super::*;
 use std::ffi::OsString;
 use std::io;
 
-/// How far a directory in the tree has been read.
+/// How far a tree directory has been read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeMark {
-    /// Not read yet, so whether it has any of its own is not known.
+    /// Not read yet, so whether it has children is unknown.
     Unread,
     /// Being read.
     Reading,
-    /// Read, with directories of its own: open, or not.
+    /// Read, with subdirectories: open or closed.
     Open,
     Closed,
-    /// Read, with none - or not readable.
+    /// Read, with none - or unreadable.
     Empty,
 }
 
 /// The most directories `*` reads.
 pub const TREE_OPEN_MAX: usize = 5000;
 
-/// What `*` read, for the tree of `side`: each directory and those in it;
-/// `capped` when it stopped at TREE_OPEN_MAX.
+/// What `*` read for `side`'s tree: each directory and its children; `capped`
+/// when it stopped at TREE_OPEN_MAX.
 #[derive(Debug)]
 pub struct TreeFound {
     pub side: Side,
@@ -50,9 +50,9 @@ fn device(_path: &Path) -> Option<u64> {
     None
 }
 
-/// The worker thread behind `*`: every directory under `start`, counted as
-/// it goes, what it read sent whether it ended or was stopped. In an
-/// archive there are no links to directories, nor other filesystems.
+/// The worker behind `*`: every directory under `start`, counted as it goes,
+/// its findings sent whether finished or stopped. Archives have no links to
+/// directories, nor other filesystems.
 fn run_open_tree(side: Side, start: PathBuf, archive: Option<PathBuf>, options: crate::options::Options, mut progress: JobProgress<'_>) {
     let disk = device(&start);
     let mut read = Vec::new();
@@ -82,19 +82,18 @@ fn run_open_tree(side: Side, start: PathBuf, archive: Option<PathBuf>, options: 
     progress.finish(Ok(if stopped { Transfer::Cancelled } else { Transfer::Done }));
 }
 
-/// One row of the tree as it is drawn.
+/// One tree row as drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeRow {
     pub path: PathBuf,
-    /// For each level down to it, whether the directory at that level is
-    /// the last of its parent's - which says where the lines run. Empty for
-    /// the root.
+    /// Per level down to it, whether that level's directory is its parent's
+    /// last - which decides where the lines run. Empty for the root.
     pub last: Vec<bool>,
     pub mark: TreeMark,
 }
 
-/// The directories in `dir`, for the tree: from the disk - or, for a tree
-/// inside an archive, a git commit or the trash, from its index.
+/// The directories in `dir`, for the tree: from disk - or, for a tree inside an
+/// archive, git commit or the trash, from its index.
 fn tree_dirs(dir: &Path, archive: Option<&Path>, options: &crate::options::Options) -> io::Result<Vec<OsString>> {
     let Some(archive) = archive else {
         return crate::fs_ops::list_subdirs(dir, options);
@@ -113,20 +112,20 @@ fn tree_dirs(dir: &Path, archive: Option<&Path>, options: &crate::options::Optio
 
 /// A panel's tree.
 pub struct Tree {
-    /// The top of the tree: the drive's root, or the archive it is inside.
+    /// The tree's top: the drive's root, or the containing archive.
     pub root: PathBuf,
-    /// The archive, git commit or trash the tree is of, when it is of one.
+    /// The archive, git commit or trash the tree is of, if any.
     archive: Option<PathBuf>,
-    /// Each directory read so far, and the directories in it by name.
+    /// Each directory read so far, with its subdirectories by name.
     children: HashMap<PathBuf, Vec<OsString>>,
     /// Directories still being read.
     pending: HashMap<PathBuf, Receiver<io::Result<Vec<OsString>>>>,
-    /// What is open, being read again after a job or Ctrl+R: all of it on
-    /// one thread, each taken in as it comes, what was there shown till then.
+    /// What is open, being reread after a job or Ctrl+R: all on one thread,
+    /// each taken in as it arrives, the old view shown meanwhile.
     batch: Option<Receiver<(PathBuf, Vec<OsString>)>>,
-    /// Those opened.
+    /// The opened ones.
     expanded: HashSet<PathBuf>,
-    /// What is on show, top to bottom, rebuilt whenever that changes.
+    /// The visible rows, top to bottom, rebuilt whenever that changes.
     pub rows: Vec<TreeRow>,
     pub cursor: usize,
 }
@@ -142,9 +141,8 @@ impl Tree {
         }
     }
 
-    /// The rows again, from the root down through what is open, the cursor
-    /// kept on the directory it was on - or, gone from sight, on the nearest
-    /// above it that is still there.
+    /// Rebuild the rows from the root through what is open, keeping the cursor
+    /// on its directory - or, if hidden, on the nearest visible ancestor.
     fn rebuild(&mut self) {
         let at = self.rows.get(self.cursor).map(|row| row.path.clone());
         let mut rows = Vec::new();
@@ -154,7 +152,7 @@ impl Tree {
             if mark == TreeMark::Open
                 && let Some(dirs) = self.children.get(&path)
             {
-                // Pushed last first, to come off the stack in order.
+                // Pushed in reverse, to pop in order.
                 for (index, name) in dirs.iter().enumerate().rev() {
                     let mut below = last.clone();
                     below.push(index + 1 == dirs.len());
@@ -167,8 +165,8 @@ impl Tree {
         self.cursor = at.and_then(|at| at.ancestors().find_map(|above| self.rows.iter().position(|row| row.path == above))).unwrap_or(0).min(self.rows.len().saturating_sub(1));
     }
 
-    /// Take in what has been read since, the rows rebuilt when anything was.
-    /// One that failed is taken to hold nothing.
+    /// Take in what was read since, rebuilding the rows if anything was. A
+    /// failed read counts as empty.
     fn poll(&mut self) -> bool {
         let mut done: Vec<(PathBuf, Vec<OsString>)> = Vec::new();
         if let Some(batch) = &self.batch {
@@ -207,8 +205,8 @@ impl Tree {
 }
 
 impl AppState {
-    /// Read `dir`'s directories for `side`'s tree, waiting for them as long
-    /// as for a listing. One already being read is left to come.
+    /// Read `dir`'s subdirectories for `side`'s tree, waiting as long as for a
+    /// listing. One already being read is left to arrive.
     fn read_tree_dir(&mut self, side: Side, dir: PathBuf) {
         let (wait, options) = (self.workers.listing_wait, self.options.clone());
         let Some(tree) = self.panel_mut(side).tree.as_mut() else { return };
@@ -230,10 +228,10 @@ impl AppState {
         }
     }
 
-    /// Alt+F10: the active panel as the tree of its drive - or, inside an
-    /// archive, a git commit or the trash, of that - opened down to its
-    /// directory with the cursor there; or, as the tree already, back to
-    /// listing files, in the directory under the cursor.
+    /// Alt+F10: show the active panel as its drive's tree - or, inside an
+    /// archive, git commit or the trash, as that one's - opened down to its
+    /// directory with the cursor there; or, already a tree, back to listing
+    /// files in the directory under the cursor.
     pub fn toggle_tree(&mut self) {
         let side = self.active_side;
         if let Some(tree) = self.panel_mut(side).tree.take() {
@@ -243,8 +241,8 @@ impl AppState {
             }
             return;
         }
-        // Inside an archive, the tree is of the archive, from its top; and
-        // the panel stays in it, for the F-keys to do what they do there.
+        // Inside an archive, the tree is the archive's, from its top; and the
+        // panel stays inside, so the F-keys work as they do there.
         let archive = self.panel_archive(side).cloned();
         let dir = self.panel(side).dir.clone();
         let root = match &archive {
@@ -272,7 +270,7 @@ impl AppState {
         }
     }
 
-    /// Take in what the trees have read since the last frame.
+    /// Take in what the trees read since the last frame.
     pub fn poll_trees(&mut self) {
         for side in Side::BOTH {
             if let Some(tree) = self.panel_mut(side).tree.as_mut() {
@@ -281,9 +279,9 @@ impl AppState {
         }
     }
 
-    /// Read again what `side`'s tree has open - after a job, or Ctrl+R - on
-    /// a thread of its own, keeping what it showed until each comes back.
-    /// Nothing waits for it: after `*` that can be thousands.
+    /// Reread what `side`'s tree has open - after a job, or Ctrl+R - on its own
+    /// thread, keeping the old view until each returns. Nothing waits for it:
+    /// after `*` that can be thousands.
     pub fn reread_tree(&mut self, side: Side) {
         let options = self.options.clone();
         let Some(tree) = self.panel_mut(side).tree.as_mut() else { return };
@@ -301,9 +299,9 @@ impl AppState {
         tree.batch = Some(answer);
     }
 
-    /// A click on the row `index` of `side`'s tree: the cursor there, the
-    /// panel the active one - and on the row's mark, the directory opened or
-    /// closed; twice, Enter.
+    /// A click on row `index` of `side`'s tree: the cursor there, the panel
+    /// active - and on the row's mark, the directory opened or closed; twice,
+    /// Enter.
     pub fn tree_click(&mut self, side: Side, index: usize, on_mark: bool, double: bool) {
         self.active_side = side;
         self.search_input.clear();
@@ -324,7 +322,7 @@ impl AppState {
         }
     }
 
-    /// A row's name, as the quick search goes by it: the root by its path.
+    /// A row's name for quick search: the root by its path.
     fn row_name(row: &TreeRow) -> String {
         match row.path.file_name() {
             Some(name) if !row.last.is_empty() => name.to_string_lossy().to_lowercase(),
@@ -332,8 +330,8 @@ impl AppState {
         }
     }
 
-    /// The next row on show from the cursor - itself first when `from_here`
-    /// - whose name starts with what is typed, round the end and back.
+    /// The next visible row from the cursor - including itself when `from_here` -
+    /// whose name starts with the typed text, wrapping around.
     fn tree_match(&self, forward: bool, from_here: bool) -> Option<usize> {
         let tree = self.panel(self.active_side).tree.as_ref()?;
         let typed = self.search_input.to_lowercase();
@@ -350,9 +348,9 @@ impl AppState {
             .find(|&index| Self::row_name(&tree.rows[index]).starts_with(&typed))
     }
 
-    /// A letter typed in the tree: the cursor to the first directory on show
-    /// from here whose name starts with all that has been typed. One that
-    /// none does is not taken.
+    /// A letter typed in the tree: move to the first visible directory from
+    /// here whose name starts with everything typed. A letter matching none is
+    /// ignored.
     pub fn tree_search_add(&mut self, c: char) {
         self.search_input.push(c);
         match self.tree_match(true, true) {
@@ -371,8 +369,7 @@ impl AppState {
         self.search_input.pop();
     }
 
-    /// Down or Up while typing: the next directory on show that matches,
-    /// that way.
+    /// Down or Up while typing: the next visible match that way.
     pub fn tree_search_next(&mut self, forward: bool) {
         if let Some(index) = self.tree_match(forward, false)
             && let Some(tree) = self.tree_mut()
@@ -381,11 +378,11 @@ impl AppState {
         }
     }
 
-    /// `*`: everything under the directory under the cursor read and opened,
-    /// as a job - Esc stops it, and what it got as far as is kept. Links to
-    /// directories are not gone through, nor other filesystems mounted
-    /// under it, and it stops at TREE_OPEN_MAX: under `/` it would read the
-    /// whole disk, and every network mount on it.
+    /// `*`: read and open everything under the cursor's directory as a job -
+    /// Esc stops it, keeping what it reached. Links to directories are not
+    /// followed, nor other filesystems mounted below, and it stops at
+    /// TREE_OPEN_MAX: under `/` it would read the whole disk and every network
+    /// mount on it.
     pub fn tree_open_all(&mut self) {
         let side = self.active_side;
         let Some(start) = self.panel(side).tree.as_ref().and_then(|tree| tree.rows.get(tree.cursor)).map(|row| row.path.clone()) else {
@@ -396,8 +393,8 @@ impl AppState {
         self.start_job(TransferKind::Tree, Clashes::Ask, move |progress| run_open_tree(side, start, archive, options, progress));
     }
 
-    /// What `*` read, taken into `side`'s tree: each directory with some of
-    /// its own opened.
+    /// Take what `*` read into `side`'s tree, opening each directory that has
+    /// children.
     pub(super) fn take_tree(&mut self, found: TreeFound) {
         let TreeFound { side, read, capped } = found;
         if let Some(tree) = self.panel_mut(side).tree.as_mut() {
@@ -414,24 +411,24 @@ impl AppState {
         }
     }
 
-    /// The directory under `side`'s tree's cursor, when it shows its tree.
+    /// The directory under `side`'s tree cursor, when showing its tree.
     pub fn tree_cursor(&self, side: Side) -> Option<PathBuf> {
         let tree = self.panel(side).tree.as_ref()?;
         tree.rows.get(tree.cursor).map(|row| row.path.clone())
     }
 
     /// The top of `side`'s tree, which the F-keys leave alone: the drive's
-    /// root, or the whole of the archive it is of.
+    /// root, or the whole archive it shows.
     pub fn tree_top(&self, side: Side) -> Option<&Path> {
         self.panel(side).tree.as_ref().map(|tree| tree.root.as_path())
     }
 
-    /// `path`, just made, shown in the active panel's tree: the directory it
-    /// is in read again and opened, and the cursor on it.
+    /// Show the just-created `path` in the active panel's tree: its parent
+    /// reread and opened, the cursor on it.
     pub fn tree_reveal(&mut self, path: PathBuf) {
         let side = self.active_side;
         let Some(parent) = path.parent().map(Path::to_path_buf) else { return };
-        // Read afresh, not left to an older read still on its way.
+        // Read afresh, not left to an older read still arriving.
         if let Some(tree) = self.tree_mut() {
             tree.pending.remove(&parent);
             tree.expanded.insert(parent.clone());
@@ -457,8 +454,8 @@ impl AppState {
         }
     }
 
-    /// Right: the directory under the cursor opened, read first if it has
-    /// not been - or, open already, the cursor down into it.
+    /// Right: open the directory under the cursor, reading it first if needed -
+    /// or, if already open, move into it.
     pub fn tree_expand(&mut self) {
         let side = self.active_side;
         let Some(tree) = self.tree_mut() else { return };
@@ -480,8 +477,8 @@ impl AppState {
         }
     }
 
-    /// Left: the directory under the cursor closed - or, closed already, the
-    /// cursor up to the one it is in.
+    /// Left: close the directory under the cursor - or, if already closed, move
+    /// up to its parent.
     pub fn tree_collapse(&mut self) {
         let Some(tree) = self.tree_mut() else { return };
         let Some(row) = tree.rows.get(tree.cursor).cloned() else { return };
@@ -493,8 +490,8 @@ impl AppState {
         }
     }
 
-    /// Enter: the other panel sent to the directory under the cursor, the
-    /// tree left as it is.
+    /// Enter: move the other panel to the directory under the cursor, leaving
+    /// the tree as it is.
     pub fn tree_enter(&mut self) {
         let side = self.active_side;
         let Some(path) = self.panel(side).tree.as_ref().and_then(|tree| tree.rows.get(tree.cursor)).map(|row| row.path.clone()) else {

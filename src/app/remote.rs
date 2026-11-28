@@ -1,37 +1,36 @@
-//! Alt+W: a phone as fm84's remote. The serving is crate::remote's; here is
-//! what fm84 shows it - the active panel's listing around the cursor, or the
-//! file in the viewer - and how what it sends reaches fm84: a tap moves the
-//! cursor, and a key goes through as a key typed would. The remote goes on
-//! with its code put away, once a phone has found it, until S in its popup.
+//! Alt+W: a phone as fm84's remote. crate::remote does the serving; this is
+//! what fm84 shows the phone - the active panel's entries around the cursor, or
+//! the viewer's file - and how its input arrives: a tap moves the cursor, a key
+//! acts as if typed. Once a phone connects, the remote keeps running with the
+//! code hidden, until S in its popup.
 
 use super::*;
 use crate::remote::{Key, Remote, Update};
 
-/// Entries the phone is given at a time, around the cursor. A directory of
-/// thousands would be a lot to send twice a second; scrolling the cursor
-/// brings the rest.
+/// Entries sent per update, around the cursor. A directory of thousands would
+/// be a lot to send twice a second; moving the cursor brings the rest.
 const WINDOW: usize = 200;
 
-/// The remote: the server, the addresses it can be reached at, the code of
-/// the one shown, and the phone, once one is heard from.
+/// The remote: the server, its addresses, the QR code of the one shown, and the
+/// phone once connected.
 pub struct RemoteView {
     pub remote: Remote,
-    /// The machine's addresses, likeliest for a phone first; Tab goes on.
+    /// The machine's addresses, likeliest first; Tab cycles them.
     pub addresses: Vec<std::net::IpAddr>,
     pub chosen: usize,
-    /// The code's width in modules, and whether each is dark, row by row.
+    /// The code's width in modules, and each module's darkness, row by row.
     pub code: (usize, Vec<bool>),
     pub phone: Option<std::net::IpAddr>,
     pub failed: Option<String>,
 }
 
 impl RemoteView {
-    /// What a phone opens, at the address shown.
+    /// The URL a phone opens, at the address shown.
     pub fn url(&self) -> String {
         self.remote.url(self.addresses[self.chosen])
     }
 
-    /// Tab or Shift+Tab: the next address, or the one before, and its code.
+    /// Tab or Shift+Tab: the next or previous address, and its code.
     pub fn step_address(&mut self, forward: bool) {
         let count = self.addresses.len();
         if count < 2 {
@@ -68,8 +67,7 @@ impl Key {
 }
 
 impl AppState {
-    /// Alt+W: the remote's code shown - the remote started first, if it is
-    /// not running.
+    /// Alt+W: show the remote's code, starting the remote if needed.
     pub fn open_remote(&mut self) {
         if self.remote.is_none() {
             let addresses = crate::share::lan_addresses();
@@ -95,7 +93,7 @@ impl AppState {
         self.dialog = Some(Dialog::Remote);
     }
 
-    /// S in the popup: the remote stops, and the phone's page with it.
+    /// S in the popup: stop the remote, and the phone's page with it.
     pub fn stop_remote(&mut self) {
         self.remote = None;
         if matches!(self.dialog, Some(Dialog::Remote)) {
@@ -103,9 +101,9 @@ impl AppState {
         }
     }
 
-    /// Once a loop: taps applied, and what fm84 shows given to the phone.
-    /// The keys pressed come back, for the caller to put through as keys -
-    /// they mean whatever they mean where fm84 is.
+    /// Each loop: apply taps, and send the phone what fm84 shows. Returns the
+    /// pressed keys for the caller to feed in as keys - they act wherever fm84
+    /// is.
     pub fn poll_remote(&mut self) -> Vec<crossterm::event::KeyEvent> {
         let Some(view) = &mut self.remote else {
             return Vec::new();
@@ -122,8 +120,7 @@ impl AppState {
                 Update::Failed(message) => view.failed = Some(message),
             }
         }
-        // Found, the code has done its work; the screen is the phone's to
-        // drive.
+        // Connected, the code is done; the phone drives the screen.
         if found && matches!(self.dialog, Some(Dialog::Remote)) {
             self.dialog = None;
         }
@@ -137,8 +134,8 @@ impl AppState {
         keys
     }
 
-    /// A tap on an entry: the cursor to its row - in a panel with nothing
-    /// over it, where a click would do the same.
+    /// A tap on an entry moves the cursor to its row - in a panel with nothing
+    /// over it, as a click would.
     fn pick_row(&mut self, row: usize) {
         if self.dialog.is_some() || self.error.is_some() || self.workers.job.is_some() || !matches!(self.screen, Screen::Panels) {
             return;
@@ -150,7 +147,7 @@ impl AppState {
     }
 
     /// What the phone shows, as JSON: where fm84 is, the entries around the
-    /// cursor in the active panel, and what is in the way of the keys.
+    /// active panel's cursor, and what is blocking the keys.
     fn remote_shown(&self) -> String {
         use crate::remote::json_string;
         let name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();

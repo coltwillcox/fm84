@@ -1,4 +1,4 @@
-//! Ctrl+Z: the last job's journal, taken back a step at a time.
+//! Ctrl+Z: the last job's journal, undone step by step.
 
 use super::*;
 use std::path::{Path, PathBuf};
@@ -80,8 +80,8 @@ fn a_move_undone_goes_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A copy worked on after it was made is not deleted by taking the copy
-/// back: the undo asks, and a skip leaves it.
+/// A copy changed after it was made is not deleted by the undo: it asks, and a
+/// skip keeps it.
 #[test]
 fn a_copy_changed_since_is_refused() {
     let dir = scratch("changed");
@@ -105,8 +105,8 @@ fn a_copy_changed_since_is_refused() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Writing over a file cannot be taken back - the file written over is
-/// gone - so nothing of it is kept to undo.
+/// Overwriting cannot be undone - the old file is gone - so nothing is
+/// journaled.
 #[test]
 fn a_copy_over_a_file_is_not_kept_to_undo() {
     let dir = scratch("over");
@@ -125,8 +125,8 @@ fn a_copy_over_a_file_is_not_kept_to_undo() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Names swapped are swapped back, through a scratch name, and something
-/// that has taken an old name since keeps it.
+/// Swapped names swap back through a scratch name, and something that took an
+/// old name since keeps it.
 #[test]
 fn renames_are_put_back_together() {
     let dir = scratch("rename");
@@ -157,7 +157,7 @@ fn assert_no_scratch(dir: &Path) {
     assert!(left.is_empty(), "{left:?}");
 }
 
-/// The journal is a stack: each Ctrl+Z takes back the one before.
+/// The journal is a stack: each Ctrl+Z undoes the one before.
 #[test]
 fn each_undo_takes_back_the_job_before() {
     let dir = scratch("stack");
@@ -175,8 +175,8 @@ fn each_undo_takes_back_the_job_before() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+E from the start: the panel's names in the editor, edited, saved
-/// to a plan, run - and then taken back with Ctrl+Z.
+/// Ctrl+E end to end: the panel's names edited, saved to a plan, run - then
+/// undone with Ctrl+Z.
 #[test]
 fn a_directory_edited_as_text_and_undone() {
     let dir = scratch("dir-edit");
@@ -205,7 +205,7 @@ fn a_directory_edited_as_text_and_undone() {
     assert!(!dir.join("c").exists());
     assert!(dir.join("e").is_dir());
 
-    // The delete was for good, so only the rest comes back.
+    // The delete was permanent, so only the rest comes back.
     undo(&mut app_state);
     assert_eq!(app_state.error, None);
     assert_eq!((read("a"), read("b")), ("a".into(), "b".into()));
@@ -214,8 +214,8 @@ fn a_directory_edited_as_text_and_undone() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A save with nothing changed says so, and lines that cannot be a plan
-/// keep the editor open with the reason.
+/// A save with no changes says so, and lines that are not a plan keep the
+/// editor open with the reason.
 #[test]
 fn a_directory_edit_with_nothing_or_nonsense_in_it() {
     let dir = scratch("dir-edit-none");
@@ -229,14 +229,14 @@ fn a_directory_edit_with_nothing_or_nonsense_in_it() {
     app_state.editor_mut().unwrap().lines = vec!["a".into()];
     assert_eq!(app_state.editor_save(), Err("Line 1: no entry number in front of the name".into()));
     assert!(app_state.is_editing());
-    // Nothing was written where the lines came from.
+    // Nothing was written to the source of the lines.
     assert!(dir.is_dir());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A move undone only puts the entry back, so working on it since - a file
-/// saved in a directory moved, a file moved and then edited - does not stop
-/// it: nothing is lost by moving it home. Another entry in its place does.
+/// Undoing a move only puts the entry back, so changes since - a file saved in
+/// a moved directory, a moved file edited - do not block it: nothing is lost.
+/// Another entry in its old place does block it.
 #[cfg(unix)]
 #[test]
 fn a_move_worked_on_since_still_goes_back() {
@@ -250,8 +250,8 @@ fn a_move_worked_on_since_still_goes_back() {
     let items = vec![(dir.join("tree"), dir.join("to/tree"), true), (dir.join("note.txt"), dir.join("to/note.txt"), false)];
     app_state.start_transfer(items, false, crate::app::Clashes::Ask);
     finish(&mut app_state);
-    // Worked on since: a file added in the directory, the file made longer,
-    // with times a minute on, past any clock's tick.
+    // Changed since: a file added to the directory, the file lengthened, times
+    // a minute later, past any clock's resolution.
     std::fs::write(dir.join("to/tree/b.txt"), "b").unwrap();
     std::fs::write(dir.join("to/note.txt"), "a good deal longer").unwrap();
     let later = std::time::SystemTime::now() + Duration::from_secs(60);

@@ -1,7 +1,7 @@
-//! The programs a file can be opened with: the user's own, by its extension,
-//! from the `open` file beside the config, and on Linux and the BSDs the
-//! applications the desktop says take its type - read from the same files
-//! `xdg-open` and every file manager read, rather than by running anything.
+//! Programs a file can be opened with: the user's own, per extension, from the
+//! `open` file beside the config, and on Linux and the BSDs the desktop's
+//! registered applications for its type - read from the same files `xdg-open`
+//! and file managers read, without running anything.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -9,42 +9,41 @@ use std::path::{Path, PathBuf};
 
 use crate::options::Association;
 
-/// One way of opening a file, as Alt+O's chooser lists it.
+/// One way to open a file, as Alt+O's chooser lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opener {
-    /// What the chooser calls it.
+    /// Its label in the chooser.
     pub label: String,
-    /// What it runs, written out beside the label.
+    /// What it runs, shown beside the label.
     pub detail: String,
     pub launch: Launch,
-    /// Whether it runs in this terminal, which fm84 hands over to it, rather
-    /// than in a window of its own.
+    /// Whether it runs in this terminal, which fm84 hands over, instead of its
+    /// own window.
     pub terminal: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launch {
-    /// A command of the user's own, run in the shell, with the placeholders
-    /// Alt+M's commands have.
+    /// A user command, run in the shell, with Alt+M's placeholders.
     Shell(String),
-    /// An application's `Exec` line, already split into its words, with
-    /// the desktop entry's field codes still in them.
+    /// An application's `Exec` line, split into words, field codes still in
+    /// them.
     Desktop { words: Vec<String>, name: String, icon: Option<String>, entry: PathBuf },
-    /// Whatever the system opens it with, as Shift+Enter does.
+    /// The system's default, as Shift+Enter uses.
     Default,
-    /// Windows' own "Open with" dialog, for a program that is not listed.
+    /// Windows' own "Open with" dialog, for unlisted programs.
     Choose,
 }
 
-/// Whether a line of the `open` file takes this file: its name ends in one
-/// of the extensions, in either case - `tar.gz` as well as `gz` - or the
-/// line is for every file.
+/// Whether an `open` file line matches this file: its name ends in one of the
+/// extensions, any case - `tar.gz` as well as `gz` - or the line matches every
+/// file.
 pub fn applies(association: &Association, name: &str) -> bool {
     let name = name.to_lowercase();
     association.extensions.iter().any(|extension| extension == "*" || name.ends_with(&format!(".{}", extension.to_lowercase())))
 }
 
-/// The user's own programs for `path`, in the order the file has them.
+/// The user's programs for `path`, in file order.
 pub fn configured(path: &Path, associations: &[Association]) -> Vec<Opener> {
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     associations
@@ -59,15 +58,15 @@ pub fn configured(path: &Path, associations: &[Association]) -> Vec<Opener> {
         .collect()
 }
 
-/// The first word of a command, without its directory, to name it by.
+/// A command's first word, without its directory, as its name.
 fn program_of(command: &str) -> String {
     let first = command.split_whitespace().next().unwrap_or(command);
     Path::new(first).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| first.to_string())
 }
 
-/// Everything Alt+O offers for `path`: the user's own first, then what the
-/// desktop knows of, then the system's default - and on Windows its own
-/// chooser, for the programs fm84 cannot list there.
+/// Everything Alt+O offers for `path`: the user's own first, then the
+/// desktop's, then the system default - and on Windows its own chooser, for
+/// programs fm84 cannot list there.
 pub fn openers(path: &Path, is_dir: bool, associations: &[Association]) -> Vec<Opener> {
     let mut openers = if is_dir { Vec::new() } else { configured(path, associations) };
     if cfg!(all(unix, not(target_os = "macos"))) {
@@ -92,7 +91,7 @@ pub fn openers(path: &Path, is_dir: bool, associations: &[Association]) -> Vec<O
     openers
 }
 
-/// Where the desktop keeps its data and its settings, most personal first.
+/// The desktop's data and config directories, most personal first.
 fn xdg_dirs() -> (Vec<PathBuf>, Vec<PathBuf>) {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let home = var("HOME").map(PathBuf::from);
@@ -107,10 +106,10 @@ fn xdg_dirs() -> (Vec<PathBuf>, Vec<PathBuf>) {
     (data, config)
 }
 
-/// The file's type as the shared MIME database names it, then the types it
-/// is a kind of - a Rust source is plain text too, and most editors say
-/// only that they take plain text. Found by name; one the database has no
-/// name for is looked into, and taken as text when it reads as text.
+/// The file's MIME type from the shared database, then its parent types - a
+/// Rust source is also plain text, and most editors claim only plain text.
+/// Found by name; a name the database lacks is sniffed, and taken as text if it
+/// reads as text.
 pub fn mime_types(path: &Path, is_dir: bool, data: &[PathBuf]) -> Vec<String> {
     let mut types = Vec::new();
     if is_dir {
@@ -139,8 +138,8 @@ pub fn mime_types(path: &Path, is_dir: bool, data: &[PathBuf]) -> Vec<String> {
     types
 }
 
-/// The type `globs2` gives a name: of the patterns that match, the heaviest,
-/// and of those the longest - `*.tar.gz` over `*.gz`.
+/// The type `globs2` gives a name: among matching patterns, the heaviest, then
+/// the longest - `*.tar.gz` over `*.gz`.
 fn mime_by_name(name: &str, data: &[PathBuf]) -> Option<String> {
     let lower = name.to_lowercase();
     let mut best: Option<(u32, usize, String)> = None;
@@ -165,8 +164,8 @@ fn mime_by_name(name: &str, data: &[PathBuf]) -> Option<String> {
                 best = Some((weight, pattern.len(), mime.to_string()));
             }
         }
-        // The first directory with a database is the one that counts: the
-        // others are older copies of much the same.
+        // The first directory with a database wins: the others are older copies
+        // of much the same.
         if best.is_some() {
             break;
         }
@@ -174,10 +173,9 @@ fn mime_by_name(name: &str, data: &[PathBuf]) -> Option<String> {
     best.map(|(_, _, mime)| mime)
 }
 
-/// The start of the file holds no NUL and is UTF-8, short of a character
-/// cut off at the end of what was read. Only a regular file is looked into:
-/// opening a named pipe waits for something to write to it, and reading a
-/// terminal waits for a key, either of them for ever.
+/// The file's head has no NUL and is UTF-8, except for a character cut at the
+/// end of the read. Only regular files are sniffed: opening a named pipe waits
+/// for a writer, and reading a terminal waits for a key, either forever.
 fn reads_as_text(path: &Path) -> bool {
     use std::io::Read;
     let mut start = Vec::new();
@@ -197,7 +195,7 @@ fn reads_as_text(path: &Path) -> bool {
         }
 }
 
-/// Each type with the types it is a kind of, from `mime/subclasses`.
+/// Each type with its parent types, from `mime/subclasses`.
 fn subclasses(data: &[PathBuf]) -> HashMap<String, Vec<String>> {
     let mut parents: HashMap<String, Vec<String>> = HashMap::new();
     for dir in data {
@@ -214,10 +212,10 @@ fn subclasses(data: &[PathBuf]) -> HashMap<String, Vec<String>> {
     parents
 }
 
-/// The applications for `mimes`, the first type's before its parents': the
-/// defaults and additions of every `mimeapps.list`, then what each
-/// installed application says it takes, as `mimeinfo.cache` gathers it,
-/// less the ones a `mimeapps.list` takes away. Each once, in that order.
+/// The applications for `mimes`, the first type's before its parents': each
+/// `mimeapps.list`'s defaults and additions, then what installed applications
+/// claim, as `mimeinfo.cache` collects it, minus those a `mimeapps.list`
+/// removes. Each once, in that order.
 pub fn desktop_openers(mimes: &[String], data: &[PathBuf], config: &[PathBuf]) -> Vec<Opener> {
     if mimes.is_empty() {
         return Vec::new();
@@ -260,16 +258,17 @@ fn parse_ini(text: &str) -> Ini {
         if let Some(name) = line.strip_prefix('[').and_then(|line| line.strip_suffix(']')) {
             section = name.to_string();
         } else if let Some((key, value)) = line.split_once('=') {
-            // The first of a key in a section counts, as in the specs.
+            // The first occurrence of a key in a section wins, as the specs
+            // say.
             ini.entry(section.clone()).or_default().entry(key.trim().to_string()).or_insert_with(|| value.trim().to_string());
         }
     }
     ini
 }
 
-/// The application a desktop file id names, from the first directory that
-/// has it - `kde4-okular.desktop` may be `kde4/okular.desktop`. None for one
-/// that is hidden, has nothing to run, or is not an application.
+/// The application a desktop file id names, from the first directory with it -
+/// `kde4-okular.desktop` may be `kde4/okular.desktop`. None if hidden, with
+/// nothing to run, or not an application.
 fn desktop_entry(id: &str, app_dirs: &[PathBuf]) -> Option<Opener> {
     let candidates = [id.to_string(), id.replacen('-', "/", 1)];
     let (path, text) = app_dirs
@@ -282,8 +281,8 @@ fn desktop_entry(id: &str, app_dirs: &[PathBuf]) -> Option<Opener> {
     if yes("Hidden") || entry.get("Type").is_some_and(|kind| kind != "Application") {
         return None;
     }
-    // A program said to be needed that is not there: the application has
-    // been taken off, though its entry was left behind.
+    // A required program is missing: the application was removed, though its
+    // entry was left behind.
     if entry.get("TryExec").is_some_and(|program| !program.is_empty() && !installed(&unescape(program))) {
         return None;
     }
@@ -306,8 +305,8 @@ fn desktop_entry(id: &str, app_dirs: &[PathBuf]) -> Option<Opener> {
     })
 }
 
-/// Whether `program` can be run: a path to it that is there, or a name
-/// found on PATH, as TryExec asks.
+/// Whether `program` can run: an existing path, or a name found on PATH, as
+/// TryExec asks.
 fn installed(program: &str) -> bool {
     let program = Path::new(program);
     if program.is_absolute() {
@@ -316,10 +315,10 @@ fn installed(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
-/// A desktop file's value with its escapes read: `\s` a space, `\n`, `\t`,
-/// `\r`, and `\\` one backslash. This comes before the quoting of `Exec`
-/// is read, which has escapes of its own, so a backslash in a quoted word
-/// is written four times over and a `$` as `\\$`.
+/// A desktop file value with escapes decoded: `\s` a space, `\n`, `\t`, `\r`,
+/// and `\\` a backslash. This happens before `Exec`'s own quoting is parsed,
+/// which has its own escapes, so a backslash in a quoted word is written four
+/// times and a `$` as `\\$`.
 fn unescape(value: &str) -> String {
     let mut out = String::new();
     let mut chars = value.chars();
@@ -335,7 +334,7 @@ fn unescape(value: &str) -> String {
             Some('r') => out.push('\r'),
             Some('\\') => out.push('\\'),
             Some(other) => {
-                // Not an escape here: left for the quoting of `Exec` to read.
+                // Not an escape here: left for `Exec`'s quoting.
                 out.push('\\');
                 out.push(other);
             }
@@ -345,8 +344,8 @@ fn unescape(value: &str) -> String {
     out
 }
 
-/// `Exec` in its words: split at spaces, except inside double quotes, where
-/// a backslash makes the `"`, `` ` ``, `$` or `\` after it plain.
+/// `Exec` split into words: at spaces, except inside double quotes, where a
+/// backslash makes the following `"`, `` ` ``, `$` or `\` literal.
 fn split_exec(exec: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -378,11 +377,11 @@ fn split_exec(exec: &str) -> Vec<String> {
     words
 }
 
-/// The words of an `Exec` line with its field codes filled in for `path`:
-/// `%f` and the others that take files as the path, whole however it is
-/// spelt; `%i` the icon, `%c` the name, `%k` the desktop file, `%%` a `%`,
-/// and the codes no longer used dropped. A line that takes no file gets it
-/// on the end - the way file managers have it, though the spec would not.
+/// An `Exec` line's words with field codes filled in for `path`: `%f` and the
+/// other file codes as the whole path, however spelled; `%i` the icon, `%c` the
+/// name, `%k` the desktop file, `%%` a `%`, and deprecated codes dropped. A
+/// line taking no file gets it appended - as file managers do, though the spec
+/// would not.
 pub fn exec_args(words: &[String], path: &Path, name: &str, icon: Option<&str>, entry: &Path) -> Vec<OsString> {
     let mut args = Vec::new();
     let mut took_file = false;
@@ -402,8 +401,8 @@ pub fn exec_args(words: &[String], path: &Path, name: &str, icon: Option<&str>, 
             }
             _ => {}
         }
-        // Put together as the system's own string: a path in it - one not
-        // UTF-8 too - goes in as it is.
+        // Built as a native string: a path in it, even non-UTF-8, goes in as
+        // is.
         let mut out = OsString::new();
         let mut chars = word.chars();
         while let Some(c) = chars.next() {
@@ -422,10 +421,9 @@ pub fn exec_args(words: &[String], path: &Path, name: &str, icon: Option<&str>, 
                 _ => {}
             }
         }
-        // A word of nothing but codes no longer used - `%m`, `%d` - goes
-        // with them, rather than reach the program as an empty word it
-        // would take for a file. One quoted empty on purpose was empty to
-        // begin with, and stays.
+        // A word of only deprecated codes - `%m`, `%d` - goes with them,
+        // instead of reaching the program as an empty word it would take for a
+        // file. A word deliberately quoted empty was empty already, and stays.
         if out.is_empty() && !word.is_empty() {
             continue;
         }
@@ -488,12 +486,12 @@ mod tests {
         assert_eq!(mime("x.C"), ["text/x-c", "text/plain"]);
         assert_eq!(mime("README.md"), ["text/x-readme", "text/plain"]);
         assert_eq!(mime_types(&root, true, &data), ["inode/directory"]);
-        // Found by what it holds when the name says nothing.
+        // Sniffed by content when the name says nothing.
         std::fs::write(root.join("notes"), "plain words\n").unwrap();
         std::fs::write(root.join("blob"), [0u8, 1, 2]).unwrap();
         assert_eq!(mime("notes"), ["text/plain"]);
         assert!(mime("blob").is_empty());
-        // A pipe is not opened, which would wait for a writer for ever.
+        // A pipe is not opened, which would wait for a writer forever.
         #[cfg(unix)]
         {
             let pipe = std::ffi::CString::new(root.join("pipe").into_os_string().into_encoded_bytes()).unwrap();
@@ -513,7 +511,7 @@ mod tests {
         std::fs::write(apps.join("kde4/kate.desktop"), entry("Kate", "kate", "")).unwrap();
         std::fs::write(apps.join("gone.desktop"), entry("Gone", "gone", "")).unwrap();
         std::fs::write(apps.join("hidden.desktop"), entry("Hidden", "hidden", "Hidden=true\n")).unwrap();
-        // Its program taken off, its entry left behind.
+        // Its program removed, its entry left behind.
         std::fs::write(apps.join("uninstalled.desktop"), entry("Uninstalled", "uninstalled", "TryExec=/nowhere/uninstalled\n")).unwrap();
         let sh = std::env::current_exe().unwrap();
         std::fs::write(apps.join("kde4/kate.desktop"), entry("Kate", "kate", &format!("TryExec={}\n", sh.display()))).unwrap();
@@ -532,9 +530,8 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// A name that is not UTF-8 reaches the program as it is, inside a
-    /// word too - `--file=%f` - not as a lossy reading of it that names no
-    /// file at all.
+    /// A non-UTF-8 name reaches the program as is, inside a word too -
+    /// `--file=%f` - not as a lossy reading naming no file.
     #[cfg(unix)]
     #[test]
     fn a_name_that_is_not_utf8_reaches_the_program_whole() {
@@ -548,7 +545,7 @@ mod tests {
 
     #[test]
     fn exec_lines_split_as_the_spec_quotes_them() {
-        // As a file has them: each backslash the quoting wants doubled again.
+        // As in a file: each backslash the quoting needs, doubled again.
         let exec = unescape(r#"env "A=b c" app\s--x "say \"hi\" \\\\ \\$HOME" a\\b %U"#);
         let words = split_exec(&exec);
         assert_eq!(words, ["env", "A=b c", "app", "--x", r#"say "hi" \ $HOME"#, r"a\b", "%U"]);
@@ -562,11 +559,11 @@ mod tests {
             args(&["app", "%i", "--title=%c", "%f", "100%%", "%d"], Some("app-icon")),
             ["app", "--icon", "app-icon", "--title=App", "/home/me/a b.txt", "100%"].map(OsString::from)
         );
-        // A code no longer used is taken out of the line, not left as an
-        // empty word the program would take for a file; a word quoted empty
-        // on purpose stays.
+        // A deprecated code is removed from the line, not left as an empty word
+        // the program would take for a file; a word deliberately quoted empty
+        // stays.
         assert_eq!(args(&["app", "%m", "%v%D", "", "%f"], None), ["app", "", "/home/me/a b.txt"].map(OsString::from));
-        // Nothing to take the file: it goes on the end. %k is the entry.
+        // Nothing takes the file: it is appended. %k is the entry.
         assert_eq!(args(&["app", "%i", "%k"], None), ["app", "/apps/app.desktop", "/home/me/a b.txt"].map(OsString::from));
     }
 }

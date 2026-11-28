@@ -1,11 +1,10 @@
-//! The bars along the bottom: the status bar, the prompts typed into it, the
-//! detail lines and the F-key labels.
+//! The bottom bars: status bar, its prompts, detail lines and F-key labels.
 
 use super::*;
 
-/// The bar's segments, each set apart by the border, dropped from the end
-/// when they do not fit. Those from `hints_from` on are keys and what they
-/// do, the key first: it is drawn as the popups draw keys.
+/// The bar's segments, separated by the border, dropped from the end when they
+/// do not fit. From `hints_from` on they are key hints, key first, drawn as
+/// popups draw keys.
 fn render_segmented_status_bar(f: &mut ratatui::Frame<'_>, area: Rect, segments: &[&str], hints_from: usize) {
     let mut spans = Vec::new();
     spans.push(Span::styled("├─", style_border()));
@@ -14,8 +13,8 @@ fn render_segmented_status_bar(f: &mut ratatui::Frame<'_>, area: Rect, segments:
     for (i, &seg) in segments.iter().enumerate() {
         let padded = format!(" {} ", seg);
         let needed = display_width(&padded) + usize::from(i > 0);
-        // Drop trailing segments that do not fit rather than clip one mid-word
-        // and lose the closing corner. The first one always stays.
+        // Drop trailing segments that do not fit instead of clipping one
+        // mid-word and losing the closing corner. The first always stays.
         if i > 0 && used + needed > area.width as usize {
             break;
         }
@@ -35,8 +34,8 @@ fn render_segmented_status_bar(f: &mut ratatui::Frame<'_>, area: Rect, segments:
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-/// Who last changed a line, cut to what a status bar can give it beside the
-/// rest: a long subject would otherwise push everything after it off.
+/// Who last changed a line, cut to fit beside the rest: a long subject would
+/// push everything after it off.
 fn cut_blame(blame: &str) -> String {
     const MOST: usize = 48;
     if display_width(blame) <= MOST {
@@ -54,9 +53,8 @@ fn cut_blame(blame: &str) -> String {
     cut
 }
 
-/// The find, go-to-line and select prompt, in the status bar's place: the
-/// label, what has been typed with the cursor in it, and the border run on to
-/// the corner.
+/// The find, go-to-line and select prompt in place of the status bar: the
+/// label, the typed text with its cursor, and the border to the corner.
 fn render_prompt_bar(f: &mut ratatui::Frame<'_>, area: Rect, label: &str, input: &crate::app::TextInput, style: Style) {
     let typed = input.cursor_spans(style_input(), style_input_cursor());
     let typed_width: usize = typed.iter().map(|span| display_width(&span.content)).sum();
@@ -79,17 +77,17 @@ fn render_status_bar(f: &mut ratatui::Frame<'_>, area: Rect, text: String, style
     f.render_widget(Paragraph::new(Line::from(status_line)), area);
 }
 
-/// Five cells filled in proportion to how full the filesystem is. Both glyphs
-/// are Neutral width, so the bar measures the same in every terminal - mixing
-/// in an Ambiguous-width glyph like ▓ would double it under a CJK locale.
+/// Five cells filled by how full the filesystem is. Both glyphs are Neutral
+/// width, so the bar measures the same everywhere - an Ambiguous-width glyph
+/// like ▓ would double under a CJK locale.
 fn usage_meter(used: u64, total: u64) -> String {
     const CELLS: u64 = 5;
     let filled = used.saturating_mul(CELLS).checked_div(total).unwrap_or(0).min(CELLS);
     "▪".repeat(filled as usize) + &"▫".repeat((CELLS - filled) as usize)
 }
 
-/// The widest disk readout that still leaves a dash either side: meter plus
-/// figures, then figures alone, then nothing at all.
+/// The widest disk readout that leaves a dash either side: meter plus figures,
+/// then figures alone, then nothing.
 fn disk_readout(usage: Option<(u64, u64)>, available: usize) -> Option<String> {
     let (used, total) = usage?;
     let figures = format!("{}/{}", format_size(used), format_size(total));
@@ -138,7 +136,7 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
             let pos_seg = t!("Ln {line}, Col {column}", line, column);
             let count = editor_state.lines.len();
             let lines_seg = tn!(count, "{count} line", "{count} lines", count);
-            // Who last changed the cursor's line, ahead of the keys.
+            // Who last changed the cursor's line, before the keys.
             let blame = app_state.git_blame_line().map(|blame| cut_blame(&blame));
             let mut segments = vec![name_seg.as_str(), pos_seg.as_str(), lines_seg.as_str()];
             segments.extend(blame.as_deref());
@@ -154,9 +152,8 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
         let rows = t!("Row {at}/{count}", at = state.scroll_offset + 1, count = state.rows.len());
         render_segmented_status_bar(f, area, &[&at, &rows, t!("F3/N Next"), t!("Shift+F3/P Previous"), t!("Esc Exit")], 2);
     } else if matches!(app_state.screen, Screen::Treemap) {
-        // The block chosen: its name, and its share of the directory. Of
-        // what has a block - something, not `..` - as the blocks are drawn
-        // in this same frame.
+        // The chosen block: its name and share of the directory, among entries
+        // with a block (non-empty, not `..`), as drawn this frame.
         let side = app_state.active_side;
         let panel = app_state.panel(side);
         let chosen = panel.state.selected().filter(|&index| app_state.treemap_sizes().iter().any(|&(entry, _)| entry == index));
@@ -169,13 +166,13 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
     } else if let Some(viewer_state) = app_state.viewer() {
         {
             let filename = shown_name(&viewer_state.file_path);
-            // Lines, not the rows a wrapped one is broken into.
+            // Lines, not the rows of a wrapped one.
             let line_seg = t!("Line {at}/{count}", at = viewer_state.row(viewer_state.scroll_offset).0 + 1, count = viewer_state.line_count());
             let size_seg = format_size(viewer_state.file_size);
             let zoom_seg = t!("+/- Zoom {zoom}%", zoom = viewer_state.image_zoom);
             let mut segments = vec![filename.as_str()];
-            // Stepped back through its history: which commit, how long ago,
-            // and what it said it did.
+            // Stepped back through history: which commit, how long ago, and its
+            // message.
             let commit = viewer_state.history.as_ref().and_then(|history| {
                 let at = history.at?;
                 let commit = history.commits.get(at)?;
@@ -184,14 +181,14 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
                 Some([t!("Commit {at}/{count}", at = history.commits.len() - at, count = history.commits.len()), ago, printable_name(&commit.subject)])
             });
             segments.extend(commit.iter().flatten().map(String::as_str));
-            // Who last changed the top line, beside where it is.
+            // Who last changed the top line, beside the position.
             let blame = app_state.git_blame_line().map(|blame| cut_blame(&blame));
             segments.push(line_seg.as_str());
             segments.extend(blame.as_deref());
             segments.extend([size_seg.as_str(), viewer_state.syntax_name.as_str()]);
             let hints_from = segments.len();
-            // Bracketed half is the view you are in. Omitted on the notice F4
-            // raises for a binary, where there is nothing to toggle.
+            // The bracketed half is the current view. Omitted on F4's
+            // binary-file notice, where there is nothing to toggle.
             if !viewer_state.from_edit {
                 segments.push(match (viewer_state.image.is_some(), viewer_state.mode) {
                     (true, ViewMode::Image) => t!("X [Image] Text Hex"),
@@ -214,17 +211,17 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
             render_segmented_status_bar(f, area, &segments, hints_from);
         }
     } else if let Some(listing) = &app_state.panel(app_state.active_side).listing {
-        // A directory that has not answered yet - a network mount gone quiet.
-        // The panel shows what it did until it does.
+        // A directory that has not answered yet - a silent network mount. The
+        // panel shows its old contents until it does.
         let text = format!(" {} ", t!("Reading {dir}…  Esc to stop", dir = printable_name(&listing.dir.to_string_lossy())));
         render_status_bar(f, area, text, status_style);
     } else if !app_state.search_input.is_empty() {
-        // Show search string
+        // Show the search string.
         let text = format!(" {} {} ", t!("Search:"), app_state.search_input);
         render_status_bar(f, area, text, status_style);
     } else {
-        // Show panel stats: selected/total files and selected/total size
-        // Returns (count_part, size_part) e.g. ("0/5", "1.2 KiB") or ("2/5", "800 B/1.2 KiB")
+        // Panel stats, selected/total files and size, as (count, size):
+        // ("0/5", "1.2 KiB") or ("2/5", "800 B/1.2 KiB").
         let panel_stat = |children: &[crate::app::Item], selected_set: &std::collections::HashSet<std::ffi::OsString>, current_dir: &PathBuf, dir_sizes: &std::collections::HashMap<PathBuf, u64>| -> (String, String) {
             let item_size = |c: &crate::app::Item| -> u64 { if c.is_dir { dir_sizes.get(&c.path_in(current_dir)).copied().unwrap_or(0) } else { c.size_bytes } };
             let total_count = children.iter().filter(|c| !c.is_parent()).count();
@@ -253,8 +250,8 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
 
         let (left_style, right_style) = if app_state.active_side.is_left() { (style_title(), style_dir_dark()) } else { (style_dir_dark(), style_title()) };
 
-        // Disk usage sits at the far end of each panel's dash run, dropping to a
-        // shorter form and then out entirely as the terminal narrows.
+        // Disk usage sits at the far end of each panel's dash run, shrinking to
+        // a shorter form and then vanishing as the terminal narrows.
         let left_disk = disk_readout(app_state.left.disk, left_pad);
         let right_disk = disk_readout(app_state.right.disk, right_pad);
         let dashes = |pad: usize, disk: &Option<String>| pad - disk.as_ref().map_or(0, |text| display_width(text) + 1);
@@ -287,9 +284,9 @@ pub(super) fn render_bottom_panel(f: &mut ratatui::Frame<'_>, area: Rect, app_st
     }
 }
 
-/// The F-keys the screen showing answers, and what each does there. F8 is
-/// named for what F11 has it do, and F3 in the viewer is there only while
-/// there is text to search - not over a picture.
+/// The F-keys the current screen handles, with their actions. F8 is named for
+/// F11's setting, and the viewer's F3 shows only over searchable text, not a
+/// picture.
 fn fkey_labels(app_state: &AppState) -> Vec<(u8, &'static str)> {
     match app_state.screen {
         Screen::Viewer(_) if app_state.can_find() => vec![(3, t!("Next")), (10, t!("Quit"))],
@@ -314,10 +311,9 @@ fn fkey_labels(app_state: &AppState) -> Vec<(u8, &'static str)> {
     }
 }
 
-/// The two rows inside the bottom block, which the F-key labels leave empty.
-/// They spell out what the columns cannot hold: the whole name however long,
-/// the exact byte count rather than a rounded one, the second on the timestamp,
-/// who owns it, and where a symlink points - which is shown nowhere else.
+/// The two rows inside the bottom block, left empty by the F-key labels. They
+/// show what the columns cannot: the full name, the exact byte count, the
+/// timestamp's seconds, the owner, and a symlink's target - shown nowhere else.
 pub(super) fn render_detail(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState) {
     let Some(detail) = &app_state.cursor_detail else {
         return;
@@ -330,8 +326,8 @@ pub(super) fn render_detail(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
     let room = area.width as usize;
     let gap = "   ";
 
-    // Every part after the first is preceded by a gap, so its cost is its own
-    // width plus that.
+    // Every part after the first has a leading gap, so it costs its width plus
+    // that.
     let cost = |parts: &[(&str, Style)]| -> usize { parts.iter().filter(|(text, _)| !text.is_empty()).map(|(text, _)| display_width(text) + gap.len()).sum() };
     let spans = |parts: &[(&str, Style)], lead: bool| -> Vec<Span<'static>> {
         let mut out: Vec<Span<'static>> = Vec::new();
@@ -342,13 +338,13 @@ pub(super) fn render_detail(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         out
     };
 
-    // The figures go from the end when the row is too narrow, the way the F-key
-    // bar drops labels, so what survives is the name rather than a timestamp.
-    // What is left of the row goes to the name, shortened from the front to
-    // keep its end, where the extension and whatever tells two near-identical
-    // names apart both live.
-    // With the space map on, the share of the directory the entry under the
-    // cursor is - its bar is the one the cursor covers.
+    // Figures drop from the end when the row is narrow, as the F-key bar drops
+    // labels, so the name survives over a timestamp. The rest of the row goes
+    // to the name, shortened from the front to keep its end, where the
+    // extension and whatever tells similar names apart live.
+    //
+    // With the space map on, the cursor entry's share of the directory - its
+    // bar is the one under the cursor.
     let side = app_state.active_side;
     let share = app_state
         .space_map(side)
@@ -379,8 +375,8 @@ pub(super) fn render_detail(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
 }
 
 /// The last `room` columns of a name, marking the cut. Shortening from the
-/// front keeps the end, which is where the extension is and usually where two
-/// near-identical names differ.
+/// front keeps the end, where the extension is and similar names usually
+/// differ.
 pub(super) fn tail_of(text: &str, room: usize) -> String {
     let text = &printable_name(text);
     if display_width(text) <= room {
@@ -404,15 +400,15 @@ pub(super) fn tail_of(text: &str, room: usize) -> String {
     format!("...{}", kept.into_iter().collect::<String>())
 }
 
-/// The F-key hints along the bottom border, centred with a dash between
-/// each, as titles of the block would be - drawn one by one instead, so a
-/// click can be told which it landed on. Those that do not fit whole are
-/// dropped from the end: a half-drawn label reads worse than a missing one.
+/// The F-key hints along the bottom border, centred with dashes between, as
+/// block titles would be - but drawn individually, so a click knows which it
+/// hit. Those that do not fit whole drop from the end: a half label reads worse
+/// than none.
 pub(super) fn render_fkey_bar(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState, drawn: &mut Drawn) {
     f.render_widget(Block::default().borders(Borders::LEFT | Borders::BOTTOM | Borders::RIGHT).border_type(crate::display::border_type()).border_style(style_border()), area);
 
-    // Two corners, then each label with a dash between. The last label's
-    // trailing space can fall off the end unnoticed, hence the one spare column.
+    // Two corners, then labels with dashes between. The last label's trailing
+    // space can fall off unnoticed, hence the spare column.
     let mut labels = Vec::new();
     let mut used = 2;
     for (key, name) in fkey_labels(app_state) {
@@ -433,7 +429,7 @@ pub(super) fn render_fkey_bar(f: &mut ratatui::Frame<'_>, area: Rect, app_state:
     for (key, label) in labels {
         let width = (display_width(&label) as u16).min(area.right().saturating_sub(x));
         let cell = Rect::new(x, y, width, 1);
-        // " F5 Copy ": the F-key as keys are drawn, its name as it was.
+        // " F5 Copy ": the F-key drawn as keys are, its name as is.
         let (fkey, name) = label.trim_start().split_once(' ').unwrap_or((label.trim_start(), ""));
         let spans = vec![Span::styled(" ", style_title()), Span::styled(fkey.to_string(), style_key()), Span::styled(format!(" {name}"), style_title())];
         f.render_widget(Paragraph::new(Line::from(spans)), cell);

@@ -1,5 +1,5 @@
-//! Programs started from the panels: the terminal F9 opens, whatever the
-//! system opens a file with, and the commands of Alt+M's menu.
+//! Programs started from the panels: F9's terminal, the system's opener, and
+//! Alt+M's menu commands.
 
 use super::*;
 
@@ -9,15 +9,15 @@ pub(crate) fn open_with_default(path: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Asked of the shell directly. Through `cmd /C start` the path was read by
-/// cmd, which quotes nothing without a space in it, so a file named `x&calc`
-/// ran calc - and `%VAR%` in a name was expanded.
+/// Asks the shell directly. Through `cmd /C start` the path was parsed by cmd,
+/// which quotes nothing without a space, so a file named `x&calc` ran calc -
+/// and `%VAR%` in a name was expanded.
 #[cfg(target_os = "windows")]
 pub(crate) fn open_with_default(path: &std::path::Path) -> std::io::Result<()> {
     use std::ffi::{OsStr, c_void};
     use std::os::windows::ffi::OsStrExt;
 
-    // Declared here rather than pulling in windows-sys, as for the drives.
+    // Declared here instead of pulling in windows-sys, as for the drives.
     #[link(name = "shell32")]
     unsafe extern "system" {
         fn ShellExecuteW(hwnd: *mut c_void, operation: *const u16, file: *const u16, parameters: *const u16, directory: *const u16, show: i32) -> *mut c_void;
@@ -27,10 +27,10 @@ pub(crate) fn open_with_default(path: &std::path::Path) -> std::io::Result<()> {
     let wide = |text: &OsStr| text.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let operation = wide(OsStr::new("open"));
     let file = wide(path.as_os_str());
-    // SAFETY: both strings are NUL-terminated and outlive the call; the
-    // other pointers may be null.
+    // SAFETY: both strings are NUL-terminated and outlive the call; the other
+    // pointers may be null.
     let result = unsafe { ShellExecuteW(std::ptr::null_mut(), operation.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
-    // Above 32 is success; anything else is an error, also left in GetLastError.
+    // Above 32 is success; anything else is an error, also in GetLastError.
     if result as usize > 32 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn open_with_default(path: &std::path::Path) -> std::io::Result<()> {
 }
 
 pub(super) fn open_terminal(app_state: &mut AppState) {
-    // Inside an archive, in the directory the archive is in.
+    // In an archive: the archive's directory.
     let dir = &app_state.panel_real_dir(app_state.active_side);
     let command = app_state.options.terminal.trim();
     let result = if command.is_empty() { spawn_detached_terminal(dir) } else { spawn_configured_terminal(command, dir) };
@@ -51,9 +51,8 @@ pub(super) fn open_terminal(app_state: &mut AppState) {
     }
 }
 
-/// The terminal named in F11. Split on whitespace, with `{}` standing for the
-/// directory in case the terminal wants it as an argument; it is started in
-/// the directory either way.
+/// F11's terminal. Split on whitespace, `{}` standing for the directory if the
+/// terminal wants it as an argument; it starts in the directory anyway.
 fn spawn_configured_terminal(command: &str, dir: &std::path::Path) -> std::io::Result<()> {
     let mut parts = command.split_whitespace().map(|part| crate::utils::substitute(part, dir.as_os_str()));
     let program = parts.next().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, t!("Empty terminal command")))?;
@@ -64,7 +63,7 @@ fn spawn_configured_terminal(command: &str, dir: &std::path::Path) -> std::io::R
     Ok(())
 }
 
-/// Keep a started terminal alive after fm84 exits, and out of its signals.
+/// Keep a started terminal alive after fm84 exits, and away from its signals.
 #[cfg(unix)]
 pub(crate) fn detach(process: &mut Command) {
     use std::os::unix::process::CommandExt;
@@ -118,10 +117,9 @@ fn spawn_detached_terminal(dir: &std::path::Path) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::NotFound, t!("No terminal emulator found. Set $TERMINAL.")))
 }
 
-/// Enter, or 1 to 9, on Alt+M's menu: the command highlighted, on what the
-/// active panel has chosen. One that names an entry needs one to be there,
-/// and on the disk rather than inside an archive; it is said so otherwise,
-/// and nothing runs. The main loop hands it the terminal.
+/// Enter, or 1 to 9, on Alt+M's menu: run the highlighted command on the
+/// selection. One that names an entry needs one, on disk and not in an archive;
+/// otherwise it says so and runs nothing. The main loop gives it the terminal.
 pub(super) fn run_user_menu_entry(app_state: &mut AppState) {
     let Some(Dialog::UserMenu(menu)) = app_state.dialog.take() else {
         return;

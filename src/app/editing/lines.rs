@@ -1,11 +1,10 @@
-//! The editor's work on whole lines: the indent carried on to a new line,
-//! the selected lines indented or brought back out, and commented or not.
+//! The editor's whole-line work: carrying indent to a new line, indenting or
+//! outdenting selected lines, and commenting them.
 
 use super::*;
 
-/// What a line comment starts with in a file of this extension, or of this
-/// name when it has none. `#` for what is not known: most configuration and
-/// scripts.
+/// The line comment marker for this extension, or for this name without one.
+/// `#` for unknowns: most configs and scripts.
 fn comment_for(path: &Path) -> &'static str {
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("").to_ascii_lowercase();
     match extension.as_str() {
@@ -27,10 +26,9 @@ fn indent_of(line: &str) -> &str {
 }
 
 impl AppState {
-    /// Enter: the line broken at the cursor, the new one starting with the
-    /// indent of the one it came from - as far as the cursor, so Enter in
-    /// the middle of an indent does not make it deeper. What follows the
-    /// cursor keeps its own spaces after it.
+    /// Enter: split the line at the cursor, the new one starting with the old
+    /// one's indent - up to the cursor, so Enter inside an indent does not
+    /// deepen it. Text after the cursor keeps its own spaces.
     pub fn editor_enter(&mut self) {
         let line = self.editor().map_or(0, |state| state.cursor_line);
         self.push_undo(self.edit_range(line..=line));
@@ -43,8 +41,8 @@ impl AppState {
             let indent = indent_of(&line[..byte_idx]).to_string();
             let new_line = format!("{indent}{}", &line[byte_idx..]);
             line.truncate(byte_idx);
-            // What is left behind, when it is only the indent, keeps none of
-            // it: no line of nothing but spaces.
+            // A line left with only indent keeps none of it: no whitespace-only
+            // lines.
             if !indent.is_empty() && line.len() == indent.len() {
                 line.clear();
             }
@@ -62,8 +60,8 @@ impl AppState {
         self.finish_edit();
     }
 
-    /// The lines a line command works on: those the selection touches - not
-    /// the last, when the selection only reaches its start - or the cursor's.
+    /// The lines a line command works on: those the selection touches - not the
+    /// last when the selection only reaches its start - or the cursor's.
     fn selected_lines(&self) -> Option<(usize, usize)> {
         let state = self.editor()?;
         Some(match state.selection() {
@@ -73,14 +71,14 @@ impl AppState {
         })
     }
 
-    /// Whether a selection runs over more than one line, for Tab to indent
-    /// it rather than type over it.
+    /// Whether a selection spans lines, for Tab to indent instead of replacing
+    /// it.
     pub fn editor_spans_lines(&self) -> bool {
         self.editor().and_then(EditorState::selection).is_some_and(|((first, _), (last, _))| first != last)
     }
 
-    /// One indent: a tab in a file indented with tabs, and otherwise as many
-    /// spaces as F11's tab width.
+    /// One indent: a tab in a tab-indented file, else F11's tab width in
+    /// spaces.
     fn indent_unit(&self) -> String {
         let tabs = self.editor().is_some_and(|state| {
             let mut indents = state.lines.iter().map(|line| indent_of(line)).filter(|indent| !indent.is_empty());
@@ -89,10 +87,10 @@ impl AppState {
         if tabs { "\t".to_string() } else { " ".repeat(self.options.tab_width.max(1)) }
     }
 
-    /// Tab on a selection of lines, and Shift+Tab anywhere: each line
-    /// indented one step further, or brought one step back out - a tab, or
-    /// up to a tab width of spaces. Lines with nothing on them are left be.
-    /// The lines stay selected, whole, for another press; one step to undo.
+    /// Tab on selected lines, and Shift+Tab anywhere: indent each line one
+    /// step, or outdent it one step - a tab, or up to a tab width of spaces.
+    /// Empty lines are left alone. The lines stay wholly selected for another
+    /// press; one undo step.
     pub fn editor_indent(&mut self, deeper: bool) {
         let Some((first, last)) = self.selected_lines() else {
             return;
@@ -125,8 +123,8 @@ impl AppState {
                 state.cursor_line = last;
                 state.cursor_col = state.lines[last].chars().count();
             } else {
-                // An anchor on the cursor, selecting nothing, would select
-                // what the cursor moved past.
+                // An anchor at the cursor, selecting nothing, would select what
+                // the cursor moved past.
                 state.selection_anchor = None;
                 state.cursor_col = state.cursor_col.saturating_add_signed(cursor_shift).min(state.lines[state.cursor_line].chars().count());
             }
@@ -136,10 +134,10 @@ impl AppState {
         self.finish_edit();
     }
 
-    /// Ctrl+/: the selected lines, or the cursor's, made comments - or, when
-    /// every one with anything on it already is, made code again. The mark
-    /// goes in at the shallowest indent among them, so a block stays lined
-    /// up, with a space after it; taking it out takes that space too.
+    /// Ctrl+/: comment the selected lines, or the cursor's - or, if all
+    /// non-empty ones already are, uncomment them. The marker goes at the
+    /// shallowest indent, keeping a block aligned, followed by a space;
+    /// uncommenting removes that space too.
     pub fn editor_toggle_comment(&mut self) {
         let Some((first, last)) = self.selected_lines() else {
             return;
@@ -152,17 +150,17 @@ impl AppState {
         if let Screen::Editor(state) = &mut self.screen {
             let filled: Vec<usize> = (first..=last).filter(|&index| !state.lines[index].trim().is_empty()).collect();
             // After the indent as indent_of reads it, spaces and tabs: the
-            // mark is taken out from there, and a no-break space before it
-            // would have it cut a character in two.
+            // marker is removed from there, and a no-break space before it
+            // would make it split a character.
             let commented = !filled.is_empty() && filled.iter().all(|&index| state.lines[index][indent_of(&state.lines[index]).len()..].starts_with(mark));
             let column = filled.iter().map(|&index| indent_of(&state.lines[index]).len()).min().unwrap_or(0);
-            // Where the cursor goes on its line: along with the text after
-            // what changed, and left where it is in the indent before it.
+            // The cursor moves with the text after the change, and stays put in
+            // the indent before it.
             let mut cursor_col = state.cursor_col;
             for &index in &filled {
                 let line = &mut state.lines[index];
-                // Offsets in the indent and the mark, which are ASCII: bytes
-                // and characters alike.
+                // Offsets in the indent and marker, which are ASCII: bytes and
+                // characters alike.
                 let (at, length) = if commented {
                     let at = indent_of(line).len();
                     let end = at + mark.len();
@@ -170,8 +168,8 @@ impl AppState {
                     line.replace_range(at..end, "");
                     (at, -((end - at) as isize))
                 } else {
-                    // At the shallowest indent, which is spaces and tabs - a
-                    // byte offset that is a character one too.
+                    // At the shallowest indent, spaces and tabs - a byte offset
+                    // that is a character offset too.
                     line.insert_str(column, &format!("{mark} "));
                     (column, (mark.len() + 1) as isize)
                 };

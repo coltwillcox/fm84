@@ -1,12 +1,11 @@
-//! Reading directories into the panels, tabs and their history, and what
-//! arrives from the threads behind them.
+//! Loading directories into the panels, tabs and their history, and what
+//! arrives from the background threads.
 
 use super::*;
 
-/// A file name is bytes, and need not be valid UTF-8. The strings the
-/// interface shows come from to_string_lossy, so joining one back together
-/// names a file that is not there - every path has to come from the name
-/// the filesystem gave.
+/// A file name is bytes, not necessarily UTF-8. Displayed strings come from
+/// to_string_lossy, so joining one back names a file that does not exist -
+/// every path must come from the filesystem's own name.
 #[cfg(unix)]
 #[test]
 fn a_name_that_is_not_utf8_still_names_its_file() {
@@ -14,7 +13,7 @@ fn a_name_that_is_not_utf8_still_names_its_file() {
 
     let dir = std::env::temp_dir().join(format!("fm84-latin1-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // "café.txt" as Latin-1 writes it, which is not valid UTF-8.
+    // "café.txt" in Latin-1, which is not valid UTF-8.
     let raw = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
     std::fs::write(dir.join(raw), "contents").unwrap();
 
@@ -22,24 +21,23 @@ fn a_name_that_is_not_utf8_still_names_its_file() {
     app_state.options = Options::default();
     app_state.open_dir(Side::Left, dir.clone(), None);
     let item = app_state.left.children.iter().find(|item| item.name_full != "..").unwrap().clone();
-    // Blank until the stem was read lossily too, which left the column empty.
+    // Blank while the stem was also read lossily, leaving the column empty.
     assert!(!item.name.is_empty());
 
     let index = app_state.left.children.iter().position(|row| row.name_full == item.name_full).unwrap();
     app_state.left.state.select(Some(index));
     let (path, _, _) = app_state.cursor_target().unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "contents");
-    // What the name alone would have named, and what every operation used
-    // to be handed: a path with a replacement character in it, and nothing
-    // of that name on disk.
+    // What the shown name alone would give, and what every operation used to
+    // get: a path with a replacement character, naming nothing on disk.
     assert!(!dir.join(&item.name_full).exists());
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file called `...` has `..` for its stem. Told apart from the parent
-/// row by that, it was entered as the way up, and could not be selected,
-/// renamed, copied or deleted.
+/// A file named `...` has `..` as its stem. Mistaken for the parent row by
+/// that, it was entered as the way up, and could not be selected, renamed,
+/// copied or deleted.
 #[test]
 fn a_file_called_three_dots_is_not_the_parent_entry() {
     let dir = std::env::temp_dir().join(format!("fm84-three-dots-{}", std::process::id()));
@@ -62,9 +60,9 @@ fn a_file_called_three_dots_is_not_the_parent_entry() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The preview and the detail lines hold what they gathered until the
-/// cursor moves, so a file that changes under a still cursor has to be
-/// picked up by the reread instead.
+/// The preview and detail lines cache what they gathered until the cursor
+/// moves, so a file changing under a still cursor must be picked up by the
+/// reread instead.
 #[test]
 fn a_reread_gathers_the_preview_and_the_detail_again() {
     let dir = std::env::temp_dir().join(format!("fm84-reread-{}", std::process::id()));
@@ -80,8 +78,8 @@ fn a_reread_gathers_the_preview_and_the_detail_again() {
     assert_eq!(app_state.cursor_detail.as_ref().unwrap().size, "5 bytes");
     assert_eq!(app_state.preview.as_ref().unwrap().lines, ["hello"]);
 
-    // The file grows where it stands, and the panel rereads - which is
-    // what saving in the editor, or a copy landing on it, comes to.
+    // The file grows in place and the panel rereads - as when saving in the
+    // editor, or a copy landing on it.
     std::fs::write(dir.join("notes.txt"), "hello, a longer file now").unwrap();
     app_state.reload_panel(Side::Left, None);
     app_state.refresh_cursor_detail();
@@ -92,9 +90,9 @@ fn a_reread_gathers_the_preview_and_the_detail_again() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A directory that cannot be read is refused, and the panel stays where
-/// it was rather than moving there with nothing to show. The error is said
-/// once: the refresh does not raise it again after it is closed.
+/// An unreadable directory is refused, and the panel stays instead of moving
+/// there with nothing to show. The error is shown once: the refresh does not
+/// raise it again after it is dismissed.
 #[cfg(unix)]
 #[test]
 fn an_unreadable_directory_is_refused_once() {
@@ -105,7 +103,7 @@ fn an_unreadable_directory_is_refused_once() {
     std::fs::create_dir_all(&locked).unwrap();
     std::fs::write(dir.join("here.txt"), "").unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-    // Root reads anything, so there is nothing to refuse.
+    // Root reads anything, so nothing is refused.
     if std::fs::read_dir(&locked).is_ok() {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         return std::fs::remove_dir_all(&dir).unwrap();
@@ -113,8 +111,8 @@ fn an_unreadable_directory_is_refused_once() {
 
     let mut app_state = AppState::new();
     app_state.options = Options::default();
-    // Watchers that look every few milliseconds, so the ticks the
-    // refresh would answer come round inside the test.
+    // Watchers polling every few milliseconds, so the refresh's ticks happen
+    // within the test.
     app_state.workers.watch_interval = std::time::Duration::from_millis(5);
     app_state.open_dir(Side::Left, dir.clone(), None);
     let listed = app_state.left.children.len();
@@ -124,14 +122,14 @@ fn an_unreadable_directory_is_refused_once() {
     assert_eq!(app_state.left.dir, dir);
     assert_eq!(app_state.left.children.len(), listed);
 
-    // Closed, and a refresh comes round: it stays closed.
+    // Dismissed, and a refresh comes: it stays dismissed.
     app_state.reset_error();
     std::thread::sleep(std::time::Duration::from_millis(50));
     app_state.poll_watchers();
     app_state.refresh_stale_panels();
     assert!(app_state.error.is_none());
 
-    // Gone unreadable while the panel is in it: said once, not every tick.
+    // Made unreadable while the panel is in it: reported once, not every tick.
     app_state.open_dir(Side::Left, locked.parent().unwrap().to_path_buf(), None);
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
     app_state.open_dir(Side::Left, locked.clone(), None);
@@ -148,8 +146,8 @@ fn an_unreadable_directory_is_refused_once() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Each tab has a history of its own: a new one starts with none, and one
-/// switched away from and back still has its own.
+/// Each tab has its own history: a new one starts empty, and one switched away
+/// from and back keeps its own.
 #[test]
 fn each_tab_keeps_its_own_way_back() {
     let dir = std::env::temp_dir().join(format!("fm84-tab-history-{}", std::process::id()));
@@ -172,7 +170,7 @@ fn each_tab_keeps_its_own_way_back() {
     app_state.select_tab(Side::Left, 1);
     app_state.travel(true);
     assert_eq!(app_state.left.dir, dir.join("b"));
-    // Switching tabs is not a step of either's.
+    // Switching tabs is not a history step for either.
     app_state.travel(true);
     assert_eq!(app_state.left.dir, dir.join("b"));
     std::fs::remove_dir_all(&dir).unwrap();
@@ -193,26 +191,26 @@ fn ctrl_arrows_send_the_entry_under_the_cursor_to_a_panel() {
     let at = |app_state: &AppState, name: &str| app_state.left.children.iter().position(|item| item.name_full == name);
     let cursor_right = |app_state: &AppState| app_state.right.state.selected().and_then(|index| app_state.right.children.get(index)).map(|item| item.name_full.clone());
 
-    // A directory: the other panel goes into it, and the focus stays.
+    // A directory: the other panel enters it, and focus stays.
     app_state.left.state.select(at(&app_state, "inner"));
     app_state.open_in_panel(Side::Right);
     assert_eq!(app_state.right.dir, dir.join("inner"));
     assert_eq!(app_state.active_side, Side::Left);
     assert_eq!(app_state.left.dir, dir);
 
-    // A file: the directory it is in, on the file.
+    // A file: its directory, cursor on the file.
     app_state.left.state.select(at(&app_state, "note.txt"));
     app_state.open_in_panel(Side::Right);
     assert_eq!(app_state.right.dir, dir);
     assert_eq!(cursor_right(&app_state).as_deref(), Some("note.txt"));
 
-    // The parent entry: the parent, on the directory left.
+    // The parent entry: the parent, cursor on the directory left.
     app_state.left.state.select(at(&app_state, ".."));
     app_state.open_in_panel(Side::Right);
     assert_eq!(app_state.right.dir, std::env::temp_dir());
     assert_eq!(cursor_right(&app_state), dir.file_name().map(|name| name.to_string_lossy().into_owned()));
 
-    // Pointed at the active panel, it goes in there.
+    // Aimed at the active panel, it goes there.
     app_state.left.state.select(at(&app_state, "inner"));
     app_state.open_in_panel(Side::Left);
     assert_eq!(app_state.left.dir, dir.join("inner"));
@@ -237,18 +235,18 @@ fn tabs_keep_where_each_was_left() {
     let at = |app_state: &AppState, name: &str| app_state.left.children.iter().position(|item| item.name_full == name);
     let cursor = |app_state: &AppState| app_state.left.state.selected().and_then(|index| app_state.left.children.get(index)).map(|item| item.name_full.clone());
 
-    // Something selected and the cursor on two.txt in the first tab.
+    // A selection, and the cursor on two.txt in the first tab.
     app_state.left.selected.insert("one.txt".into());
     app_state.left.state.select(at(&app_state, "two.txt"));
 
-    // A new tab: same place, nothing selected, and the first keeps its own.
+    // A new tab: same place, nothing selected; the first keeps its own.
     app_state.new_tab();
     assert_eq!((app_state.left.tabs.list.len(), app_state.left.tabs.active), (2, 1));
     assert_eq!(app_state.left.dir, dir);
     assert!(app_state.left.selected.is_empty());
     assert_eq!(cursor(&app_state).as_deref(), Some("two.txt"));
 
-    // Off somewhere else in the second tab.
+    // Somewhere else in the second tab.
     app_state.open_dir(Side::Left, dir.join("inner"), None);
     app_state.left.selected.insert("two.txt".into());
     assert_eq!(app_state.tab_dirs(Side::Left), (vec![dir.clone(), dir.join("inner")], 1));
@@ -259,37 +257,38 @@ fn tabs_keep_where_each_was_left() {
     assert_eq!(cursor(&app_state).as_deref(), Some("two.txt"));
     assert_eq!(app_state.left.selected.iter().collect::<Vec<_>>(), [&std::ffi::OsString::from("one.txt")]);
 
-    // Round to the second, and its own come back.
+    // On to the second, whose own state returns.
     app_state.cycle_tab(true);
     assert_eq!(app_state.left.dir, dir.join("inner"));
     assert_eq!(app_state.left.selected.iter().collect::<Vec<_>>(), [&std::ffi::OsString::from("two.txt")]);
     app_state.cycle_tab(true);
     assert_eq!(app_state.left.tabs.active, 0);
 
-    // Closing one not shown leaves the panel be and keeps the right one active.
+    // Closing a hidden tab leaves the panel alone and keeps the right one
+    // active.
     app_state.select_tab(Side::Left, 1);
     app_state.close_tab(Side::Left, 0);
     assert_eq!((app_state.left.tabs.list.len(), app_state.left.tabs.active), (1, 0));
     assert_eq!(app_state.left.dir, dir.join("inner"));
 
-    // The last one stays.
+    // The last tab stays.
     app_state.close_tab(Side::Left, 0);
     assert_eq!(app_state.left.tabs.list.len(), 1);
 
-    // Closing the one shown moves to its neighbour.
+    // Closing the shown one moves to its neighbour.
     app_state.new_tab();
     app_state.open_dir(Side::Left, dir.clone(), None);
     app_state.close_tab(Side::Left, 1);
     assert_eq!(app_state.left.dir, dir.join("inner"));
-    // The other panel's tabs are its own.
+    // The other panel's tabs are separate.
     assert_eq!(app_state.right.tabs.list.len(), 1);
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A tab whose directory has gone unreadable is refused: the panel, its
-/// tabs and its selection stay as they were, rather than the panel staying
-/// put under the other tab's name and taking that tab over.
+/// A tab whose directory became unreadable is refused: the panel, tabs and
+/// selection stay as they were, instead of the panel staying put under the
+/// other tab's name and taking that tab over.
 #[cfg(unix)]
 #[test]
 fn a_tab_that_cannot_be_read_is_refused_and_kept() {
@@ -310,7 +309,7 @@ fn a_tab_that_cannot_be_read_is_refused_and_kept() {
     app_state.left.selected.insert("here.txt".into());
 
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-    // Root reads anything, so there is nothing to refuse.
+    // Root reads anything, so nothing is refused.
     if std::fs::read_dir(&locked).is_ok() {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         return std::fs::remove_dir_all(&dir).unwrap();
@@ -323,7 +322,7 @@ fn a_tab_that_cannot_be_read_is_refused_and_kept() {
     assert_eq!(app_state.left.selected.len(), 1);
     assert_eq!(app_state.tab_dirs(Side::Left), (vec![dir.clone(), locked.clone()], 0));
 
-    // Closing the tab shown would move to the locked one, so it stays too.
+    // Closing the shown tab would move to the locked one, so it stays too.
     app_state.reset_error();
     app_state.close_tab(Side::Left, 0);
     assert!(app_state.error.is_some());
@@ -334,9 +333,9 @@ fn a_tab_that_cannot_be_read_is_refused_and_kept() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A directory that has not answered yet leaves the panel where it was,
-/// busy, with nothing on it acting on the rows about to be replaced; it
-/// is taken in when it lands. Built by hand, so the test decides when.
+/// A directory that has not answered yet leaves the panel in place and busy,
+/// with nothing acting on the rows about to be replaced; it is taken in when it
+/// arrives. Built by hand, so the test controls the timing.
 #[test]
 fn a_slow_directory_leaves_the_panel_as_it_was_until_it_lands() {
     let dir = std::env::temp_dir().join(format!("fm84-slow-{}", std::process::id()));
@@ -362,11 +361,11 @@ fn a_slow_directory_leaves_the_panel_as_it_was_until_it_lands() {
         then_select: None,
     });
     assert!(app_state.panel_busy(Side::Left));
-    // The panel is as it was, and its tabs cannot be touched.
+    // The panel is unchanged, and its tabs are locked.
     app_state.new_tab();
     assert_eq!(app_state.left.tabs.list.len(), 1);
     assert_eq!((app_state.left.dir.clone(), app_state.left.children.len()), (dir.clone(), listed));
-    // Nor does a reread of where it was get in the way of where it is going.
+    // Nor does a reread of the old place interfere with the new one.
     app_state.reload_panel(Side::Left, None);
     assert!(app_state.left.listing.as_ref().is_some_and(|pending| pending.dir == dir.join("far")));
     app_state.poll_listings();
@@ -380,8 +379,8 @@ fn a_slow_directory_leaves_the_panel_as_it_was_until_it_lands() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A tab switched to whose directory turns out, late, to be unreadable is
-/// switched back - as it is when Esc stops waiting for it.
+/// A switched-to tab whose directory proves unreadable late is switched back -
+/// as when Esc stops waiting for it.
 #[test]
 fn a_late_refusal_or_esc_puts_the_tab_back() {
     let dir = std::env::temp_dir().join(format!("fm84-late-tab-{}", std::process::id()));
@@ -436,8 +435,8 @@ fn a_late_refusal_or_esc_puts_the_tab_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The watcher sees a directory change and the panel reads it again; the
-/// detail lines and the preview arrive from their threads, the name first.
+/// The watcher sees a directory change and the panel rereads; the detail lines
+/// and preview arrive from their threads, the name first.
 #[test]
 fn changes_and_details_arrive_from_their_threads() {
     let dir = std::env::temp_dir().join(format!("fm84-watched-{}", std::process::id()));
@@ -449,7 +448,7 @@ fn changes_and_details_arrive_from_their_threads() {
     app_state.workers.watch_interval = std::time::Duration::from_millis(5);
     app_state.open_dir(Side::Left, dir.clone(), Some("notes.txt".as_ref()));
 
-    // Made behind fm84's back, and found without anything being pressed.
+    // Made behind fm84's back, and found without a key press.
     std::fs::write(dir.join("new.txt"), "").unwrap();
     let started = std::time::Instant::now();
     while !app_state.left.children.iter().any(|item| item.name_full == "new.txt") {
@@ -459,7 +458,7 @@ fn changes_and_details_arrive_from_their_threads() {
         app_state.refresh_stale_panels();
     }
 
-    // Without waiting on them: the name at once, the rest when it comes.
+    // Without waiting: the name at once, the rest when ready.
     app_state.workers.detail_wait = std::time::Duration::ZERO;
     app_state.show_preview = true;
     let at = app_state.left.children.iter().position(|item| item.name_full == "notes.txt");
@@ -486,8 +485,8 @@ fn changes_and_details_arrive_from_their_threads() {
 
 #[test]
 fn a_click_lands_on_the_icon_it_looks_like() {
-    // Seven icons, each a glyph and the space after it, past the space the
-    // strip opens with - the layout drive_strip actually produces.
+    // Seven icons, each a glyph plus a space, after the strip's leading space -
+    // the layout drive_strip really produces.
     let slots: Vec<(u16, u16)> = (0..7).map(|i| (1 + i * 2, 2)).collect();
 
     assert_eq!(slot_at(&slots, 0), None); // the opening space
@@ -499,8 +498,8 @@ fn a_click_lands_on_the_icon_it_looks_like() {
     assert_eq!(slot_at(&slots, 15), None); // past the end, where the label goes
     assert_eq!(slot_at(&slots, 200), None);
 
-    // Every column of every slot maps back to that slot, and they never
-    // overlap - a gap or an overlap here is a click landing one icon over.
+    // Every column of every slot maps back to that slot, without overlap - a
+    // gap or overlap here means a click landing one icon off.
     for (index, &(start, width)) in slots.iter().enumerate() {
         for offset in start..start + width {
             assert_eq!(slot_at(&slots, offset), Some(index), "offset {offset}");
@@ -510,11 +509,10 @@ fn a_click_lands_on_the_icon_it_looks_like() {
     assert_eq!(slot_at(&[], 1), None);
 }
 
-/// A reread still on its way when a newer one comes straight back is
-/// dropped. Left waiting, it landed afterwards with the directory as it
-/// was - a file a copy had just put there vanished from the panel, and the
-/// watcher, which had already said the directory changed, never said so
-/// again.
+/// A pending reread is dropped when a newer one returns right after. Left
+/// waiting, it landed later with the stale directory - a file a copy had just
+/// made vanished from the panel, and the watcher, having already reported the
+/// change, never did again.
 #[test]
 fn a_slower_older_listing_does_not_land_over_a_newer_one() {
     use crate::app::listing::{PendingListing, Travel, read_listing};
@@ -526,7 +524,7 @@ fn a_slower_older_listing_does_not_land_over_a_newer_one() {
     let mut app_state = AppState::new();
     app_state.open_dir(Side::Left, dir.clone(), None);
 
-    // A reread held up on a slow disk, which saw only "old".
+    // A reread delayed on a slow disk, which saw only "old".
     let older = read_listing(&dir, &app_state.options, None);
     let (sender, answer) = std::sync::mpsc::channel();
     app_state.left.listing = Some(PendingListing {
@@ -552,8 +550,8 @@ fn a_slower_older_listing_does_not_land_over_a_newer_one() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+B on a tree that takes a while: Esc before it comes leaves the panel
-/// as it was, not marked flat over a listing that is not.
+/// Ctrl+B on a slow tree: Esc before it arrives leaves the panel as it was, not
+/// marked flat over a normal listing.
 #[test]
 fn a_flat_listing_given_up_on_leaves_the_panel_as_it_was() {
     let dir = std::env::temp_dir().join(format!("fm84-flat-cancel-{}", std::process::id()));
@@ -583,7 +581,7 @@ fn a_flat_listing_given_up_on_leaves_the_panel_as_it_was() {
     app_state.cancel_listing(Side::Left);
     assert!(app_state.left.flat.is_none());
 
-    // As Ctrl+B leaves it when the walk has not come back yet.
+    // As Ctrl+B leaves it before the walk returns.
     app_state.workers.listing_wait = std::time::Duration::ZERO;
     app_state.toggle_flat();
     if app_state.panel_busy(Side::Left) {
@@ -594,9 +592,9 @@ fn a_flat_listing_given_up_on_leaves_the_panel_as_it_was() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Quick search in Ctrl+B's flat view, whose entries are named by their path
-/// below the directory: typing a file's own name finds it, wherever it is -
-/// and the start of its path still does, as before.
+/// Quick search in Ctrl+B's flat view, whose entries are relative paths: typing
+/// a file's own name finds it at any depth - and the start of its path still
+/// does, as before.
 #[test]
 fn quick_search_in_a_flat_view_finds_a_file_by_its_own_name() {
     let dir = std::env::temp_dir().join(format!("fm84-flat-search-{}", std::process::id()));

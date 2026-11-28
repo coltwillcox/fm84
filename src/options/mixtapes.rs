@@ -1,18 +1,16 @@
-//! Alt+B's mixtapes: baskets with names, kept in the `mixtapes` file beside
-//! the config so they are there next time - "Release files", "Tax 2026".
-//! One is playing, the one Alt+B adds to.
+//! Alt+B's mixtapes: named baskets, saved in `mixtapes` beside the config -
+//! "Release files", "Tax 2026". The playing one is what Alt+B adds to.
 
 use super::*;
 
-/// One tape: its name, and what is on it, as paths and whether each is a
-/// directory.
+/// One tape: its name and its paths, each with whether it is a directory.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tape {
     pub name: String,
     pub items: Vec<(PathBuf, bool)>,
 }
 
-/// Every tape, in the order they are listed, and which is playing.
+/// All tapes, in order, and which is playing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mixtapes {
     pub tapes: Vec<Tape>,
@@ -20,15 +18,15 @@ pub struct Mixtapes {
 }
 
 impl Mixtapes {
-    /// What the `mixtapes` file holds; none for a file not there.
+    /// What the `mixtapes` file holds; empty if there is no file.
     pub fn load() -> Self {
         let text = config_path("mixtapes").and_then(|path| fs::read_to_string(path).ok()).unwrap_or_default();
         Self::parse(&text)
     }
 
     /// The file's tapes: a `tape` line starts one, and the `file` and `dir`
-    /// lines after it are what is on it. `playing` names the one playing;
-    /// none that is there, and it is the first.
+    /// lines after it are its contents. `playing` names the playing tape; if
+    /// missing or unknown, it is the first.
     pub fn parse(text: &str) -> Self {
         let mut mixtapes = Mixtapes::default();
         let mut playing = None;
@@ -74,12 +72,12 @@ impl Mixtapes {
         self.tapes.get_mut(self.playing)
     }
 
-    /// Whether a tape other than `except` is called `name` already.
+    /// Whether a tape other than `except` is already named `name`.
     pub fn is_taken(&self, name: &str, except: Option<usize>) -> bool {
         self.tapes.iter().enumerate().any(|(index, tape)| Some(index) != except && tape.name == name)
     }
 
-    /// A name for a new tape that no other has: `base`, then `base 2` and on.
+    /// A name no other tape has: `base`, then `base 2` and so on.
     pub fn fresh_name(&self, base: &str) -> String {
         (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|name| !self.is_taken(name, None)).unwrap_or_default()
     }

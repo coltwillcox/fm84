@@ -2,12 +2,11 @@
 
 use super::*;
 
-/// Alt+A's form. Each field opens on what every entry has in common, or
-/// empty where they differ, and one left as it opened - or emptied - is left
-/// alone on every entry.
+/// Alt+A's form. Each field opens on what all entries share, or empty where
+/// they differ; a field left as it opened, or emptied, changes nothing.
 pub struct AttributesForm {
     pub items: Vec<(PathBuf, bool)>,
-    /// Each entry's mode as it opened, for what a symbolic mode makes of it.
+    /// Each entry's original mode, for applying a symbolic mode.
     pub modes: Vec<u32>,
     pub fields: Vec<AttributeField>,
     pub focus: usize,
@@ -20,7 +19,7 @@ pub struct AttributeField {
 }
 
 impl AttributeField {
-    /// What was typed, when it is something to change to.
+    /// What was typed, if it is a change.
     fn changed(&self) -> Option<&str> {
         let text = self.input.text.trim();
         (!text.is_empty() && text != self.opened.trim()).then_some(text)
@@ -30,7 +29,7 @@ impl AttributeField {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AttributeKind {
     Mode,
-    /// Only where a file has an owner and a group to change: not on Windows.
+    /// Only where files have an owner and group: not on Windows.
     #[cfg(unix)]
     Owner,
     #[cfg(unix)]
@@ -52,8 +51,8 @@ impl AttributeKind {
 }
 
 impl AppState {
-    /// Alt+A on what is chosen. Only the modified time where there are no
-    /// Unix permissions and owners to change.
+    /// Alt+A on the chosen entries. Only the modified time where there are no
+    /// Unix permissions and owners.
     pub fn open_attributes(&mut self, items: Vec<(PathBuf, bool)>) {
         let mut metadata = Vec::with_capacity(items.len());
         for (path, _) in &items {
@@ -65,7 +64,7 @@ impl AppState {
                 }
             }
         }
-        // What they all have, or nothing where they differ.
+        // What they all share, or nothing where they differ.
         let common = |value: &dyn Fn(&std::fs::Metadata) -> String| {
             let first = metadata.first().map(value).unwrap_or_default();
             if metadata.iter().all(|found| value(found) == first) { first } else { String::new() }
@@ -101,8 +100,7 @@ impl AppState {
         self.dialog = Some(Dialog::Attributes(Box::new(AttributesForm { items, modes, fields, focus: 0 })));
     }
 
-    /// Tab and Shift+Tab, Down and Up: the next field, or the one before,
-    /// round from the end.
+    /// Tab/Shift+Tab, Down/Up: the next or previous field, wrapping round.
     pub fn attributes_switch_field(&mut self, forward: bool) {
         if let Some(Dialog::Attributes(form)) = &mut self.dialog {
             let count = form.fields.len();
@@ -110,8 +108,8 @@ impl AppState {
         }
     }
 
-    /// A click on one of the fields: the keys go to it, and when what it
-    /// holds fits, the cursor goes where the click was.
+    /// A click on a field focuses it, and puts the cursor at the click when
+    /// the text fits.
     pub fn attributes_click(&mut self, column: u16, row: u16) {
         let Some(index) = self.drawn.attribute_rows.iter().position(|(cell, _)| cell.contains(Position::new(column, row))) else {
             return;
@@ -128,9 +126,9 @@ impl AppState {
         }
     }
 
-    /// Enter: make the changes asked for. Anything typed that cannot be read
-    /// is said so before a thing is touched, and the form stays to fix it.
-    /// An entry that refuses is passed over, and the rest still change.
+    /// Enter: apply the changes. Unreadable input is reported before anything
+    /// changes, and the form stays open to fix it. An entry that refuses is
+    /// skipped, and the rest still change.
     pub fn apply_attributes(&mut self) {
         let Some(Dialog::Attributes(form)) = &self.dialog else {
             return;

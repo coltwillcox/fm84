@@ -1,10 +1,9 @@
-//! Moves: renames where they can, merges, and what a skip leaves behind.
+//! Moves: renames where possible, merges, and what a skip leaves behind.
 
 use super::*;
 
-/// A move merging into a directory goes entry by entry, and one it cannot
-/// take from its source stays there, copied but not removed, rather than
-/// gone from both.
+/// A merging move goes entry by entry, and one it cannot remove from the source
+/// stays there, copied but not removed, instead of lost from both.
 #[cfg(unix)]
 #[test]
 fn a_skipped_move_leaves_the_source_of_what_it_skipped() {
@@ -36,7 +35,7 @@ fn a_skipped_move_leaves_the_source_of_what_it_skipped() {
 #[test]
 fn only_a_cross_device_rename_falls_back_to_copying() {
     assert!(is_cross_device(&Error::from_raw_os_error(libc::EXDEV)));
-    // 17, which the fallback used to take for Windows' cross-device error.
+    // 17, which the fallback used to mistake for Windows' cross-device error.
     assert!(!is_cross_device(&Error::from_raw_os_error(libc::EEXIST)));
     assert!(!is_cross_device(&Error::from_raw_os_error(libc::ENOTEMPTY)));
     assert!(!is_cross_device(&Error::from_raw_os_error(libc::EACCES)));
@@ -53,8 +52,8 @@ fn a_move_onto_a_directory_merges_into_it() {
     fs::write(dest.join("clash"), "old").unwrap();
     fs::write(dest.join("only-in-dest"), "d").unwrap();
 
-    // Skipped: the rest merges, and the file in the way stays as it was -
-    // as does the one that would have replaced it, with its directory.
+    // Skipped: the rest merges, and the file in the way stays as it was - as
+    // does the one that would have replaced it, with its directory.
     let mut keeping = Clashing::new(Clash::Keep);
     assert_eq!(move_path(source.clone(), dest.clone(), &mut keeping).unwrap(), Transfer::Done);
     assert_eq!(keeping.asked, [(source.join("clash"), dest.join("clash"))]);
@@ -62,7 +61,7 @@ fn a_move_onto_a_directory_merges_into_it() {
     assert_eq!(fs::read_to_string(source.join("clash")).unwrap(), "new");
     assert!(dest.join("sub").join("only-in-source").exists());
 
-    // Written over, which is what a caller with nobody to ask gets.
+    // Overwritten, which is what a caller with nobody to ask gets.
     let mut report = |_: Step<'_>| true;
     assert_eq!(move_path(source.clone(), dest.clone(), &mut report).unwrap(), Transfer::Done);
     assert!(!source.exists());
@@ -72,10 +71,9 @@ fn a_move_onto_a_directory_merges_into_it() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Merging within one filesystem renames each entry into place rather
-/// than copying it and deleting the source. A copy would be a new file
-/// with a new inode; a rename keeps the one it had, and takes no time
-/// however large the file.
+/// Merging within one filesystem renames each entry into place instead of
+/// copying and deleting. A copy would get a new inode; a rename keeps it, and
+/// is instant however large the file.
 #[cfg(unix)]
 #[test]
 fn a_merge_on_one_filesystem_renames_rather_than_copies() {
@@ -97,8 +95,8 @@ fn a_merge_on_one_filesystem_renames_rather_than_copies() {
     let mut report = |_: Step<'_>| true;
     assert_eq!(move_path(source.clone(), dest.clone(), &mut report).unwrap(), Transfer::Done);
 
-    // A file inside a directory both sides have, a directory only the
-    // source has (moved whole), and a file replacing one in the way.
+    // A file in a directory both sides have, a directory only the source has
+    // (moved whole), and a file replacing one in the way.
     let after = [inode(&dest.join("shared").join("big.bin")), inode(&dest.join("fresh")), inode(&dest.join("clash"))];
     assert_eq!(before, after);
     assert_eq!(fs::read_to_string(dest.join("clash")).unwrap(), "new");
@@ -107,9 +105,9 @@ fn a_merge_on_one_filesystem_renames_rather_than_copies() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Merged into a directory holding another name for the same file - a
-/// hard link - the move takes the source's name away and is done, rather
-/// than leaving it and failing on its directory as not empty.
+/// Merged into a directory holding a hard link to the same file, the move
+/// removes the source's name and is done, instead of keeping it and failing on
+/// a non-empty directory.
 #[cfg(unix)]
 #[test]
 fn a_move_onto_its_own_hard_link_takes_the_old_name_away() {
@@ -121,7 +119,7 @@ fn a_move_onto_its_own_hard_link_takes_the_old_name_away() {
     fs::hard_link(source.join("shared"), dest.join("shared")).unwrap();
     fs::write(source.join("other"), "o").unwrap();
 
-    // Not asked about: nothing would be written over.
+    // Not asked about: nothing would be overwritten.
     let mut asking = Clashing::new(Clash::Keep);
     assert_eq!(move_path(source.clone(), dest.clone(), &mut asking).unwrap(), Transfer::Done);
     assert!(asking.asked.is_empty(), "{:?}", asking.asked);
@@ -152,7 +150,7 @@ fn a_rename_within_one_filesystem_moves_no_bytes() {
 
     assert!(rename_in_place(&source, &dest));
     assert!(!source.exists() && dest.exists());
-    // Across filesystems it has to say so rather than pretend.
+    // Across filesystems it must say so, not pretend.
     assert!(!rename_in_place(&dest, Path::new("/proc/fm84-cannot-go-here")));
     fs::remove_dir_all(&dir).unwrap();
 }

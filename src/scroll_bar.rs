@@ -1,11 +1,11 @@
-//! A scroll bar as the viewer and the editor draw one in their border, and
-//! what a click or a drag on it comes to: where the thumb sits for an
-//! offset, and the offset for where the thumb is dragged to.
+//! A scroll bar as the viewer and editor draw it in their border, and what
+//! clicks and drags do: the thumb's place for an offset, and the offset for a
+//! dragged thumb.
 
 use ratatui::layout::{Position, Rect};
 
-/// What a bar's thumb stands for: the whole of what can be scrolled through,
-/// how much of it shows at once, and where the view starts in it.
+/// What a bar's thumb represents: the total scrollable length, how much shows
+/// at once, and where the view starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Extent {
     pub content: usize,
@@ -20,10 +20,9 @@ impl Extent {
     }
 }
 
-/// Where the thumb sits along a track `track` cells long, as its first cell
-/// and how many it takes. None when it all fits, and there is nothing to
-/// scroll. The thumb is as long as the view is against the whole, never less
-/// than a cell, and reaches either end of the track exactly when the view
+/// The thumb's place on a `track`-cell track, as its first cell and length.
+/// None when everything fits. Its length is the view's share of the whole, at
+/// least a cell, and it reaches each end of the track exactly when the view
 /// reaches that end of the content.
 pub fn thumb(track: usize, extent: Extent) -> Option<(usize, usize)> {
     let Extent { content, view, offset } = extent;
@@ -34,22 +33,21 @@ pub fn thumb(track: usize, extent: Extent) -> Option<(usize, usize)> {
     let furthest = extent.furthest();
     let room = track - length;
     // Rounded to the nearest cell, so only an offset at the very end puts the
-    // thumb at the end of the track, and only one at the start at its start.
+    // thumb at the track's end, and only one at the start at its start.
     let start = match offset.min(furthest) {
         0 => 0,
         at if at == furthest => room,
         at => {
             let start = (room * at + furthest / 2) / furthest;
-            // Off both ends of the track while the view is off both ends of
-            // the content, where the track has the room for it.
+            // Off both track ends while the view is off both content ends,
+            // where the track has room for it.
             if room >= 2 { start.clamp(1, room - 1) } else { start }
         }
     };
     Some((start, length))
 }
 
-/// One bar as last drawn: the cells of its track, one thick, and what it
-/// stood for then.
+/// One bar as last drawn: its track cells, one thick, and what it represented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScrollBar {
     pub track: Rect,
@@ -62,10 +60,10 @@ pub struct ScrollBar {
 /// What a press on a bar does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarPress {
-    /// On the thumb, this many cells from its start: it is taken hold of
-    /// there, and follows the pointer from then on.
+    /// On the thumb, this many cells from its start: grabbed there, it follows
+    /// the pointer.
     Thumb(usize),
-    /// On the track before the thumb, or after it: a page that way.
+    /// On the track before or after the thumb: a page that way.
     Page { forward: bool },
 }
 
@@ -74,13 +72,13 @@ impl ScrollBar {
         usize::from(if self.vertical { self.track.height } else { self.track.width })
     }
 
-    /// How far along the track the pointer is, in cells, and not held to
-    /// the track: a drag carries on when the pointer strays off it.
+    /// How far along the track the pointer is, in cells, unclamped: a drag
+    /// continues when the pointer strays off.
     fn along(&self, column: u16, row: u16) -> isize {
         if self.vertical { row as isize - self.track.y as isize } else { column as isize - self.track.x as isize }
     }
 
-    /// What a press at this cell does, or None when it is not on the bar.
+    /// What a press at this cell does, or None if it is not on the bar.
     pub fn press(&self, column: u16, row: u16) -> Option<BarPress> {
         if !self.track.contains(Position::new(column, row)) {
             return None;
@@ -96,8 +94,8 @@ impl ScrollBar {
         })
     }
 
-    /// The offset that puts the thumb under the pointer, held where it was
-    /// taken hold of: `grab` cells from its start.
+    /// The offset that puts the thumb under the pointer, grabbed `grab` cells
+    /// from its start.
     pub fn drag_to(&self, column: u16, row: u16, grab: usize) -> usize {
         let Some((_, length)) = thumb(self.length(), self.extent) else {
             return 0;
@@ -132,7 +130,7 @@ mod tests {
         // Half of it shows: half the track.
         assert_eq!(at(20, 10, 0), Some((0, 5)));
         assert_eq!(at(20, 10, 10), Some((5, 5)));
-        // A sliver of a long file is still a cell to see.
+        // A sliver of a long file is still a visible cell.
         assert_eq!(at(100_000, 10, 0), Some((0, 1)));
     }
 
@@ -147,8 +145,8 @@ mod tests {
         assert_eq!(at(content, view, content * 2).unwrap().0, 9);
     }
 
-    /// Ten rows of track at rows 5 to 14, for 100 lines with 20 showing: a
-    /// thumb two cells long.
+    /// Ten track rows at rows 5 to 14, for 100 lines with 20 showing: a
+    /// two-cell thumb.
     fn bar(offset: usize) -> ScrollBar {
         ScrollBar {
             track: Rect::new(30, 5, 1, 10),
@@ -166,7 +164,7 @@ mod tests {
         assert_eq!(bar.press(30, 5 + 5), Some(BarPress::Thumb(1)));
         assert_eq!(bar.press(30, 5), Some(BarPress::Page { forward: false }));
         assert_eq!(bar.press(30, 14), Some(BarPress::Page { forward: true }));
-        // Beside it, above it and below it, it is not the bar.
+        // Beside, above and below it is not the bar.
         assert_eq!(bar.press(29, 9), None);
         assert_eq!(bar.press(30, 4), None);
         assert_eq!(bar.press(30, 15), None);
@@ -175,16 +173,16 @@ mod tests {
     #[test]
     fn a_dragged_thumb_follows_the_pointer_and_stops_at_the_ends() {
         let bar = bar(0);
-        // Taken by its second cell, at row 6, and dragged.
+        // Grabbed by its second cell, at row 6, and dragged.
         assert_eq!(bar.drag_to(30, 6, 1), 0);
         assert_eq!(bar.drag_to(30, 10, 1), 40);
-        // As far as it goes, and past the end of the track, is the end.
+        // To the limit and past the track's end is the end.
         assert_eq!(bar.drag_to(30, 14, 1), 80);
         assert_eq!(bar.drag_to(30, 40, 1), 80);
         // Off the top, and off to the side, it still follows the row.
         assert_eq!(bar.drag_to(30, 0, 1), 0);
         assert_eq!(bar.drag_to(70, 10, 1), 40);
-        // Where a drag puts it, the thumb is drawn under the pointer.
+        // After a drag, the thumb is drawn under the pointer.
         let moved = ScrollBar {
             extent: Extent { offset: bar.drag_to(30, 10, 1), ..bar.extent },
             ..bar

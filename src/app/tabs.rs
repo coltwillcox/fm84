@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// A tab in a panel: somewhere it was left, to go back to - the directory,
-/// the entry the cursor was on and what was selected there - and where it
-/// has been, for Alt+Left and Alt+Right. The history lives here even for the
-/// tab on show, since nothing else in the panel keeps it.
+/// A panel tab: a place to return to - the directory, the cursor's entry and
+/// the selection there - and its history, for Alt+Left and Alt+Right. The
+/// history lives here even for the shown tab, since nothing else in the panel
+/// keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tab {
     pub dir: PathBuf,
@@ -27,10 +27,10 @@ impl Tab {
     }
 }
 
-/// One panel's tabs. The panel's own fields - its directory, cursor and
-/// selection - are the tab it shows, so everything else goes on working
-/// without knowing tabs exist. That tab's entry here is brought up to date
-/// only as the panel leaves it; the rest wait here as they were left.
+/// One panel's tabs. The panel's own fields - directory, cursor, selection -
+/// are the shown tab, so everything else works without knowing about tabs. That
+/// tab's entry here is updated only when the panel leaves it; the rest wait as
+/// they were left.
 pub struct Tabs {
     pub list: Vec<Tab>,
     pub active: usize,
@@ -48,35 +48,35 @@ impl Tabs {
     }
 }
 
-/// A tab being switched to: what was selected in it, and how to put the tabs
-/// back if its directory turns out not to be readable.
+/// A tab being switched to: its selection, and how to restore the tabs if its
+/// directory proves unreadable.
 pub(super) struct TabSwitch {
     pub(super) selected: HashSet<OsString>,
     pub(super) undo: TabUndo,
 }
 
 pub(super) enum TabUndo {
-    /// The tab that was active before.
+    /// The previously active tab.
     Active(usize),
-    /// The tab closed, and where it was.
+    /// The closed tab, and its position.
     Reopen(usize, Tab),
 }
 
-/// What a click at `column` lands on, along a strip.
+/// What a click at `column` hits along a strip.
 fn strip_hit(strip: &Strip, column: u16) -> Option<StripHit> {
     let index = slot_at(&strip.slots, column.checked_sub(strip.area.x)?)?;
     strip.hits.get(index).copied()
 }
 
-/// Which of a strip's slots a column falls in, measured from the strip's left
-/// edge. None for the gaps around them: the space the strip opens with, and
-/// everything past the last icon, where the mount's name is written.
+/// Which slot of a strip a column falls in, from the strip's left edge. None
+/// for the gaps: the strip's leading space, and everything past the last icon,
+/// where the mount's name is written.
 pub(super) fn slot_at(slots: &[(u16, u16)], offset: u16) -> Option<usize> {
     slots.iter().position(|&(start, width)| offset >= start && offset < start + width)
 }
 
 impl AppState {
-    /// A tab switch that did not happen, put back as it was.
+    /// Restore a tab switch that failed.
     pub(super) fn undo_tab(&mut self, side: Side, tab: Option<TabSwitch>) {
         let Some(tab) = tab else {
             return;
@@ -97,9 +97,9 @@ impl AppState {
         Side::BOTH.into_iter().find(|&side| self.drive_strips[side].area.contains(position))
     }
 
-    /// The panel and what a click landed on, when it was a drive icon or an
-    /// arrow. The strip runs the width of its half, so most of it is neither:
-    /// a click on the label beside them, or past the last one, is nothing.
+    /// The panel and what a click hit, when it was a drive icon or an arrow.
+    /// The strip spans its half, so most of it is neither: the label beside
+    /// them, or past the last one, is nothing.
     pub fn drive_at(&self, column: u16, row: u16) -> Option<(Side, StripHit)> {
         let side = self.drive_strip_at(column, row)?;
         let strip = &self.drive_strips[side];
@@ -110,7 +110,7 @@ impl AppState {
         }
     }
 
-    /// Move a panel's drive strip a page along, when not all of it fits.
+    /// Scroll a panel's drive strip a page, when it does not all fit.
     pub fn scroll_drive_strip(&mut self, side: Side, forward: bool) {
         let strip = &mut self.drive_strips[side];
         strip.scroll(forward);
@@ -128,7 +128,7 @@ impl AppState {
         }
     }
 
-    /// The panel and what a click landed on, when it was a tab or an arrow.
+    /// The panel and what a click hit, when it was a tab or an arrow.
     pub fn tab_at(&self, column: u16, row: u16) -> Option<(Side, StripHit)> {
         let side = self.tab_strip_at(column, row)?;
         let tabs = &self.panel(side).tabs;
@@ -144,7 +144,7 @@ impl AppState {
         tabs.strip.scroll(forward);
     }
 
-    /// The panel as it stands, as a tab to come back to.
+    /// The panel's current state, as a tab to return to.
     pub(super) fn panel_as_tab(&self, side: Side) -> Tab {
         let panel = self.panel(side);
         let (dir, children, state, selected) = (&panel.dir, &panel.children, &panel.state, &panel.selected);
@@ -159,8 +159,8 @@ impl AppState {
         }
     }
 
-    /// Every tab of a panel's directory, the one it shows as it is now, and
-    /// which that is - for the strip's labels and the session file.
+    /// Every tab directory of a panel, the shown one as it is now, and which
+    /// that is - for the strip's labels and the session file.
     pub fn tab_dirs(&self, side: Side) -> (Vec<PathBuf>, usize) {
         let panel = self.panel(side);
         let (tabs, dir) = (&panel.tabs, &panel.dir);
@@ -169,9 +169,9 @@ impl AppState {
         (dirs, tabs.active)
     }
 
-    /// Ctrl+T: a new tab in the active panel, beside the one it is on and in
-    /// the same directory, with the cursor where it was and nothing selected
-    /// - the selection stays with the tab it was made in.
+    /// Ctrl+T: a new tab in the active panel, beside the current one and in the
+    /// same directory, cursor kept and nothing selected - the selection stays
+    /// with the original tab.
     pub fn new_tab(&mut self) {
         let side = self.active_side;
         if self.panel_busy(side) {
@@ -180,7 +180,7 @@ impl AppState {
         let here = self.panel_as_tab(side);
         let tabs = &mut self.panel_mut(side).tabs;
         tabs.list[tabs.active] = here.clone();
-        // A history of its own, starting here.
+        // Its own history, starting here.
         tabs.list.insert(
             tabs.active + 1,
             Tab {
@@ -194,11 +194,10 @@ impl AppState {
         self.panel_mut(side).selected.clear()
     }
 
-    /// Ctrl+W, or a middle click: close a tab. The last one a panel has stays,
-    /// since a panel has to show something. Closing the one shown moves to the
-    /// one after it, or before it at the end, as a browser does - unless that
-    /// one's directory cannot be read, when the close is refused and the tab
-    /// stays, as it was. Not while the panel is still being read.
+    /// Ctrl+W, or a middle click: close a tab. A panel's last tab stays, since
+    /// a panel must show something. Closing the shown one moves to the next, or
+    /// the previous at the end, as browsers do - unless that one's directory is
+    /// unreadable, when the close is refused. Not while the panel is loading.
     pub fn close_tab(&mut self, side: Side, index: usize) {
         if self.panel_busy(side) {
             return;
@@ -216,12 +215,11 @@ impl AppState {
         }
     }
 
-    /// Show another of a panel's tabs, leaving this one as it is to come back
-    /// to. One whose directory cannot be read is refused, and this one stays
-    /// active: moved there regardless, the panel went on showing the directory
-    /// it was in under the other tab, which took that directory over for good
-    /// as soon as it was left. Not while the panel is still being read, for
-    /// the same reason: it is not yet showing the tab it says it is.
+    /// Show another tab, leaving this one to return to. One with an unreadable
+    /// directory is refused, and this one stays active: switching anyway left
+    /// the panel showing its old directory under the other tab, which then took
+    /// that directory over for good. Not while the panel is loading, for the
+    /// same reason: it is not yet showing the tab it claims.
     pub fn select_tab(&mut self, side: Side, index: usize) {
         if self.panel_busy(side) {
             return;
@@ -237,29 +235,29 @@ impl AppState {
         self.show_tab(side, TabUndo::Active(previous));
     }
 
-    /// Ctrl+U, as in Midnight Commander: the panels change sides, each with
-    /// its tabs, cursors, selections and history, and the focus goes with the
-    /// panel it was in. Not while either is still being read.
+    /// Ctrl+U, as in Midnight Commander: swap the panels, each with its tabs,
+    /// cursors, selections and history, focus following its panel. Not while
+    /// either is loading.
     pub fn swap_panels(&mut self) {
         if self.panel_busy(Side::Left) || self.panel_busy(Side::Right) {
             return;
         }
-        // Everything a panel has goes with it - its filter, its git marks, its
-        // watcher, which reports by directory - so nothing is read again.
+        // Everything goes with its panel - filter, git marks, watcher (which
+        // reports by directory) - so nothing is reread.
         std::mem::swap(&mut self.left, &mut self.right);
         self.active_side = !self.active_side;
     }
 
     /// Alt+I, as in Midnight Commander: the other panel goes to the active
-    /// one's directory, its cursor on the same entry.
+    /// one's directory, cursor on the same entry.
     pub fn same_dir_in_other_panel(&mut self) {
         let side = self.active_side;
         let here = self.panel_as_tab(side);
         self.open_dir(!side, here.dir, here.cursor.as_deref());
     }
 
-    /// Ctrl+PageDown and Ctrl+PageUp: the next tab in the active panel, or the
-    /// one before, round from the end to the start.
+    /// Ctrl+PageDown and Ctrl+PageUp: the next or previous tab in the active
+    /// panel, wrapping around.
     pub fn cycle_tab(&mut self, forward: bool) {
         let side = self.active_side;
         let tabs = &mut self.panel_mut(side).tabs;
@@ -268,18 +266,17 @@ impl AppState {
         self.select_tab(side, next);
     }
 
-    /// Point the panel at the tab now active. A directory that cannot be read
-    /// is refused as anywhere else, leaving the panel - selection and all -
-    /// where it was, and `undo` puts the tabs back. A directory gone
-    /// altogether is climbed out of, as anywhere else, and its selection goes
-    /// with it.
+    /// Point the panel at the now-active tab. An unreadable directory is
+    /// refused as anywhere else, leaving the panel and selection unchanged, and
+    /// `undo` restores the tabs. A deleted directory is climbed out of as
+    /// anywhere else, and its selection dropped.
     fn show_tab(&mut self, side: Side, undo: TabUndo) {
         let tabs = &mut self.panel_mut(side).tabs;
         let tab = tabs.list[tabs.active].clone();
         self.request_listing(side, tab.dir, true, tab.cursor, Some(TabSwitch { selected: tab.selected, undo }), Travel::Stay);
     }
 
-    /// The mount a panel is sitting on: the longest one its directory is under.
+    /// The mount a panel is on: the longest one containing its directory.
     pub fn current_mount(&self, side: Side) -> Option<usize> {
         let dir = &self.panel(side).dir;
         self.mounts
@@ -290,16 +287,16 @@ impl AppState {
             .map(|(index, _)| index)
     }
 
-    /// Start choosing a drive for a panel, highlighting the one it is on.
+    /// Start choosing a drive for a panel, highlighting its current one.
     pub fn open_drive_picker(&mut self, side: Side) {
-        // Kept current by the watcher, so a stick plugged in a moment ago is
-        // already there.
+        // Kept current by the watcher, so a just-plugged stick is already
+        // there.
         if self.mounts.is_empty() {
             return;
         }
         let current = self.current_mount(side).unwrap_or(0);
         self.dialog = Some(Dialog::DrivePicker { side, index: current });
-        // Into view, even if the strip was scrolled away from it.
+        // Into view, even if the strip was scrolled away.
         let strip = &mut self.drive_strips[side];
         strip.followed = None;
     }
@@ -313,7 +310,7 @@ impl AppState {
         }
     }
 
-    /// Take the highlighted drive; the panel jumps to that mount point.
+    /// Take the highlighted drive; the panel jumps to its mount point.
     pub fn confirm_drive_picker(&mut self) {
         if let Some(Dialog::DrivePicker { side, index }) = self.dialog.take()
             && let Some(mount) = self.mounts.get(index)

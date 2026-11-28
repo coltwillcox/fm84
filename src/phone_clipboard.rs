@@ -1,10 +1,9 @@
-//! Alt+V: a phone's clipboard and fm84's, across the network. A server of its
-//! own, on a port the system gives it and a path no one can guess, gives the
-//! phone a page with a box to type or paste into: what is in it goes to
-//! fm84's clipboard - and the terminal's, as Ctrl+C's paths go - or into a
-//! new file in the directory the panel is in; and the system's clipboard -
-//! or fm84's own, where the system's cannot be read - comes back into the
-//! box, for the phone to copy. Until Esc stops it.
+//! Alt+V: a phone's clipboard and fm84's, over the network. Its own server, on
+//! a system-given port and an unguessable path, gives the phone a page with a
+//! text box: its text goes to fm84's clipboard (and the terminal's, like
+//! Ctrl+C) or into a new file in the panel's directory; and the system
+//! clipboard - or fm84's own, if the system's cannot be read - comes back into
+//! the box for the phone to copy. Until Esc.
 
 use crate::share::read_request;
 use std::io::{self, Read, Write};
@@ -18,17 +17,17 @@ use std::time::Duration;
 /// The most text the page may send: a clipboard, not a file.
 pub const MOST: usize = 1024 * 1024;
 
-/// What a text saved as a file is called, kept beside one of the name.
+/// The name for text saved as a file; numbered beside an existing one.
 const NOTE: &str = "note.txt";
 
-/// What the server has to say, as it says it.
+/// The server's events.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Update {
     /// The phone sent text for the clipboard.
     Text(String),
-    /// The phone sent text to keep, and here it is.
+    /// The phone sent text to save, here.
     Saved(PathBuf),
-    /// The phone took what is on fm84's clipboard.
+    /// The phone fetched fm84's clipboard.
     Taken,
     /// The server could not go on.
     Failed(String),
@@ -39,15 +38,15 @@ pub struct Sharing {
     pub dir: PathBuf,
     pub port: u16,
     token: String,
-    /// What the phone is given when it asks for the clipboard and the
-    /// system's cannot be read - kept up to date by whoever holds this.
+    /// What the phone gets when the system clipboard cannot be read, kept
+    /// current by the holder.
     pub clipboard: Arc<Mutex<String>>,
     pub updates: Receiver<Update>,
     stop: Arc<AtomicBool>,
 }
 
 impl Sharing {
-    /// What a phone opens to reach it at `address`.
+    /// The URL a phone opens at `address`.
     pub fn url(&self, address: IpAddr) -> String {
         format!("http://{}/{}", SocketAddr::new(address, self.port), self.token)
     }
@@ -68,8 +67,8 @@ impl Drop for Sharing {
     }
 }
 
-/// Share `clipboard` with a phone at `address` - every address the machine
-/// has, for the unspecified one - saving what it keeps as a file in `dir`.
+/// Share `clipboard` with a phone at `address` (every address for the
+/// unspecified one), saving notes as files in `dir`.
 pub fn share(dir: PathBuf, clipboard: String, address: IpAddr) -> io::Result<Sharing> {
     let listener = TcpListener::bind(SocketAddr::new(address, 0))?;
     listener.set_nonblocking(true)?;
@@ -90,7 +89,7 @@ pub fn share(dir: PathBuf, clipboard: String, address: IpAddr) -> io::Result<Sha
     Ok(Sharing { dir, port, token, clipboard, updates, stop })
 }
 
-/// What every connection's thread needs to answer.
+/// What each connection thread needs to answer.
 struct Shared {
     dir: PathBuf,
     token: String,
@@ -100,7 +99,7 @@ struct Shared {
     updates: Sender<Update>,
 }
 
-/// Take connections until told to stop, each on a thread of its own.
+/// Accept connections until stopped, each on its own thread.
 fn listen(listener: TcpListener, shared: Arc<Shared>) {
     while !shared.stop.load(Ordering::Relaxed) {
         match listener.accept() {
@@ -126,8 +125,8 @@ fn reply(stream: &mut TcpStream, status: &str, kind: &str, body: &str) {
     );
 }
 
-/// One connection: the page, the clipboard asked for, text sent for it or
-/// to keep, or nothing.
+/// One connection: the page, a clipboard fetch, text sent for the clipboard or
+/// to save - or nothing.
 fn answer(mut stream: TcpStream, shared: &Shared) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
@@ -139,8 +138,8 @@ fn answer(mut stream: TcpStream, shared: &Shared) {
     match (request.method.as_str(), request.path.strip_prefix(&base)) {
         ("GET", Some("" | "/")) => reply(&mut stream, "200 OK", "text/html", &shared.page),
         ("GET", Some("/clipboard")) => {
-            // The system's clipboard, as the desktop's own programs read it;
-            // fm84's own where they cannot, or it holds no text.
+            // The system clipboard, read by the desktop's own tools; fm84's own
+            // where they cannot, or it holds no text.
             let text = crate::utils::read_system_clipboard(MOST)
                 .filter(|text| !text.is_empty())
                 .unwrap_or_else(|| shared.clipboard.lock().map(|text| text.clone()).unwrap_or_default());
@@ -169,8 +168,8 @@ fn answer(mut stream: TcpStream, shared: &Shared) {
     }
 }
 
-/// The text sent: as long as the head says, no longer than MOST, and UTF-8.
-/// The status and the reason, for one that is not.
+/// The sent text: as long as the head says, at most MOST, and UTF-8. For
+/// anything else, the status and reason.
 fn body(stream: &mut TcpStream, request: &crate::share::Request) -> Result<String, (&'static str, String)> {
     let Some(size) = request.header("Content-Length").and_then(|length| length.parse::<usize>().ok()) else {
         return Err(("411 Length Required", t!("No size given").to_string()));
@@ -186,8 +185,8 @@ fn body(stream: &mut TcpStream, request: &crate::share::Request) -> Result<Strin
     String::from_utf8(bytes).map_err(|_| ("400 Bad Request", t!("Not text").to_string()))
 }
 
-/// `text` written whole as NOTE in `dir`, or beside one of the name - never
-/// over it. Where it went.
+/// Write `text` whole as NOTE in `dir`, or numbered beside one - never over it.
+/// Returns where it went.
 fn save(dir: &Path, text: &str) -> io::Result<PathBuf> {
     let wanted = dir.join(NOTE);
     let (temp, mut file) = crate::fs_ops::temp_beside(&wanted)?;
@@ -215,7 +214,7 @@ fn save(dir: &Path, text: &str) -> io::Result<PathBuf> {
     }
 }
 
-/// The page a phone opens, in fm84's language and its theme's colours.
+/// The phone's page, in fm84's language and theme colours.
 fn page() -> String {
     page_in(crate::display::palette())
 }
@@ -243,7 +242,7 @@ fn page_in(palette: &crate::display::Palette) -> String {
     page
 }
 
-/// The page, its words filled in where it says `%THEM%`.
+/// The page, its words filled in at each `%THEM%`.
 const PAGE: &str = r#"<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="%BG%">
@@ -273,8 +272,8 @@ document.getElementById("from-clipboard").onclick=async()=>{
     const answer=await fetch(base+"/clipboard",{cache:"no-store"});
     text.value=await answer.text();
     if(!text.value){say(false,empty);return;}
-    // A page not served over https may not write the clipboard itself; the
-    // text selected and copied the old way works where that does not.
+    // A page not served over https may not write the clipboard itself; select
+    // and copy the old way works where that does not.
     try{await navigator.clipboard.writeText(text.value);}catch(e){text.select();document.execCommand("copy");}
     say(true,got);
   }catch(e){say(false,lost);}
@@ -293,13 +292,12 @@ mod tests {
         dir
     }
 
-    /// A request as the page makes it, and the status line and body of what
-    /// comes back.
+    /// A request as the page makes it; returns the status line and body.
     fn ask(url: &str, method: &str, path: &str, body: &[u8]) -> (String, String) {
         ask_saying(url, method, path, body.len(), body)
     }
 
-    /// As `ask`, the head saying the body is `length` long, whatever it is.
+    /// As `ask`, with the head claiming a body `length` long, whatever it is.
     fn ask_saying(url: &str, method: &str, path: &str, length: usize, body: &[u8]) -> (String, String) {
         let rest = url.strip_prefix("http://").unwrap();
         let (host, base) = rest.split_at(rest.find('/').unwrap());
@@ -321,8 +319,8 @@ mod tests {
         heard
     }
 
-    /// The page, text sent to the clipboard, text kept as a file beside one
-    /// already there, and fm84's clipboard given back - as it is now.
+    /// The page, text sent to the clipboard, text saved beside an existing
+    /// file, and fm84's current clipboard fetched.
     #[test]
     fn text_goes_both_ways() {
         let dir = scratch("both");
@@ -350,8 +348,8 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Too long, not text, or anywhere but its own paths: refused, and
-    /// nothing said to fm84.
+    /// Too long, not text, or at a foreign path: refused, and fm84 hears
+    /// nothing.
     #[test]
     fn what_is_not_a_clipboard_is_refused() {
         let dir = scratch("refused");
@@ -368,7 +366,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Every place in the page filled in, and in the theme's colours.
+    /// Every placeholder in the page filled in, in the theme's colours.
     #[test]
     fn the_page_is_whole_and_themed() {
         let page = page_in(crate::display::palette_of(crate::options::Theme::Synthwave));

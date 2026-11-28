@@ -1,40 +1,39 @@
-//! Alt+M: commands of the user's own, from a file beside the config, run in
-//! the shell on what the panels hold - as F2 is in Midnight Commander.
+//! Alt+M: the user's own commands, from a file beside the config, run in the
+//! shell on the panels' entries - like F2 in Midnight Commander.
 
 use super::*;
 use crate::options::MenuEntry;
 
-/// The menu on screen, and the one highlighted.
+/// The menu on screen, and the highlighted entry.
 pub struct UserMenu {
     pub entries: Vec<MenuEntry>,
     pub index: usize,
-    /// Where they are kept, to say so and to open for editing.
+    /// Where they are stored, to show and to open for editing.
     pub file: Option<PathBuf>,
 }
 
-/// What a command is run on.
+/// What a command runs on.
 pub struct MenuValues {
-    /// The entry under the cursor, if there is one that is not `..`.
+    /// The entry under the cursor, unless it is `..` or missing.
     pub file: Option<PathBuf>,
-    /// What is chosen: the selection, or else the entry under the cursor.
+    /// The chosen entries: the selection, or else the entry under the cursor.
     pub files: Vec<PathBuf>,
     pub dir: PathBuf,
     pub other: PathBuf,
 }
 
-/// A command ready to run with the terminal handed over to it, and how to
-/// name it on the way.
+/// A command ready to run with the terminal handed over, and its display name.
 pub struct UserCommand {
     pub label: String,
     pub process: std::process::Command,
-    /// Wait for Enter after it, whatever it did; otherwise only after one
-    /// that failed, to read why.
+    /// Wait for Enter after it, whatever happened; otherwise only after a
+    /// failure, to read why.
     pub pause: bool,
 }
 
 impl AppState {
-    /// Alt+M: the commands, read afresh so an edit shows at once. The file
-    /// is made, with examples in it, the first time.
+    /// Alt+M: the commands, reread so edits show at once. The file is created
+    /// with examples the first time.
     pub fn open_user_menu(&mut self) {
         let file = crate::options::menu_file();
         let entries = crate::options::load_menu();
@@ -48,7 +47,7 @@ impl AppState {
         }
     }
 
-    /// E: the menu file, in whichever editor F4 uses.
+    /// E: edit the menu file in F4's editor.
     pub fn edit_user_menu(&mut self) {
         let Some(Dialog::UserMenu(menu)) = self.dialog.take() else {
             return;
@@ -65,19 +64,19 @@ impl AppState {
     }
 }
 
-/// Which placeholders a command uses, to know what it needs before it runs.
-/// No `{}` among them: that is the shell's own, in `find -exec rm {} +`,
-/// where it standing for the file under the cursor would delete it.
+/// Which placeholders a command uses, to know what it needs before running. No
+/// `{}`: that is the shell's own, as in `find -exec rm {} +`, where reading it
+/// as the file under the cursor would delete it.
 pub fn uses_entries(command: &str) -> (bool, bool) {
     let file = ["{file}", "{name}"].iter().any(|placeholder| command.contains(placeholder));
     (file, command.contains("{files}"))
 }
 
-/// `command` with each placeholder a reference to its variable, quoted to
-/// be one word in whatever quoting it stands in - as anyone used to a shell
-/// quotes a file, `"{file}"` or `'{name}'`, without coming apart: bare, in
-/// double quotes of its own; in double quotes, as it is; in single quotes,
-/// which nothing is expanded in, those closed around it and opened again.
+/// `command` with each placeholder made a reference to its variable, quoted to
+/// stay one word in whatever quoting surrounds it - so `"{file}"` or
+/// `'{name}'`, as shell users write them, do not break: bare, it gets its own
+/// double quotes; in double quotes, it stays as is; in single quotes, where
+/// nothing expands, those are closed around it and reopened.
 #[cfg(not(windows))]
 fn posix_script(command: &str) -> String {
     const PLACES: [(&str, &str); 5] = [("{files}", "@"), ("{file}", "FM84_FILE"), ("{name}", "FM84_NAME"), ("{dir}", "FM84_DIR"), ("{other}", "FM84_OTHER")];
@@ -98,7 +97,7 @@ fn posix_script(command: &str) -> String {
         rest = &rest[c.len_utf8()..];
         script.push(c);
         match c {
-            // What a backslash makes plain is not a quote that opens.
+            // An escaped quote does not open quoting.
             '\\' if !single => {
                 if let Some(next) = rest.chars().next() {
                     script.push(next);
@@ -113,18 +112,18 @@ fn posix_script(command: &str) -> String {
     script
 }
 
-/// `command` as the shell is to run it, in `values.dir`. The placeholders
-/// are never pasted in as text, where a name with a space or a quote in it
-/// would come apart or run as something else: each becomes a variable the
-/// shell expands as one word - `{files}` one word a file - and the values go
-/// in through the environment and the arguments, exactly as the names are.
+/// `command` as the shell will run it, in `values.dir`. Placeholders are never
+/// pasted in as text, where a name with a space or quote would break or run as
+/// code: each becomes a variable the shell expands as one word - `{files}` one
+/// word per file - with the values passed exactly through the environment and
+/// arguments.
 pub fn shell_command(command: &str, values: &MenuValues) -> std::process::Command {
     let name = values.file.as_ref().and_then(|file| file.file_name()).map(OsString::from).unwrap_or_default();
     let file = values.file.clone().unwrap_or_default();
     #[cfg(windows)]
     let script = {
-        // Nothing in a Windows name needs escaping inside quotes, and cmd
-        // does not read again what a variable expands to.
+        // Nothing in a Windows name needs escaping inside quotes, and cmd does
+        // not reparse a variable's expansion.
         let files: Vec<String> = (1..=values.files.len()).map(|n| format!("\"%FM84_FILE_{n}%\"")).collect();
         command
             .replace("{files}", &files.join(" "))
@@ -140,7 +139,7 @@ pub fn shell_command(command: &str, values: &MenuValues) -> std::process::Comman
     let mut process = {
         use std::os::windows::process::CommandExt;
         let mut process = std::process::Command::new("cmd");
-        // As typed: the usual quoting of arguments is not cmd's.
+        // As typed: normal argument quoting is not cmd's.
         process.raw_arg(format!("/S /C \"{script}\""));
         for (n, path) in values.files.iter().enumerate() {
             process.env(format!("FM84_FILE_{}", n + 1), path);
@@ -150,7 +149,7 @@ pub fn shell_command(command: &str, values: &MenuValues) -> std::process::Comman
     #[cfg(not(windows))]
     let mut process = {
         let mut process = std::process::Command::new("sh");
-        // $0, then the files as $1 onwards for "$@".
+        // $0, then the files as $1 onward for "$@".
         process.arg("-c").arg(script).arg("fm84").args(&values.files);
         process
     };
@@ -175,10 +174,9 @@ mod quoting_tests {
         String::from_utf8(output.stdout).unwrap()
     }
 
-    /// A placeholder quoted by whoever wrote the command - as anyone used to
-    /// a shell quotes a file - still gives the name whole: not split at its
-    /// spaces, nor its `*` spread over the directory, in double quotes; and
-    /// in single quotes the name, not the placeholder's own workings.
+    /// A placeholder the author quoted - as shell users do - still gives the
+    /// whole name: in double quotes, not split at spaces nor `*` globbed; in
+    /// single quotes, the name and not the placeholder's internals.
     #[test]
     fn a_placeholder_in_quotes_is_still_one_word() {
         let name = "a  b * $HOME";
@@ -188,7 +186,7 @@ mod quoting_tests {
         assert_eq!(printed(r#"printf '[%s]' '{name}'"#, name), "[a  b * $HOME]");
         assert_eq!(printed(r#"printf '[%s]' 'x-{name}'"#, name), "[x-a  b * $HOME]");
         assert_eq!(printed(r#"printf '[%s]' "{files}""#, name).matches('[').count(), 2);
-        // A quote escaped is not one that opens.
+        // An escaped quote does not open quoting.
         assert_eq!(printed(r#"printf '[%s]' \"{name}\""#, name), "[\"a  b * $HOME\"]");
     }
 }

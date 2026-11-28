@@ -1,9 +1,9 @@
-//! Keys in the panels: names to the clipboard, swapping, sorting, going places.
+//! Panel keys: names to the clipboard, swapping, sorting, navigating.
 
 use super::*;
 
-/// Ctrl+C copies full paths and Alt+C names: of the selection, of the
-/// entry under the cursor, or on the parent entry of the panel itself.
+/// Ctrl+C copies full paths and Alt+C names: of the selection, of the entry
+/// under the cursor, or, on the parent entry, of the panel itself.
 #[test]
 fn copy_paths_and_names_from_a_panel() {
     let dir = std::env::temp_dir().join(format!("fm84-copy-names-{}", std::process::id()));
@@ -28,7 +28,7 @@ fn copy_paths_and_names_from_a_panel() {
     chord(&mut app_state, KeyModifiers::ALT);
     assert_eq!(app_state.clipboard, "a.txt\nb.txt");
     assert_eq!(app_state.find_note.as_deref(), Some("Copied 2 names"));
-    // The note goes with the next key.
+    // The note clears with the next key.
     press(&mut app_state, KeyCode::Down);
     assert!(app_state.find_note.is_none());
 
@@ -40,8 +40,8 @@ fn copy_paths_and_names_from_a_panel() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+U swaps the panels, tabs, cursors and selections with them, and
-/// the focus goes along; Alt+I sends the other panel here.
+/// Ctrl+U swaps the panels along with tabs, cursors and selections, focus
+/// following; Alt+I sends the other panel here.
 #[test]
 fn swap_the_panels_and_send_the_other_one_here() {
     let dir = std::env::temp_dir().join(format!("fm84-swap-{}", std::process::id()));
@@ -73,7 +73,7 @@ fn swap_the_panels_and_send_the_other_one_here() {
     assert_eq!(app_state.active_side, Side::Right);
     assert_eq!(cursor(&app_state, Side::Right), "b.txt");
     assert!(app_state.right.selected.contains(std::ffi::OsStr::new("a.txt")) && app_state.left.selected.is_empty());
-    // The other tab went across too, as it was.
+    // The other tab moved across too, unchanged.
     app_state.select_tab(Side::Left, 0);
     assert_eq!(app_state.left.dir, dir.join("two"));
 
@@ -86,7 +86,7 @@ fn swap_the_panels_and_send_the_other_one_here() {
 }
 
 /// After Ctrl+U each panel still sees its directory change on disk: what is
-/// made there afterwards shows up, on whichever side it went to.
+/// created afterwards shows on whichever side it moved to.
 #[test]
 fn swapped_panels_still_see_changes() {
     let dir = std::env::temp_dir().join(format!("fm84-swap-watch-{}", std::process::id()));
@@ -95,8 +95,8 @@ fn swapped_panels_still_see_changes() {
         std::fs::create_dir_all(dir.join(name)).unwrap();
     }
     let mut app_state = AppState::new();
-    // Watchers that look every few milliseconds, so a change is seen
-    // inside the test.
+    // Watchers polling every few milliseconds, so a change is seen within the
+    // test.
     app_state.workers.watch_interval = std::time::Duration::from_millis(5);
     app_state.active_side = Side::Left;
     app_state.open_dir(Side::Left, dir.join("one"), None);
@@ -121,7 +121,7 @@ fn swapped_panels_still_see_changes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+F3 to Ctrl+F6 and a click on a heading sort both panels.
+/// Ctrl+F3 to Ctrl+F6 and clicking a heading sort both panels.
 #[test]
 fn sort_from_the_keys_and_the_headings() {
     use crate::options::{Options, SortKey};
@@ -139,8 +139,8 @@ fn sort_from_the_keys_and_the_headings() {
     let names = |app_state: &AppState| app_state.left.children.iter().skip(1).map(|item| item.name_full.clone()).collect::<Vec<_>>();
     let control = |app_state: &mut AppState, n| handle_key(app_state, KeyEvent::new(KeyCode::F(n), KeyModifiers::CONTROL));
 
-    // Ctrl+F3 sorts by name, and again turns it round, the cursor
-    // staying on the entry it was on.
+    // Ctrl+F3 sorts by name, and again reverses, the cursor staying on its
+    // entry.
     control(&mut app_state, 3);
     assert_eq!(names(&app_state), ["a.txt", "b.rs", "c.md"]);
     control(&mut app_state, 3);
@@ -152,7 +152,7 @@ fn sort_from_the_keys_and_the_headings() {
     let cursor = app_state.left.state.selected().unwrap();
     assert_eq!(app_state.left.children[cursor].name_full, "b.rs");
 
-    // A click on the Size heading sorts by size, arrow and all.
+    // Clicking the Size heading sorts by size, arrow included.
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
     let (cell, _) = *app_state.drawn.sort_headers.iter().find(|(_, key)| *key == SortKey::Size).unwrap();
@@ -172,9 +172,9 @@ fn sort_from_the_keys_and_the_headings() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+L goes where it is told - a directory, or a file to land on -
-/// and Alt+Left and Alt+Right step back and forth through where the tab
-/// has been, landing on the entry the cursor was on.
+/// Ctrl+L goes where told - a directory, or a file to land on - and Alt+Left
+/// and Alt+Right step through the tab's history, landing on the cursor's former
+/// entry.
 #[test]
 fn go_to_a_path_and_back_and_forward() {
     let dir = std::env::temp_dir().join(format!("fm84-go-to-{}", std::process::id()));
@@ -195,11 +195,11 @@ fn go_to_a_path_and_back_and_forward() {
         input.set(text.to_string());
     };
 
-    // It opens on where the panel is, ready to have a name typed on.
+    // It opens on the panel's directory, ready for a name to be typed.
     ctrl_l(&mut app_state);
     let Some(Dialog::Prompt(PromptKind::GoTo, input)) = &app_state.dialog else { panic!("no prompt") };
     assert_eq!(input.text, format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR));
-    // Tab fills out the name, and Enter goes there.
+    // Tab completes the name, and Enter goes there.
     press(&mut app_state, KeyCode::Char('s'));
     press(&mut app_state, KeyCode::Tab);
     press(&mut app_state, KeyCode::Char('d'));
@@ -207,21 +207,20 @@ fn go_to_a_path_and_back_and_forward() {
     press(&mut app_state, KeyCode::Enter);
     assert_eq!(app_state.left.dir, dir.join("sub/deeper"));
 
-    // A path from the panel, `..` and all, to a file: landed on, in the
-    // directory it is in.
+    // A relative path, `..` and all, to a file: landed on, in its directory.
     ctrl_l(&mut app_state);
     type_in(&mut app_state, "../../a.txt");
     press(&mut app_state, KeyCode::Enter);
     assert_eq!((app_state.left.dir.clone(), cursor(&app_state)), (dir.clone(), "a".to_string()));
 
-    // Somewhere that is not there is said to be, and the panel stays.
+    // A missing place is reported, and the panel stays.
     ctrl_l(&mut app_state);
     type_in(&mut app_state, "nowhere");
     press(&mut app_state, KeyCode::Enter);
     assert!(app_state.error.take().unwrap().contains("nowhere"));
     assert_eq!(app_state.left.dir, dir);
 
-    // Back the way it came, onto what the cursor was on, and forward.
+    // Back the way it came, onto the cursor's former entry, and forward.
     alt(&mut app_state, KeyCode::Left);
     assert_eq!(app_state.left.dir, dir.join("sub/deeper"));
     alt(&mut app_state, KeyCode::Left);
@@ -229,7 +228,7 @@ fn go_to_a_path_and_back_and_forward() {
     alt(&mut app_state, KeyCode::Right);
     assert_eq!(app_state.left.dir, dir.join("sub/deeper"));
 
-    // A step somewhere new drops what was ahead.
+    // A step somewhere new drops the forward history.
     press(&mut app_state, KeyCode::Backspace);
     assert_eq!(app_state.left.dir, dir.join("sub"));
     alt(&mut app_state, KeyCode::Right);
@@ -237,8 +236,8 @@ fn go_to_a_path_and_back_and_forward() {
     alt(&mut app_state, KeyCode::Left);
     assert_eq!(app_state.left.dir, dir.join("sub/deeper"));
 
-    // A directory gone since is passed over, rather than stuck on: from
-    // sub, back to deeper climbs out of it to sub again, and on to dir.
+    // A since-deleted directory is skipped instead of stuck on: from sub, back
+    // to deeper climbs out to sub again, then on to dir.
     std::fs::remove_dir(dir.join("sub/deeper")).unwrap();
     alt(&mut app_state, KeyCode::Right);
     assert_eq!(app_state.left.dir, dir.join("sub"));
@@ -249,10 +248,9 @@ fn go_to_a_path_and_back_and_forward() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+Shift+Enter sizes every directory in the panel - Alt+Enter too -
-/// a few at a time with the rest waiting their turn, and not through a link
-/// to a directory, which could lead anywhere. Waiting shows as "…" in the
-/// Size column until each is counted.
+/// Alt+Shift+Enter (or Alt+Enter) sizes every directory in the panel, a few at
+/// a time with the rest queued, and never through a link to a directory, which
+/// could lead anywhere. Queued ones show "…" in the Size column until counted.
 #[cfg(unix)]
 #[test]
 fn alt_shift_enter_sizes_every_directory() {
@@ -276,7 +274,7 @@ fn alt_shift_enter_sizes_every_directory() {
         handle_key(&mut app_state, KeyEvent::new(KeyCode::Enter, modifiers));
         assert_eq!(app_state.left.dir, dir, "it sizes, and does not go in");
 
-        // A few at once, the rest waiting, and shown as waiting.
+        // A few at once, the rest queued and shown as such.
         assert_eq!(app_state.workers.dir_sizing.len(), crate::constants::SIZE_WORKERS);
         assert_eq!(app_state.workers.dir_size_queue.len(), count - crate::constants::SIZE_WORKERS);
         assert_eq!(app_state.dir_size_so_far(app_state.workers.dir_size_queue.back().unwrap()), Some(0));
@@ -294,7 +292,7 @@ fn alt_shift_enter_sizes_every_directory() {
         assert_eq!(app_state.dir_sizes.len(), count, "neither the link nor the file");
     }
 
-    // Esc stops what is running and what is waiting.
+    // Esc stops what is running and what is queued.
     let mut app_state = AppState::new();
     app_state.active_side = Side::Left;
     app_state.open_dir(Side::Left, dir.clone(), None);
@@ -304,12 +302,12 @@ fn alt_shift_enter_sizes_every_directory() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Space on a directory while a panel's worth are waiting is sized next,
-/// ahead of them, since it was asked for on its own.
+/// Space on a directory while a panel's worth are queued sizes it next, ahead
+/// of them, since it was asked for alone.
 #[test]
 fn a_directory_sized_on_its_own_goes_ahead_of_those_waiting() {
     let mut app_state = AppState::new();
-    // Every worker busy, so nothing more starts, and the order shows.
+    // Every worker busy, so nothing else starts, and the order shows.
     for n in 0..crate::constants::SIZE_WORKERS {
         app_state.start_dir_size(std::path::PathBuf::from(format!("/nonexistent/fm84/busy{n}")));
     }
@@ -321,9 +319,9 @@ fn a_directory_sized_on_its_own_goes_ahead_of_those_waiting() {
     app_state.cancel_dir_sizes();
 }
 
-/// Leaving a directory stops sizing what is in it, running and waiting -
-/// nothing shows those sizes any more - unless the other panel is in it too.
-/// Sizes already counted are kept, for coming back.
+/// Leaving a directory stops sizing inside it, running and queued - nothing
+/// shows those sizes any more - unless the other panel is there too. Sizes
+/// already counted are kept for coming back.
 #[test]
 fn leaving_a_directory_stops_sizing_what_is_in_it() {
     let dir = std::env::temp_dir().join(format!("fm84-size-leave-{}", std::process::id()));
@@ -346,7 +344,7 @@ fn leaving_a_directory_stops_sizing_what_is_in_it() {
     assert!(app_state.workers.dir_size_queue.is_empty(), "waiting ones dropped");
     assert_eq!(app_state.dir_sizes.get(&dir.join("d0")), Some(&42), "a size counted before is kept");
 
-    // The other panel still in it: they go on, for that panel to show.
+    // The other panel is still there: sizing continues, for it to show.
     let mut app_state = AppState::new();
     app_state.active_side = Side::Left;
     app_state.open_dir(Side::Left, dir.clone(), None);
@@ -359,10 +357,9 @@ fn leaving_a_directory_stops_sizing_what_is_in_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+S narrows the panel as the pattern is typed, keeping the parent
-/// entry and letting go of what is selected but no longer shown. Esc puts
-/// back the filter there was, Enter keeps it; a reread is narrowed too,
-/// and going somewhere else drops it.
+/// Ctrl+S narrows the panel as the pattern is typed, keeping the parent entry
+/// and deselecting what is hidden. Esc restores the previous filter, Enter
+/// keeps it; a reread is narrowed too, and moving away drops it.
 #[test]
 fn ctrl_s_filters_the_panel_as_it_is_typed() {
     let dir = std::env::temp_dir().join(format!("fm84-filter-{}", std::process::id()));
@@ -377,7 +374,7 @@ fn ctrl_s_filters_the_panel_as_it_is_typed() {
     app_state.open_dir(Side::Left, dir.clone(), Some("notes.md".as_ref()));
     app_state.left.selected.insert("main.rs".into());
     app_state.left.selected.insert("report.txt".into());
-    // In order of name, whatever F11 sorts by.
+    // In name order, whatever F11 sorts by.
     let names = |app_state: &AppState| {
         let mut names: Vec<String> = app_state.left.children.iter().map(|item| item.name_full.clone()).collect();
         names.sort();
@@ -392,12 +389,12 @@ fn ctrl_s_filters_the_panel_as_it_is_typed() {
         press(&mut app_state, KeyCode::Char(c));
     }
     assert_eq!(names(&app_state), ["..", "report.txt", "reports"]);
-    // The cursor's entry went, so it is on the first match.
+    // The cursor's entry was hidden, so it is on the first match.
     assert_eq!(app_state.left.state.selected(), Some(1));
     assert!(!app_state.left.children[1].is_parent());
     assert_eq!(app_state.left.selected, std::collections::HashSet::from(["report.txt".into()]));
 
-    // Esc puts back what there was before: nothing.
+    // Esc restores the previous filter: none.
     press(&mut app_state, KeyCode::Esc);
     assert!(app_state.dialog.is_none() && app_state.left.filter.is_none());
     assert_eq!(names(&app_state), shown);
@@ -410,20 +407,20 @@ fn ctrl_s_filters_the_panel_as_it_is_typed() {
     assert_eq!(names(&app_state), ["..", "main.rs", "notes.md"]);
     assert_eq!(app_state.left.filter.as_ref().map(|filter| filter.text.as_str()), Some("*.md;*.rs"));
 
-    // Opened again, it starts from the filter in place, which Esc keeps.
+    // Reopened, it starts from the current filter, which Esc keeps.
     ctrl_s(&mut app_state);
     press(&mut app_state, KeyCode::Backspace);
     assert_eq!(names(&app_state), ["..", "notes.md"]);
     press(&mut app_state, KeyCode::Esc);
     assert_eq!(names(&app_state), ["..", "main.rs", "notes.md"]);
 
-    // A file arriving is narrowed as everything else is.
+    // A new file is narrowed like everything else.
     std::fs::write(dir.join("lib.rs"), "").unwrap();
     std::fs::write(dir.join("todo.txt"), "").unwrap();
     app_state.reload_panel(Side::Left, None);
     assert_eq!(names(&app_state), ["..", "lib.rs", "main.rs", "notes.md"]);
 
-    // Somewhere else, and it is gone - also on coming back.
+    // Somewhere else, and it is gone - also on returning.
     app_state.open_dir(Side::Left, dir.join("reports"), None);
     assert!(app_state.left.filter.is_none());
     app_state.open_dir(Side::Left, dir.clone(), None);
@@ -432,10 +429,9 @@ fn ctrl_s_filters_the_panel_as_it_is_typed() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+Down lists where the panels have been, across tabs and both sides,
-/// newest first and each once, opening on the newest that is not here.
-/// Words typed narrow it; Enter goes to the one highlighted, and one gone
-/// since is said to be.
+/// Alt+Down lists visited places, across tabs and both sides, newest first and
+/// each once, opening on the newest that is not here. Typed words narrow it;
+/// Enter goes to the highlighted one, and a since-deleted one is reported.
 #[test]
 fn alt_down_goes_back_anywhere_that_has_been() {
     let dir = std::env::temp_dir().join(format!("fm84-history-{}", std::process::id()));
@@ -478,7 +474,7 @@ fn alt_down_goes_back_anywhere_that_has_been() {
     assert!(app_state.dialog.is_none());
     assert_eq!(app_state.left.dir, dir.join("music/rock"));
 
-    // Gone since: said so, and the panel stays.
+    // Deleted since: said so, and the panel stays.
     std::fs::remove_dir(dir.join("gone")).unwrap();
     alt_down(&mut app_state);
     for c in "gone".chars() {
@@ -490,11 +486,10 @@ fn alt_down_goes_back_anywhere_that_has_been() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+B lists every file under the panel's directory by its path from
-/// there - not the directories, nor what is hidden when F11 hides it - and
-/// sorted by size it finds the biggest. F2 renames a file where it is; Ctrl+B
-/// again goes back, onto what holds the file the cursor was on, and going
-/// anywhere else drops it.
+/// Ctrl+B lists every file under the panel's directory by relative path - not
+/// directories, nor hidden files when F11 hides them - and sorted by size it
+/// finds the biggest. F2 renames a file in place; Ctrl+B again returns, onto
+/// what holds the cursor's file, and moving away drops it.
 #[test]
 fn ctrl_b_lists_every_file_below() {
     let dir = std::env::temp_dir().join(format!("fm84-flat-{}", std::process::id()));
@@ -529,7 +524,7 @@ fn ctrl_b_lists_every_file_below() {
     assert_eq!(names(&app_state)[1..], ["a.txt".to_string(), format!("sub{sep}deep{sep}c.txt"), format!("sub{sep}b.bin")]);
     assert!(app_state.left.flat.is_some(), "a reread keeps it");
 
-    // F2 offers the file's own name, and renames it where it is.
+    // F2 offers the file's own name, and renames it in place.
     let at = app_state.left.children.iter().position(|item| item.name_full.ends_with("c.txt")).unwrap();
     app_state.left.state.select(Some(at));
     press(&mut app_state, KeyCode::F(2));
@@ -544,7 +539,7 @@ fn ctrl_b_lists_every_file_below() {
     assert!(app_state.left.flat.is_none());
     assert_eq!(cursor(&app_state), "sub");
 
-    // Somewhere else and back, and it is not flat any more.
+    // Away and back, and it is no longer flat.
     ctrl_b(&mut app_state);
     press(&mut app_state, KeyCode::Backspace);
     assert!(app_state.left.flat.is_none());
@@ -562,8 +557,8 @@ fn a_flat_walk_stops_when_told() {
     assert!(walked.is_err_and(|e| e.kind() == std::io::ErrorKind::Interrupted) || std::fs::read_dir(std::env::temp_dir()).unwrap().next().is_none());
 }
 
-/// Alt+F10 turns the panel into its tree - not quitting, as F10 alone
-/// does - and the keys then act on the tree, not on the files behind it.
+/// Alt+F10 turns the panel into its tree (not quitting, as F10 alone does), and
+/// keys then act on the tree, not the files behind it.
 #[test]
 fn alt_f10_is_the_tree_and_not_quit() {
     let dir = std::env::temp_dir().join(format!("fm84-tree-keys-{}", std::process::id()));
@@ -589,9 +584,9 @@ fn alt_f10_is_the_tree_and_not_quit() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// In the tree, F7 makes a directory in the one under the cursor and goes
-/// to it; F5 and F6 copy and move that directory to the other panel; F8
-/// deletes it. None of them on the drive's root.
+/// In the tree, F7 creates a directory inside the cursor's and goes to it; F5
+/// and F6 copy and move that directory to the other panel; F8 deletes it. None
+/// of them on the drive's root.
 #[test]
 fn the_f_keys_act_on_the_tree_directory() {
     let dir = std::env::temp_dir().join(format!("fm84-tree-fkeys-{}", std::process::id()));
@@ -601,7 +596,7 @@ fn the_f_keys_act_on_the_tree_directory() {
     std::fs::create_dir_all(dir.join("other")).unwrap();
     let mut app_state = AppState::new();
     app_state.options = crate::options::Options::default();
-    // Straight through, nothing to the real trash.
+    // Permanently, nothing to the real trash.
     app_state.options.confirm_copy_move = false;
     app_state.options.delete_to_trash = false;
     app_state.active_side = Side::Left;
@@ -619,7 +614,7 @@ fn the_f_keys_act_on_the_tree_directory() {
         assert_eq!(app_state.error, None);
     };
 
-    // F7: made in the directory under the cursor, and gone to.
+    // F7: created in the cursor's directory, and gone to.
     press(&mut app_state, KeyCode::F(7));
     for c in "made".chars() {
         press(&mut app_state, KeyCode::Char(c));
@@ -628,7 +623,7 @@ fn the_f_keys_act_on_the_tree_directory() {
     assert!(dir.join("tree/made").is_dir());
     assert_eq!(cursor(&app_state), dir.join("tree/made"));
 
-    // F5 on photos, after made: copied into the other panel, whole.
+    // F5 on photos, after made: copied whole into the other panel.
     press(&mut app_state, KeyCode::Down);
     assert_eq!(cursor(&app_state), dir.join("tree/photos"));
     press(&mut app_state, KeyCode::F(5));
@@ -642,7 +637,7 @@ fn the_f_keys_act_on_the_tree_directory() {
     finish(&mut app_state);
     assert!(!dir.join("tree/made").exists() && dir.join("other/made").is_dir());
 
-    // F8 on photos, asked first: deleted. From a tree opened afresh, which
+    // F8 on photos, after asking: deleted. From a freshly opened tree, which
     // has read that made is gone.
     press(&mut app_state, KeyCode::Esc);
     app_state.open_dir(Side::Left, dir.join("tree"), None);
@@ -655,7 +650,7 @@ fn the_f_keys_act_on_the_tree_directory() {
     finish(&mut app_state);
     assert!(!dir.join("tree/photos").exists());
 
-    // Not the top of the tree.
+    // Not the tree's top.
     press(&mut app_state, KeyCode::Home);
     assert_eq!(cursor(&app_state).parent(), None);
     press(&mut app_state, KeyCode::F(8));
@@ -664,9 +659,9 @@ fn the_f_keys_act_on_the_tree_directory() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+W's phone: it is shown the panel around the cursor, a tap moves the
-/// cursor, and its keys go through as typed ones - Down a row, Enter into a
-/// directory, Backspace back out. Found, the code is put away.
+/// Alt+W's phone: it sees the panel around the cursor, a tap moves the cursor,
+/// and its keys act as typed - Down a row, Enter into a directory, Backspace
+/// back out. Once connected, the code is hidden.
 #[test]
 fn a_phone_drives_the_panel() {
     use std::io::{Read, Write};
@@ -703,8 +698,8 @@ fn a_phone_drives_the_panel() {
         stream.read_to_string(&mut all).unwrap();
         all.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default()
     };
-    // Each poll put through as the loop puts it, until the server's thread
-    // has passed on what it was sent.
+    // Each poll applied as the loop does, until the server thread has passed on
+    // what it was sent.
     let settle = |app_state: &mut AppState| {
         for _ in 0..20 {
             std::thread::sleep(std::time::Duration::from_millis(15));
@@ -746,9 +741,8 @@ fn a_phone_drives_the_panel() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+L in a directory whose name is not UTF-8: Enter on the path as it
-/// opened stays there, and Tab and Enter go on into a directory inside it -
-/// the path shown near enough taken for the one it stands for.
+/// Ctrl+L in a non-UTF-8 directory: Enter on the path as shown stays
+/// there, and Tab and Enter reach a directory inside it.
 #[cfg(unix)]
 #[test]
 fn go_to_a_path_below_a_directory_not_named_in_utf8() {

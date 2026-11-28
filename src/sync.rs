@@ -1,6 +1,6 @@
-//! Alt+S: the two panels' directories compared all the way down, for a plan
-//! of what to copy which way and what to delete. Walked on a thread of its
-//! own, as Find files is, so a large tree or a slow disk holds up nothing.
+//! Alt+S: both panels' directories compared recursively, for a plan of what to
+//! copy which way and what to delete. Walked on its own thread, like Find
+//! files, so a large tree or slow disk blocks nothing.
 
 use crate::app::Side;
 use std::collections::BTreeMap;
@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-/// Modified times this close count as the same, as for Shift+F2 and for a
-/// copy's "overwrite all older": FAT keeps them only to two seconds.
+/// Modified times this close count as equal, as for Shift+F2 and "overwrite all
+/// older": FAT keeps only two seconds.
 pub const SAME_TIME: Duration = Duration::from_secs(2);
 
-/// An entry on one side, as it was when compared.
+/// An entry on one side, as compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub is_dir: bool,
@@ -22,9 +22,9 @@ pub struct Entry {
     pub modified: Option<SystemTime>,
 }
 
-/// A path, from both directories, whose entries differ: on one side only,
-/// one newer than the other, or the same age and not the same size, or a
-/// file on one side and a directory on the other.
+/// A relative path whose entries differ: present on one side only, newer on one
+/// side, the same age but different sizes, or a file on one side and a
+/// directory on the other.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Difference {
     pub path: PathBuf,
@@ -33,14 +33,14 @@ pub struct Difference {
 }
 
 impl Difference {
-    /// Which side is newer, of two files: None when neither is - the same
-    /// age, or no age to go by.
+    /// Which of two files is newer: None when neither is - the same age, or no
+    /// times to compare.
     pub fn newer(&self) -> Option<Side> {
         let (Some(left), Some(right)) = (self.left, self.right) else {
             return None;
         };
-        // By the gap between them, which a time at the clock's end has too;
-        // adding to one there would run past it.
+        // By the gap between them, which works at the clock's end too; adding
+        // to a time there would overflow.
         let later = |mine: SystemTime, theirs: SystemTime| mine.duration_since(theirs).is_ok_and(|gap| gap > SAME_TIME);
         match (left.modified, right.modified) {
             (Some(mine), Some(theirs)) if later(mine, theirs) => Some(Side::Left),
@@ -50,25 +50,24 @@ impl Difference {
     }
 }
 
-/// What the walk reports as it goes.
+/// The walk's progress reports.
 pub enum Update {
-    /// Comparing in this directory, by its path from both. Sent only now and
-    /// then.
+    /// Comparing in this directory, by relative path. Sent only occasionally.
     Looking(PathBuf),
     Found(Difference),
-    /// Over: how many directories could not be read on either side, which
-    /// are counted and passed over.
+    /// Done: how many directories were unreadable on either side, which are
+    /// counted and skipped.
     Finished {
         unreadable: usize,
     },
 }
 
-/// Compare `left` and `right` all the way down, sending each difference as
-/// it is found. A directory on one side only is one difference, not gone
-/// into; one on both is gone into, and is not one itself. Links are
-/// compared as the entries they are, never followed: one pointing back up
-/// the tree would never end. Hidden entries are left out unless the panels
-/// show them. Stops when `cancel` is set or `send` returns false.
+/// Compare `left` and `right` recursively, sending each difference as found. A
+/// directory on one side only is one difference, not entered; one on both is
+/// entered, and is not a difference itself. Links are compared as entries,
+/// never followed: one pointing up the tree would never end. Hidden entries are
+/// skipped unless the panels show them. Stops when `cancel` is set or `send`
+/// returns false.
 pub fn compare(left: &Path, right: &Path, show_hidden: bool, cancel: &AtomicBool, send: &mut dyn FnMut(Update) -> bool) {
     let mut unreadable = 0;
     let mut reported = Instant::now();
@@ -89,7 +88,7 @@ pub fn compare(left: &Path, right: &Path, show_hidden: bool, cancel: &AtomicBool
         };
         let mut names: Vec<&OsString> = mine.keys().chain(theirs.keys().filter(|name| !mine.contains_key(*name))).collect();
         names.sort();
-        // Gone into in name order: the last pushed is the first popped.
+        // Entered in name order: the last pushed pops first.
         let mut below = Vec::new();
         for name in names {
             let (left, right) = (mine.get(name).copied(), theirs.get(name).copied());
@@ -112,7 +111,7 @@ pub fn compare(left: &Path, right: &Path, show_hidden: bool, cancel: &AtomicBool
     send(Update::Finished { unreadable });
 }
 
-/// Two files alike: the same size, and the same age or no age to tell by.
+/// Two files alike: the same size, and the same age or no times to compare.
 fn same(left: Entry, right: Entry) -> bool {
     left.size == right.size
         && match (left.modified, right.modified) {
@@ -121,8 +120,7 @@ fn same(left: Entry, right: Entry) -> bool {
         }
 }
 
-/// A directory's entries by name, as the entries themselves - a link as a
-/// link. None when it cannot be read.
+/// A directory's entries by name, links as links. None if unreadable.
 fn entries(dir: &Path, show_hidden: bool) -> Option<BTreeMap<OsString, Entry>> {
     let mut found = BTreeMap::new();
     for entry in fs::read_dir(dir).ok()?.flatten() {
@@ -174,7 +172,7 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("fm84-sync-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (left, right) = (root.join("left"), root.join("right"));
-        // Alike, a second apart: FAT's two seconds.
+        // Alike, a second apart: within FAT's two seconds.
         write(&left.join("same.txt"), "same", 100);
         write(&right.join("same.txt"), "same", 101);
         write(&left.join("newer-left.txt"), "new", 10);
@@ -213,7 +211,7 @@ pub(crate) mod tests {
         });
         assert_eq!(updates, 0);
     }
-    /// The last second the system clock holds, for times at its very end.
+    /// The last second the system clock can hold, for times at its very end.
     pub(crate) fn clock_end() -> SystemTime {
         let (mut low, mut high) = (0u64, u64::MAX);
         while low < high {
@@ -227,8 +225,8 @@ pub(crate) mod tests {
         SystemTime::UNIX_EPOCH + Duration::from_secs(low)
     }
 
-    /// A file dated at the end of what the clock holds is compared as any
-    /// other, not by adding to a time that cannot go further.
+    /// A file dated at the clock's end compares like any other, without adding
+    /// to a time that cannot go further.
     #[test]
     fn times_at_the_clocks_end_still_compare() {
         let far = clock_end();

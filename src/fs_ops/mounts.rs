@@ -2,12 +2,12 @@
 
 use super::*;
 
-/// What kind of place a mount is, so the UI can pick an icon for it.
+/// A mount's kind, for the UI to pick an icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MountKind {
     Home,
     Disk,
-    /// Detected on Linux and Windows; other platforms have no cheap way to tell.
+    /// Detected on Linux and Windows; other platforms have no cheap way.
     #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     Removable,
     #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -16,7 +16,7 @@ pub enum MountKind {
     Optical,
 }
 
-/// Somewhere a panel can jump to: a filesystem mount, or home.
+/// A place a panel can jump to: a filesystem mount, or home.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mount {
     pub path: PathBuf,
@@ -24,7 +24,7 @@ pub struct Mount {
     pub kind: MountKind,
 }
 
-/// Home, listed first after root because it is where people actually go.
+/// Home, listed right after root because that is where people go.
 fn home_mount() -> Option<Mount> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     Some(Mount {
@@ -34,7 +34,7 @@ fn home_mount() -> Option<Mount> {
     })
 }
 
-/// Mount points worth offering, root first, then home, then the rest by path.
+/// Mount points worth offering: root, home, then the rest by path.
 #[cfg(target_os = "linux")]
 pub fn list_mounts() -> Vec<Mount> {
     let mut mounts = vec![Mount {
@@ -43,17 +43,17 @@ pub fn list_mounts() -> Vec<Mount> {
         kind: MountKind::Disk,
     }];
     mounts.extend(home_mount());
-    // As bytes: a mount point is any name at all, and one that is not UTF-8
-    // would otherwise lose every mount in the table.
+    // As bytes: a mount point can be any name, and a non-UTF-8 one would
+    // otherwise lose the whole table.
     if let Ok(table) = fs::read("/proc/mounts") {
         mounts.extend(parse_proc_mounts(&table));
     }
     mounts
 }
 
-/// Pick the interesting lines out of /proc/mounts. Filesystem type alone is not
-/// enough to tell machinery from media: what separates them is being backed by
-/// a real device, or being a fuse mount somewhere the user chose.
+/// Pick the useful lines from /proc/mounts. Filesystem type alone cannot tell
+/// machinery from media: what does is being backed by a real device, or being a
+/// fuse mount where the user chose.
 #[cfg(target_os = "linux")]
 fn parse_proc_mounts(table: &[u8]) -> Vec<Mount> {
     use std::os::unix::ffi::OsStringExt;
@@ -69,12 +69,12 @@ fn parse_proc_mounts(table: &[u8]) -> Vec<Mount> {
 
         // Root is listed separately. The rest of these trees are machinery:
         // credentials, portals and gvfs under /run, and fusectl under /sys,
-        // which a filesystem-type check alone would let through. Compared a
-        // component at a time, so /development or /system is not among them.
+        // which a type check alone would let through. Compared by component, so
+        // /development or /system are not caught.
         const MACHINERY: [&str; 4] = ["/run", "/sys", "/proc", "/dev"];
         // One branch of /run is not machinery: udisks2 mounts removable media
-        // under /run/media, which is where a stick plugged into a desktop
-        // actually turns up - inside it, not the directory itself.
+        // under /run/media, where a desktop's plugged-in sticks appear - inside
+        // it, not the directory itself.
         const REMOVABLE_MEDIA: &str = "/run/media";
         let removable = path.starts_with(REMOVABLE_MEDIA) && path != Path::new(REMOVABLE_MEDIA);
         let machinery = MACHINERY.iter().any(|prefix| path.starts_with(prefix)) && !removable;
@@ -103,9 +103,9 @@ fn parse_proc_mounts(table: &[u8]) -> Vec<Mount> {
     found
 }
 
-/// A field of /proc/mounts as the name it stands for. The kernel writes
-/// space, tab, newline and backslash as `\\` and three octal digits, which
-/// would otherwise split the line or be read as the escapes themselves.
+/// A /proc/mounts field decoded. The kernel writes space, tab, newline and
+/// backslash as `\\` plus three octal digits, which would otherwise split the
+/// line or be misread.
 #[cfg(target_os = "linux")]
 fn unescape_octal(field: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(field.len());
@@ -126,8 +126,8 @@ fn unescape_octal(field: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Optical media announce themselves by filesystem type; removable media by a
-/// flag the kernel exposes for the block device underneath.
+/// Optical media show by filesystem type; removable media by a kernel flag on
+/// the underlying block device.
 #[cfg(target_os = "linux")]
 fn classify_mount(source: &str, fstype: &str, is_fuse: bool) -> MountKind {
     if matches!(fstype, "iso9660" | "udf") {
@@ -147,8 +147,8 @@ fn is_removable(source: &str) -> bool {
     let Some(device) = source.strip_prefix("/dev/") else {
         return false;
     };
-    // A whole device has its own /sys/block entry; a partition has to be
-    // reduced to the device it sits on.
+    // A whole device has its own /sys/block entry; a partition must be mapped
+    // to its device.
     for candidate in [device, base_device(device)] {
         if let Ok(flag) = fs::read_to_string(format!("/sys/block/{candidate}/removable")) {
             return flag.trim() == "1";
@@ -157,8 +157,8 @@ fn is_removable(source: &str) -> bool {
     false
 }
 
-/// The whole-disk name behind a partition. NVMe and SD cards separate the
-/// partition number with a 'p'; everything else just appends it.
+/// The whole-disk name behind a partition. NVMe and SD cards put a 'p' before
+/// the partition number; others just append it.
 #[cfg(target_os = "linux")]
 fn base_device(name: &str) -> &str {
     if let Some(index) = name.rfind('p') {
@@ -208,14 +208,14 @@ fusectl /sys/fs/fuse/connections fusectl rw,nosuid 0 0
         );
 
         // The rest of /run is still machinery: the portal and gvfs are fuse
-        // mounts, which the check below this would otherwise wave through.
+        // mounts, which the next check would otherwise let through.
         assert!(!paths.iter().any(|path| path.starts_with("/run/user")));
 
         // Root is added by the caller, not here.
         assert!(!paths.iter().any(|p| p == "/"));
         // fusectl matches a bare "fuse" prefix but is machinery, not media.
         assert!(!paths.iter().any(|p| p.starts_with("/sys")));
-        // A fuse mount the user chose is network-ish; a partition is a disk.
+        // A user-chosen fuse mount is network-ish; a partition is a disk.
         let pcloud = mounts.iter().find(|m| m.label == "pcloud").unwrap();
         assert_eq!(pcloud.kind, MountKind::Network);
         let boot = mounts.iter().find(|m| m.label == "boot").unwrap();
@@ -224,8 +224,8 @@ fusectl /sys/fs/fuse/connections fusectl rw,nosuid 0 0
         assert!(mounts.iter().any(|m| m.label == "My Backup"));
     }
 
-    /// Every escape the kernel writes is read back, a name need not be
-    /// UTF-8, and the machinery is matched by whole directory names.
+    /// Every kernel escape is decoded, names need not be UTF-8, and machinery
+    /// is matched by whole directory names.
     #[test]
     fn escapes_and_lookalike_names_are_read_as_they_are() {
         use std::os::unix::ffi::OsStrExt;
@@ -252,12 +252,12 @@ fusectl /sys/fs/fuse/connections fusectl rw,nosuid 0 0
         assert_eq!(super::base_device("sda"), "sda");
         assert_eq!(super::base_device("nvme0n1p5"), "nvme0n1");
         assert_eq!(super::base_device("mmcblk0p1"), "mmcblk0");
-        // 'p' only splits when a digit precedes it, so sdp1 is not sd.
+        // 'p' only splits after a digit, so sdp1 is not sd.
         assert_eq!(super::base_device("sdp1"), "sdp");
     }
 }
 
-/// Every mounted volume on macOS shows up under /Volumes.
+/// On macOS every mounted volume appears under /Volumes.
 #[cfg(target_vendor = "apple")]
 pub fn list_mounts() -> Vec<Mount> {
     let mut mounts = vec![Mount {
@@ -286,7 +286,7 @@ pub fn list_mounts() -> Vec<Mount> {
 
 #[cfg(windows)]
 pub fn list_mounts() -> Vec<Mount> {
-    // Declared here rather than pulling in windows-sys, as elsewhere.
+    // Declared here instead of pulling in windows-sys, as elsewhere.
     unsafe extern "system" {
         fn GetLogicalDrives() -> u32;
         fn GetDriveTypeW(root: *const u16) -> u32;
@@ -296,7 +296,7 @@ pub fn list_mounts() -> Vec<Mount> {
     const DRIVE_REMOTE: u32 = 4;
     const DRIVE_CDROM: u32 = 5;
 
-    // SAFETY: no arguments, and the bitmask is just read back.
+    // SAFETY: no arguments, and the bitmask is just read.
     let mask = unsafe { GetLogicalDrives() };
     let mut mounts = Vec::new();
     mounts.extend(home_mount());
@@ -329,27 +329,26 @@ pub fn list_mounts() -> Vec<Mount> {
     home_mount().into_iter().collect()
 }
 
-/// How much room the filesystem holding `path` has, in bytes.
+/// The free space of the filesystem holding `path`, in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Space {
     pub total: u64,
-    /// Free, the blocks kept back for root included, as `df` counts used.
+    /// Free, including root's reserved blocks, as `df` counts used.
     pub free: u64,
-    /// What someone who is not root can still write: free without the
-    /// blocks kept back for root.
+    /// What a non-root user can still write: free minus root's reserved blocks.
     pub available: u64,
 }
 
-/// Bytes used and total for the filesystem holding `path`, as `df` counts them.
-/// None when the platform call fails, so a dead network mount shows nothing
-/// rather than an error.
+/// Bytes used and total for the filesystem holding `path`, as `df` counts. None
+/// when the call fails, so a dead network mount shows nothing instead of an
+/// error.
 pub fn disk_usage(path: &Path) -> Option<(u64, u64)> {
     space(path).map(|space| (space.total.saturating_sub(space.free), space.total))
 }
 
-/// Whether the filesystem holding `path` keeps when each file was last read.
-/// Mounted noatime it does not, and every access time is as old as the file;
-/// relatime keeps it to within a day, which is close enough for years.
+/// Whether the filesystem holding `path` records access times. With noatime it
+/// does not, and every access time equals the file's age; relatime keeps it
+/// within a day, close enough for years.
 #[cfg(target_os = "linux")]
 pub fn keeps_access_times(path: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
@@ -361,14 +360,14 @@ pub fn keeps_access_times(path: &Path) -> bool {
     }
 }
 
-/// Elsewhere there is no asking, and the times are taken as they come.
+/// Elsewhere there is no way to ask, so times are taken as they come.
 #[cfg(not(target_os = "linux"))]
 pub fn keeps_access_times(_path: &Path) -> bool {
     true
 }
 
-/// Bytes that can still be written to the filesystem holding `path`, or None
-/// when the platform will not say.
+/// Bytes still writable on the filesystem holding `path`, or None when the
+/// platform will not say.
 pub fn free_space(path: &Path) -> Option<u64> {
     space(path).map(|space| space.available)
 }
@@ -379,8 +378,8 @@ fn space(path: &Path) -> Option<Space> {
     use std::os::unix::ffi::OsStrExt;
 
     let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: c_path is a valid NUL-terminated string and stats is only read
-    // back after statvfs reports success.
+    // SAFETY: c_path is a valid NUL-terminated string, and stats is read only
+    // after statvfs succeeds.
     let stats = unsafe {
         let mut stats = std::mem::zeroed::<libc::statvfs>();
         if libc::statvfs(c_path.as_ptr(), &mut stats) != 0 {
@@ -397,16 +396,16 @@ fn space(path: &Path) -> Option<Space> {
     })
 }
 
-/// Apple platforms declare statvfs block counts as a 32-bit fsblkcnt_t, so it
-/// truncates past about 16 TiB. Their native statfs carries the counts as u64.
+/// Apple declares statvfs block counts as a 32-bit fsblkcnt_t, truncating past
+/// about 16 TiB. Its native statfs has u64 counts.
 #[cfg(target_vendor = "apple")]
 fn space(path: &Path) -> Option<Space> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
 
     let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: c_path is a valid NUL-terminated string and stats is only read
-    // back after statfs reports success.
+    // SAFETY: c_path is a valid NUL-terminated string, and stats is read only
+    // after statfs succeeds.
     let stats = unsafe {
         let mut stats = std::mem::zeroed::<libc::statfs>();
         if libc::statfs(c_path.as_ptr(), &mut stats) != 0 {
@@ -427,15 +426,15 @@ fn space(path: &Path) -> Option<Space> {
 fn space(path: &Path) -> Option<Space> {
     use std::os::windows::ffi::OsStrExt;
 
-    // Declared here rather than pulling in windows-sys for one call.
+    // Declared here instead of pulling in windows-sys for one call.
     unsafe extern "system" {
         fn GetDiskFreeSpaceExW(directory: *const u16, free_to_caller: *mut u64, total: *mut u64, total_free: *mut u64) -> i32;
     }
 
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     let (mut free_to_caller, mut total, mut total_free) = (0u64, 0u64, 0u64);
-    // SAFETY: wide is NUL-terminated and the three outputs are only read back
-    // after the call reports success.
+    // SAFETY: wide is NUL-terminated, and the three outputs are read only after
+    // the call succeeds.
     let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free_to_caller, &mut total, &mut total_free) != 0 };
     if !ok {
         return None;

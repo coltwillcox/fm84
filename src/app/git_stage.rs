@@ -1,24 +1,23 @@
-//! Alt+G: git, beside the marks - what is chosen staged, unstaged or its
-//! changes thrown away, or the file under the cursor compared with what
-//! the last commit has of it.
+//! Alt+G: git beside the marks - stage, unstage or discard the selection, or
+//! compare the file under the cursor with the last commit.
 
 use super::*;
 
-/// R's list: every revision there is to open, narrowed to those whose name
-/// or subject has each word typed.
+/// R's list: every revision to open, narrowed to those whose name or subject
+/// contains each typed word.
 pub struct RevisionList {
     pub input: TextInput,
     pub all: Vec<crate::git::Revision>,
-    /// Those `input` lets through, by their place in `all`.
+    /// The ones `input` lets through, as indices into `all`.
     pub shown: Vec<usize>,
     pub index: usize,
-    /// The top of the repository, and where the panel is below it.
+    /// The repository's top, and the panel's place below it.
     top: PathBuf,
     prefix: PathBuf,
 }
 
 impl RevisionList {
-    /// Smart case, as Find is: all in lower case matches either case.
+    /// Smart case, as in Find: all lower case matches either case.
     fn narrow(&mut self) {
         let fold = !self.input.text.chars().any(char::is_uppercase);
         let folded = |text: &str| -> String { if fold { text.chars().map(crate::find::fold_char).collect() } else { text.to_string() } };
@@ -34,7 +33,7 @@ impl RevisionList {
     }
 }
 
-/// Which of Alt+G's answers.
+/// Alt+G's actions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GitAction {
     Stage,
@@ -43,7 +42,7 @@ pub enum GitAction {
 }
 
 impl AppState {
-    /// Alt+G on what is chosen.
+    /// Alt+G on the selection.
     pub fn open_git(&mut self, items: Vec<(PathBuf, bool)>) {
         if items.is_empty() || self.refuse_in_archive(self.active_side) {
             return;
@@ -51,8 +50,8 @@ impl AppState {
         self.dialog = Some(Dialog::Git { items, discarding: false });
     }
 
-    /// S, U or D on the popup. D asks first, as F8 for good does: what is
-    /// thrown away is in no commit, and nowhere else.
+    /// S, U or D on the popup. D asks first, as F8 does for a permanent delete:
+    /// discarded changes are in no commit and nowhere else.
     pub fn git_act(&mut self, action: GitAction) {
         let Some(Dialog::Git { discarding, .. }) = &mut self.dialog else {
             return;
@@ -69,16 +68,15 @@ impl AppState {
             GitAction::Unstage => crate::git::unstage,
             GitAction::Discard => crate::git::discard,
         };
-        // Each of them, whichever fails: stopping at the first left the rest
-        // not done, and nothing said which. The first failure is told.
+        // Each one, whichever fails: stopping at the first left the rest undone
+        // without saying which. The first failure is reported.
         let mut failed = None;
         for (path, _) in &items {
             if let Err(message) = run(path) {
                 failed.get_or_insert(message);
             }
         }
-        // The marks come again with the listing, and a file discarded is
-        // what it was.
+        // The marks return with the listing, and a discarded file reverts.
         self.reload_panel(Side::Left, None);
         self.reload_panel(Side::Right, None);
         match failed {
@@ -96,10 +94,10 @@ impl AppState {
         }
     }
 
-    /// R on the popup: what there is to open - the branches, the tags, the
-    /// stashes, the last commits - to pick from or narrow down by typing.
-    /// Where the panel is in the repository is worked out now: from inside
-    /// one commit's folder, another is gone to at the same place.
+    /// R on the popup: what can be opened - branches, tags, stashes, recent
+    /// commits - to pick or narrow by typing. The panel's place in the
+    /// repository is worked out now: from inside one commit's folder, another
+    /// opens at the same place.
     pub fn ask_revision(&mut self) {
         let dir = self.panel_dir(self.active_side);
         let place = match crate::archive::locate(&dir).filter(|located| crate::archive::git_revision(&located.archive).is_some()) {
@@ -122,7 +120,7 @@ impl AppState {
         }
     }
 
-    /// The words typed, which the list is narrowed to.
+    /// The typed words the list is narrowed to.
     pub fn revisions_typed(&mut self) {
         if let Some(Dialog::Revision(list)) = &mut self.dialog {
             list.narrow();
@@ -136,10 +134,9 @@ impl AppState {
         }
     }
 
-    /// Enter: the revision highlighted - or, with nothing on the list to
-    /// highlight, the one typed, as written - as a read-only folder in the
-    /// active panel, at the directory the panel was in, or as near it as
-    /// the commit has.
+    /// Enter: open the highlighted revision - or, with an empty list, the typed
+    /// one as written - as a read-only folder in the active panel, at the
+    /// panel's directory or as near as the commit has.
     pub fn open_revision(&mut self) {
         let Some(Dialog::Revision(list)) = self.dialog.take() else {
             return;
@@ -161,8 +158,8 @@ impl AppState {
         self.open_dir(self.active_side, target, None);
     }
 
-    /// C on the popup: the file side by side with itself as HEAD has it,
-    /// the commit on the left as the older side.
+    /// C on the popup: the file side by side with HEAD's version, the commit on
+    /// the left as the older side.
     pub fn git_compare_head(&mut self) {
         let Some(Dialog::Git { items, .. }) = self.dialog.take() else {
             return;
@@ -170,8 +167,8 @@ impl AppState {
         let [(path, false)] = items.as_slice() else {
             return self.display_error(t!("Only a file can be compared with HEAD").to_string());
         };
-        // Asked first, as for the file itself: what the commit has can be
-        // far larger, and is read whole.
+        // Asked first, as for the file itself: the commit's version can be far
+        // larger, and is read whole.
         let limit = self.options.large_file_bytes();
         match crate::git::size_at_head(path) {
             Ok(size) if size > limit => {

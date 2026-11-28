@@ -1,4 +1,4 @@
-//! Sizes, names, and where a copy or move is read to go.
+//! Sizes, names, and where a copy or move goes.
 
 use super::*;
 
@@ -17,13 +17,13 @@ fn a_size_walk_counts_what_it_can_and_stops_when_asked() {
 
     // Cancelled before it starts, it finds nothing and says so.
     assert_eq!(walk_dir_size(&dir, &AtomicBool::new(true), &mut |_| {}).unwrap(), None);
-    // The directory itself has to be there; a vanished one is an error.
+    // The directory itself must exist; a vanished one is an error.
     assert!(walk_dir_size(&dir.join("gone"), &AtomicBool::new(false), &mut |_| {}).is_err());
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file under two names is shown once in a directory's size, as du shows
-/// it - but a copy writes it twice, so measuring for one counts both.
+/// A hard-linked file counts once in a directory's size, as du shows it - but
+/// a copy writes it twice, so the copy's size counts both.
 #[cfg(unix)]
 #[test]
 fn a_hard_linked_file_is_sized_once_and_measured_twice() {
@@ -37,7 +37,7 @@ fn a_hard_linked_file_is_sized_once_and_measured_twice() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// /proc holds a file the size of all memory, none of it on a disk.
+/// /proc has a file the size of all memory, none of it on disk.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_filesystem_the_kernel_makes_up_has_no_size() {
@@ -80,7 +80,7 @@ fn an_entry_is_itself_and_nothing_else() {
 
     assert!(is_same_entry(&dir.join("a"), &dir.join("a")));
     assert!(!is_same_entry(&dir.join("a"), &dir.join("b")));
-    // A link to a is an entry of its own; renaming a over it must be refused.
+    // A link to a is its own entry; renaming a over it must be refused.
     assert!(!is_same_entry(&dir.join("a"), &dir.join("link")));
     assert!(!is_same_entry(&dir.join("a"), &dir.join("missing")));
     fs::remove_dir_all(&dir).unwrap();
@@ -93,8 +93,8 @@ fn a_destination_is_read_as_cp_reads_it() {
     let one = vec![(dir.join("a.txt"), false)];
     let two = vec![(dir.join("a.txt"), false), (dir.join("sub"), true)];
 
-    // A directory that is there takes each under its own name, whether or
-    // not it was typed with a separator after it.
+    // An existing directory takes each under its own name, with or without a
+    // trailing separator.
     for names_dir in [false, true] {
         assert_eq!(
             transfer_targets(&two, &dir.join("into"), names_dir).unwrap(),
@@ -104,7 +104,7 @@ fn a_destination_is_read_as_cp_reads_it() {
     // Anything else is a new name, for one source only.
     assert_eq!(transfer_targets(&one, &dir.join("b.txt"), false).unwrap(), [(dir.join("a.txt"), dir.join("b.txt"), false)]);
     assert!(transfer_targets(&two, &dir.join("b.txt"), false).unwrap_err().contains("2 items need a directory"));
-    // In a directory that has to be there, and a separator means one.
+    // A trailing separator means a directory, which must exist.
     assert!(transfer_targets(&one, &dir.join("missing").join("b.txt"), false).unwrap_err().starts_with("No such directory"));
     assert!(transfer_targets(&one, &dir.join("missing"), true).unwrap_err().starts_with("No such directory"));
     fs::remove_dir_all(&dir).unwrap();
@@ -123,10 +123,10 @@ fn destinations_are_checked_before_anything_is_written() {
     fs::create_dir(to.join("file-vs-dir")).unwrap();
     let item = |name: &str| (from.join(name), to.join(name), from.join(name).is_dir());
 
-    // Nothing in the way, and something in the way: the latter is reported.
+    // Nothing in the way, then something in the way: the latter is reported.
     assert_eq!(check_destinations(&[item("new")]).unwrap(), Vec::<PathBuf>::new());
     assert_eq!(check_destinations(&[item("new"), item("same"), item("tree")]).unwrap(), [to.join("same"), to.join("tree")]);
-    // What overwriting could never make right.
+    // What overwriting could never fix.
     assert!(check_destinations(&[item("file-vs-dir")]).unwrap_err().contains("Cannot replace directory"));
     assert!(check_destinations(&[(to.join("tree"), from.join("same"), true)]).unwrap_err().contains("Cannot replace file"));
     assert!(check_destinations(&[(from.join("same"), from.join("same"), false)]).unwrap_err().contains("already there"));

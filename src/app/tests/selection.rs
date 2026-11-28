@@ -1,9 +1,9 @@
-//! Selecting, by hand, by pattern and by comparing, and sizing directories.
+//! Selecting by hand, by pattern and by comparing, and sizing directories.
 
 use super::*;
 
-/// Space sizes a directory on a thread, so the panel goes on answering
-/// while it counts, and the size lands once the walk is done.
+/// Space sizes a directory on a thread, so the panel stays responsive while it
+/// counts, and the size lands when the walk finishes.
 #[test]
 fn space_sizes_a_directory_off_the_ui_thread() {
     let dir = std::env::temp_dir().join(format!("fm84-sizing-{}", std::process::id()));
@@ -25,7 +25,7 @@ fn space_sizes_a_directory_off_the_ui_thread() {
     }
     assert_eq!(app_state.dir_sizes.get(&dir.join("sub")), Some(&4096));
 
-    // Esc stops one under way, and nothing it finds is kept.
+    // Esc stops a running one, and nothing it found is kept.
     app_state.dir_sizes.clear();
     app_state.start_dir_size(dir.join("sub"));
     app_state.cancel_dir_sizes();
@@ -36,8 +36,8 @@ fn space_sizes_a_directory_off_the_ui_thread() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A link to a directory is selected by Space but not sized: one to / or to
-/// a slow mount would walk all of it, as Alt+Shift+Enter already knew.
+/// Space selects a link to a directory but does not size it: one to / or a slow
+/// mount would walk all of it, as Alt+Shift+Enter already knew.
 #[cfg(unix)]
 #[test]
 fn space_selects_a_link_to_a_directory_without_sizing_it() {
@@ -56,8 +56,8 @@ fn space_selects_a_link_to_a_directory_without_sizing_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Shift+F2: each side selects what only it has and the newer of what
-/// both have; the size settles it only when the times agree.
+/// Shift+F2: each side selects what only it has and the newer of shared files;
+/// size decides only when the times match.
 #[test]
 fn compare_selects_what_differs() {
     let at = |seconds: u64| Some(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds));
@@ -101,7 +101,7 @@ fn compare_selects_what_differs() {
     assert_eq!(sorted(on_left), ["file-or-dir", "newer-left.txt", "no-time", "only-left-dir", "only-left.txt", "resized.txt"]);
     assert_eq!(sorted(on_right), ["file-or-dir", "newer-right.txt", "no-time", "only-right.txt", "resized.txt"]);
 
-    // Through the panels: what was selected goes, and the count is said.
+    // Through the panels: the selected goes, and the count is reported.
     let mut app_state = AppState::new();
     app_state.left.dir = "/left".into();
     app_state.right.dir = "/right".into();
@@ -150,19 +150,19 @@ fn plus_minus_and_star_select_by_pattern() {
     // Files are inverted; the directory and .. are left alone.
     app_state.invert_selection(false);
     assert_eq!(selected(&app_state), ["c.png", "notes.txt"]);
-    // Unless directories are asked for too.
+    // Unless directories are requested too.
     app_state.invert_selection(true);
     assert_eq!(selected(&app_state), ["B.JPG", "a.jpg", "photos"]);
     app_state.invert_selection(true);
     assert_eq!(selected(&app_state), ["c.png", "notes.txt"]);
 
-    // * takes files only, */ the directories.
+    // `*` takes files only, `*/` directories.
     app_state.select_by(&crate::glob::Glob::new("*").unwrap(), true);
     assert_eq!(selected(&app_state), ["B.JPG", "a.jpg", "c.png", "notes.txt"]);
     app_state.select_by(&crate::glob::Glob::new("*/").unwrap(), true);
     assert_eq!(selected(&app_state), ["B.JPG", "a.jpg", "c.png", "notes.txt", "photos"]);
 
-    // An empty pattern does nothing and is not kept.
+    // An empty pattern does nothing and is not remembered.
     app_state.open_select_prompt(false);
     app_state.dialog_input().unwrap().set(String::new());
     app_state.confirm_prompt();
@@ -174,28 +174,27 @@ fn plus_minus_and_star_select_by_pattern() {
 fn a_selection_outlives_a_re_sort_but_not_its_file() {
     let mut selected: HashSet<std::ffi::OsString> = ["one.txt", "two.txt"].iter().map(|name| name.into()).collect();
 
-    // Re-sorted, renumbered: both files are still there, so both stay
-    // selected. This is what keying by name rather than row is for.
+    // Re-sorted and renumbered: both files still exist, so both stay selected.
+    // This is why selections are keyed by name, not row.
     prune_selection(&mut selected, &[row("zzz.txt"), row("two.txt"), row("one.txt")]);
     assert_eq!(selected.len(), 2);
 
-    // one.txt is gone, so its selection goes with it.
+    // one.txt is gone, so its selection goes too.
     prune_selection(&mut selected, &[row("renamed.txt"), row("two.txt")]);
     assert_eq!(selected.iter().collect::<Vec<_>>(), ["two.txt"]);
 
-    // And it does not come back when something else takes the name, which
-    // would otherwise put a file the user never picked into the next delete.
+    // And it does not return when something else takes the name, which would
+    // put a file the user never picked into the next delete.
     prune_selection(&mut selected, &[row("one.txt"), row("two.txt")]);
     assert_eq!(selected.iter().collect::<Vec<_>>(), ["two.txt"]);
 
-    // An empty directory clears the lot.
+    // An empty directory clears everything.
     prune_selection(&mut selected, &[]);
     assert!(selected.is_empty());
 }
 
-/// Two names that are not valid UTF-8 can read the same once made
-/// printable. Selecting one must not select the other, or the next delete
-/// takes a file nobody picked.
+/// Two non-UTF-8 names can read alike once made printable. Selecting one must
+/// not select the other, or the next delete takes a file nobody picked.
 #[cfg(unix)]
 #[test]
 fn names_that_read_alike_are_selected_apart() {
@@ -222,8 +221,7 @@ fn names_that_read_alike_are_selected_apart() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Shift+F2 judges a file dated at the end of what the clock holds by its
-/// time, as any other.
+/// Shift+F2 judges a file dated at the clock's end by its time, like any other.
 #[test]
 fn compare_times_at_the_clocks_end() {
     let far = crate::sync::tests::clock_end();
@@ -238,7 +236,7 @@ fn compare_times_at_the_clocks_end() {
     assert!(on_left.is_empty() && on_right.contains(std::ffi::OsStr::new("f")));
 }
 
-/// Past SIZES_KEPT, the sizes kept are only those of what the panels show.
+/// Past SIZES_KEPT, only sizes of what the panels show are kept.
 #[test]
 fn sizes_of_directories_out_of_sight_are_let_go_of_past_the_limit() {
     let mut app_state = AppState::new();

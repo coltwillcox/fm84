@@ -1,18 +1,18 @@
-//! The mouse: clicks, drags and the wheel, to whatever is under them.
+//! The mouse: clicks, drags and the wheel, routed to what is under them.
 
 use super::*;
 
-/// A press in the panels, for the next one to tell a double click by.
+/// A press in the panels, for the next one to detect a double click.
 #[derive(Clone, Copy)]
 pub struct LastClick {
     at: Instant,
     position: (u16, u16),
 }
 
-/// The mouse, to what is on top. Nothing behind a popup responds to it - not
-/// clicks and not the wheel, which would otherwise scroll a panel out of
-/// sight of the dialog asking about it. Alt+A's fields and the rows of the
-/// branch list are the things in a popup a click reaches. False to quit.
+/// Route the mouse to what is on top. Nothing behind a popup responds - not
+/// clicks, and not the wheel, which could scroll a panel away from the dialog
+/// asking about it. Alt+A's fields and the branch list's rows are the only
+/// popup parts a click reaches. False to quit.
 pub(super) fn mouse_to(app_state: &mut AppState, mouse_event: MouseEvent) -> bool {
     if !app_state.popup_is_open() {
         return handle_mouse(app_state, mouse_event);
@@ -24,8 +24,8 @@ pub(super) fn mouse_to(app_state: &mut AppState, mouse_event: MouseEvent) -> boo
             _ => {}
         }
     }
-    // The wheel goes up and down F11's list, as the arrows do - not while a
-    // command is being typed into it - and F1's.
+    // The wheel moves through F11's list like the arrows - not while a command
+    // is being typed - and through F1's.
     if app_state.error.is_none() && app_state.workers.job.is_none() {
         let down = match mouse_event.kind {
             MouseEventKind::ScrollDown => Some(true),
@@ -41,41 +41,40 @@ pub(super) fn mouse_to(app_state: &mut AppState, mouse_event: MouseEvent) -> boo
     true
 }
 
-/// False to quit, which F10 clicked on the key bar does.
+/// False to quit, which clicking F10 on the key bar does.
 pub(super) fn handle_mouse(app_state: &mut AppState, mouse_event: MouseEvent) -> bool {
     let (column, row) = (mouse_event.column, mouse_event.row);
     let (viewing, editing) = (app_state.is_viewing(), app_state.is_editing());
-    // A click anywhere but on the path being edited puts Ctrl+L's field
-    // away, as one off the name being renamed does, and then goes on to be
-    // the click it was.
+    // A click anywhere but on the path being edited closes Ctrl+L's field, as
+    // one off the rename field does, then acts as a normal click.
     if mouse_event.kind == MouseEventKind::Down(MouseButton::Left) && matches!(app_state.dialog, Some(Dialog::Prompt(PromptKind::GoTo, _))) {
         let on = Side::left_if(column < app_state.drawn.table_areas[Side::Right].x);
         if !app_state.drawn.path_bar_area.contains(Position::new(column, row)) || on != app_state.active_side {
             app_state.dialog = None;
         }
     }
-    // A click keeps the filter as typed so far, and goes on to be the click:
-    // one on the other panel would otherwise have the typing narrow that.
+    // A click keeps the filter typed so far, then acts as a normal click: on
+    // the other panel, the typing would otherwise narrow that one.
     if mouse_event.kind == MouseEventKind::Down(MouseButton::Left) && matches!(app_state.dialog, Some(Dialog::Prompt(PromptKind::Filter, _))) {
         app_state.dialog = None;
         app_state.filter_before.clear();
     }
-    // A label on the key bar is its key. Not under the rename field or a
-    // prompt, which would take the key as one of theirs.
+    // A key bar label presses its key. Not under the rename field or a prompt,
+    // which would take the key as theirs.
     if mouse_event.kind == MouseEventKind::Down(MouseButton::Left)
         && app_state.dialog.is_none()
         && let Some(&(_, key)) = app_state.drawn.fkey_hits.iter().find(|(cell, _)| cell.contains(Position::new(column, row)))
     {
         return handle_key(app_state, KeyEvent::new(KeyCode::F(key), KeyModifiers::NONE));
     }
-    // The remote's mark beside the clock shows its code, as Alt+W does - to
-    // stop it, or for another phone. Not over anything that has the keys.
+    // The remote's mark beside the clock shows its code, like Alt+W - to stop
+    // it, or for another phone. Not over anything holding the keys.
     if mouse_event.kind == MouseEventKind::Down(MouseButton::Left) && app_state.dialog.is_none() && app_state.error.is_none() && app_state.workers.job.is_none() && app_state.drawn.remote_hit.is_some_and(|cell| cell.contains(Position::new(column, row))) {
         app_state.open_remote();
         return true;
     }
-    // On the space map, a click chooses a block, and one on the block
-    // chosen goes into it, as Enter does.
+    // On the space map, a click chooses a block, and one on the chosen block
+    // enters it, like Enter.
     if matches!(app_state.screen, Screen::Treemap) {
         if mouse_event.kind == MouseEventKind::Down(MouseButton::Left)
             && let Some(at) = app_state.drawn.treemap.iter().position(|(_, rect)| rect.contains(Position::new(column, row)))
@@ -89,13 +88,13 @@ pub(super) fn handle_mouse(app_state: &mut AppState, mouse_event: MouseEvent) ->
         }
         return true;
     }
-    // The minimap beside the viewer's, the editor's or the diff's text takes
-    // a click or a drag on it first.
+    // The minimap beside the viewer, editor or diff text takes clicks and drags
+    // on it first.
     if (viewing || editing || matches!(app_state.screen, Screen::Diff(_))) && minimap_mouse(app_state, mouse_event.kind, column, row) {
         return true;
     }
-    // Over the diff, the wheel scrolls it and nothing else answers: the
-    // panels it covers would otherwise take the clicks.
+    // Over the diff, the wheel scrolls it and nothing else responds: the panels
+    // beneath would otherwise take the clicks.
     if matches!(app_state.screen, Screen::Diff(_)) {
         match mouse_event.kind {
             MouseEventKind::ScrollDown => app_state.diff_scroll(3, 0),
@@ -109,9 +108,8 @@ pub(super) fn handle_mouse(app_state: &mut AppState, mouse_event: MouseEvent) ->
     if (viewing || editing) && scroll_bar_mouse(app_state, mouse_event.kind, column, row) {
         return true;
     }
-    // Over a panel showing its tree, the wheel goes up and down it and a
-    // click only makes it the active one; the rows behind it are not there
-    // to be clicked.
+    // Over a panel showing its tree, the wheel scrolls it and a click only
+    // activates it; the rows behind are not there to click.
     if !viewing
         && !editing
         && let Some(side) = Side::BOTH.into_iter().find(|&side| app_state.drawn.table_areas[side].contains(Position::new(column, row)))
@@ -134,14 +132,14 @@ pub(super) fn handle_mouse(app_state: &mut AppState, mouse_event: MouseEvent) ->
                 app_state.close_tab(side, index);
             }
         }
-        // The left button only. The right one has nothing to offer yet, and
-        // taken for the left it moved the cursor out from under a click that
-        // was meant for something else.
+        // Left button only. The right has nothing to offer yet, and treated as
+        // left it moved the cursor out from under a click meant for something
+        // else.
         MouseEventKind::Down(MouseButton::Left) => {
             if editing {
                 handle_editor_click(app_state, column, row, false);
             } else if viewing {
-                // A picture is dragged about; anything else is selected.
+                // A picture is panned; anything else is selected.
                 if app_state.viewer_shows_image() {
                     app_state.viewer_pan_start(column, row);
                 } else {
@@ -170,7 +168,7 @@ pub(super) fn handle_mouse(app_state: &mut AppState, mouse_event: MouseEvent) ->
             } else if editing {
                 if down { app_state.editor_scroll_down() } else { app_state.editor_scroll_up() }
             } else if let Some(side) = app_state.drive_strip_at(column, row) {
-                // Over a drive or tab strip, the wheel moves it along.
+                // Over a drive or tab strip, the wheel scrolls it.
                 app_state.scroll_drive_strip(side, down);
             } else if let Some(side) = app_state.tab_strip_at(column, row) {
                 app_state.scroll_tab_strip(side, down);
@@ -207,9 +205,9 @@ pub(super) fn handle_mouse(app_state: &mut AppState, mouse_event: MouseEvent) ->
     true
 }
 
-/// A click on a panel showing its tree: on a row, the cursor there - on its
-/// mark, the directory opened or closed, and a second time, Enter - and
-/// anywhere else in the panel, only that panel made the active one.
+/// A click on a panel showing its tree: on a row, the cursor goes there (on its
+/// mark, the directory opens or closes, and a second click is Enter); anywhere
+/// else in the panel, it only becomes active.
 fn tree_click(app_state: &mut AppState, side: Side, column: u16, row: u16) {
     let now = Instant::now();
     let double = app_state.last_click.is_some_and(|last| now.duration_since(last.at) < Duration::from_millis(500) && last.position == (column, row));
@@ -230,10 +228,9 @@ fn tree_click(app_state: &mut AppState, side: Side, column: u16, row: u16) {
     app_state.tree_click(side, index, on_mark, double && !on_mark);
 }
 
-/// The left button on the minimap beside the viewer's, the editor's or the
-/// diff's text: pressed there, the view goes to the rows under it, those
-/// in its middle, and follows the pointer until the button comes up -
-/// past the map's ends too. True when the event was the map's.
+/// The left button on the minimap beside the viewer, editor or diff text:
+/// pressed there, the view centres on the rows beneath and follows the pointer
+/// until release - past the map's ends too. True when the event was the map's.
 fn minimap_mouse(app_state: &mut AppState, kind: MouseEventKind, column: u16, row: u16) -> bool {
     let Some(map) = app_state.drawn.minimap else {
         app_state.map_drag = false;
@@ -270,11 +267,10 @@ fn minimap_mouse(app_state: &mut AppState, kind: MouseEventKind, column: u16, ro
     }
 }
 
-/// The left button on the viewer's or the editor's scroll bars: pressed on a
-/// thumb, it takes hold of it, and the thumb follows the pointer until the
-/// button comes up - wherever the pointer goes meanwhile, as in any window;
-/// pressed on the track either side, it is a page that way. True when the
-/// event was the bars', and goes no further.
+/// The left button on the viewer or editor scroll bars: pressed on a thumb it
+/// grabs it, and the thumb follows the pointer until release, wherever the
+/// pointer goes, as in any window; pressed on the track beside it, it pages
+/// that way. True when the event was the bars', going no further.
 fn scroll_bar_mouse(app_state: &mut AppState, kind: MouseEventKind, column: u16, row: u16) -> bool {
     use crate::scroll_bar::BarPress;
     let scroll_to = |app_state: &mut AppState, vertical: bool, offset: usize| {
@@ -311,19 +307,19 @@ fn scroll_bar_mouse(app_state: &mut AppState, kind: MouseEventKind, column: u16,
     }
 }
 
-/// A click on the panels. Popups are turned away before the event gets this
-/// far, and the viewer and editor are picked off by the caller; a second list
-/// of them here is what let a transfer's popup be clicked straight through.
+/// A click on the panels. Popups reject the event before this, and the caller
+/// handles the viewer and editor; a second list of them here is what let a
+/// transfer popup be clicked straight through.
 fn handle_mouse_click(app_state: &mut AppState, column: u16, row: u16) {
-    // A click anywhere cancels a rename.
+    // Any click cancels a rename.
     if matches!(app_state.dialog, Some(Dialog::Rename(_))) {
         app_state.dialog = None;
     }
 
-    // A drive icon sends that panel to the mount, the same as picking one with
-    // Alt+F1 or Alt+F2. Checked before the panels, since the strip sits above
-    // them and a click there is never a click on a file.
-    // The arrows at its ends move it along when not every drive fits.
+    // A drive icon moves that panel to the mount, like picking one with Alt+F1
+    // or Alt+F2. Checked before the panels, since the strip sits above them and
+    // a click there is never on a file. The arrows at its ends scroll it when
+    // not all drives fit.
     if let Some((side, hit)) = app_state.drive_at(column, row) {
         match hit {
             StripHit::Item(index) => {
@@ -338,7 +334,7 @@ fn handle_mouse_click(app_state: &mut AppState, column: u16, row: u16) {
         return;
     }
 
-    // A tab shows it in that panel, which becomes the active one.
+    // A tab shows it in that panel, which becomes active.
     if let Some((side, hit)) = app_state.tab_at(column, row) {
         match hit {
             StripHit::Item(index) => {
@@ -351,9 +347,9 @@ fn handle_mouse_click(app_state: &mut AppState, column: u16, row: u16) {
         return;
     }
 
-    // A panel's git branch, after its path, lists the repository's branches
-    // to change to; the panel becomes the active one. Checked before the
-    // path, which the branch is drawn along with.
+    // A panel's git branch, after its path, lists the branches to switch to;
+    // the panel becomes active. Checked before the path, which the branch is
+    // drawn with.
     if let Some(side) = Side::BOTH.into_iter().find(|&side| app_state.drawn.branch_hits[side].is_some_and(|cell| cell.contains(Position::new(column, row)))) {
         if app_state.workers.job.is_none() && !app_state.panel_busy(side) {
             app_state.active_side = side;
@@ -362,9 +358,9 @@ fn handle_mouse_click(app_state: &mut AppState, column: u16, row: u16) {
         return;
     }
 
-    // A panel's path, in the row above it, is edited where it is as Ctrl+L
-    // edits it; the panel becomes the active one. The split between the two
-    // is where the right panel starts.
+    // A panel's path, in the row above it, is edited in place as Ctrl+L does;
+    // the panel becomes active. The two halves split where the right panel
+    // starts.
     if app_state.drawn.path_bar_area.contains(Position::new(column, row)) {
         let side = Side::left_if(column < app_state.drawn.table_areas[Side::Right].x);
         let editing = matches!(app_state.dialog, Some(Dialog::Prompt(PromptKind::GoTo, _)));
@@ -380,22 +376,22 @@ fn handle_mouse_click(app_state: &mut AppState, column: u16, row: u16) {
     let is_double_click = app_state.last_click.is_some_and(|last| now.duration_since(last.at) < Duration::from_millis(500) && last.position == (column, row));
     app_state.last_click = Some(LastClick { at: now, position: (column, row) });
 
-    // Hit-test the panels the last frame actually drew, rather than deriving
-    // their position from the layout constants a second time.
+    // Hit-test the panels as last drawn, instead of rederiving their position
+    // from the layout constants.
     let position = Position::new(column, row);
     let Some(clicked) = Side::BOTH.into_iter().find(|&side| app_state.drawn.table_areas[side].contains(position)) else {
         return;
     };
     let area = app_state.drawn.table_areas[clicked];
-    // A click on a panel still being read makes it the active one, and does
-    // nothing to rows about to be replaced.
+    // A click on a loading panel activates it, and does nothing to rows about
+    // to be replaced.
     if app_state.panel_busy(clicked) {
         app_state.active_side = clicked;
         return;
     }
 
-    // The table draws its header on the first row of its area, and a click
-    // on a heading sorts by it.
+    // The table draws its header on its first row, and clicking a heading sorts
+    // by it.
     if row <= area.y {
         if let Some(&(_, key)) = app_state.drawn.sort_headers.iter().find(|(cell, _)| cell.contains(position)) {
             app_state.sort_panels_by(key);
@@ -412,16 +408,16 @@ fn handle_mouse_click(app_state: &mut AppState, column: u16, row: u16) {
         return;
     }
 
-    // The offset the panel was rendered with, not a second guess at it.
+    // The offset the panel was drawn with, not a second guess.
     let start = app_state.drawn.table_starts[clicked];
     let actual_index = start + clicked_table_row;
 
-    // Select the row if within bounds
+    // Select the row if in bounds.
     if actual_index < total {
         let state = &mut app_state.panel_mut(clicked).state;
         state.select(Some(actual_index));
 
-        // Double-click on directory: enter it
+        // Double click on a directory: enter it.
         if is_double_click {
             let children = &app_state.panel(clicked).children;
             if actual_index < children.len() {
@@ -437,8 +433,8 @@ fn handle_mouse_click(app_state: &mut AppState, column: u16, row: u16) {
     }
 }
 
-/// Selection in the viewer, in columns of the line as drawn, so hex and text
-/// modes behave the same.
+/// Viewer selection, in drawn columns of the line, so hex and text modes behave
+/// the same.
 fn handle_viewer_click(app_state: &mut AppState, column: u16, row: u16, extend: bool) {
     let area = app_state.drawn.viewer_content_area;
     if !area.contains(Position::new(column, row)) {
@@ -462,10 +458,10 @@ fn handle_viewer_click(app_state: &mut AppState, column: u16, row: u16, extend: 
 }
 
 /// Place the cursor from a mouse position. `extend` is a drag, which keeps the
-/// anchor where the press put it so the selection grows.
+/// press's anchor so the selection grows.
 fn handle_editor_click(app_state: &mut AppState, column: u16, row: u16, extend: bool) {
-    // The content area as drawn, so the border and gutter widths don't have to
-    // be worked out again here.
+    // The content area as drawn, so border and gutter widths need not be
+    // recomputed here.
     let area = app_state.drawn.editor_content_area;
     if !area.contains(Position::new(column, row)) {
         return;
@@ -476,7 +472,7 @@ fn handle_editor_click(app_state: &mut AppState, column: u16, row: u16, extend: 
         let target_line = (state.scroll_offset + visual_row).min(state.lines.len().saturating_sub(1));
 
         // Map the visual column back to a character index, past the horizontal
-        // scroll, any expanded tabs and the second column of a wide character.
+        // scroll, expanded tabs and wide characters' second columns.
         let visual_col = (column - area.x) as usize + state.horizontal_offset;
         let line = &state.lines[target_line];
         let mut char_col = 0;
@@ -493,8 +489,8 @@ fn handle_editor_click(app_state: &mut AppState, column: u16, row: u16, extend: 
         state.cursor_col = char_col;
         state.auto_scroll = true;
         if !extend {
-            // A press anchors here; the selection stays empty until a drag moves
-            // the cursor away, since an anchor equal to the cursor selects nothing.
+            // A press anchors here; the selection stays empty until a drag
+            // moves the cursor, since an anchor at the cursor selects nothing.
             state.selection_anchor = Some((target_line, char_col));
         }
     }

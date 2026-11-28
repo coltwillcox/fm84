@@ -14,8 +14,8 @@ fn the_options_highlight_stops_at_either_end() {
     assert_eq!(app_state.options_cursor, last, "Down on the last row stays there");
 }
 
-/// PageUp and PageDown move F11's highlight by what it had room for, Home
-/// and End to either end, none of them past the first or the last.
+/// PageUp/PageDown move F11's highlight by a page, Home/End to either end,
+/// never past the first or last row.
 #[test]
 fn the_options_page_and_go_to_either_end() {
     let mut app_state = AppState::new();
@@ -38,7 +38,7 @@ fn the_options_page_and_go_to_either_end() {
     assert_eq!(app_state.options_cursor, 0);
     app_state.options_move_by(isize::MAX);
     assert_eq!(app_state.options_cursor, last);
-    // Not drawn yet, nothing known of the room: a row at a time.
+    // Not drawn yet, so the page is unknown: one row at a time.
     app_state.drawn.options_room = 0;
     app_state.options_page(false);
     assert_eq!(app_state.options_cursor, last - 1);

@@ -1,13 +1,12 @@
-//! Alt+J's jumps: every directory the panels have gone to, kept in the
-//! `jumps` file beside the config with how often and how lately, so a few
-//! letters of one bring it back - most used and most recent first, as
-//! zoxide and autojump rank them.
+//! Alt+J's jumps: every directory the panels visited, saved in `jumps` beside
+//! the config with frequency and recency, so a few letters bring one back -
+//! ranked as zoxide and autojump do.
 
 use super::*;
 use std::path::Path;
 
-/// One directory: how much it has been gone to, which fades with age, and
-/// when last, in seconds since 1970.
+/// One directory: its visit rank, which fades with age, and the last visit, in
+/// seconds since 1970.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Jump {
     pub path: PathBuf,
@@ -15,8 +14,8 @@ pub struct Jump {
     pub last: u64,
 }
 
-/// Every directory gone to, and what this run did to them - to be put onto
-/// the file as it is when saved, so two fm84s at once both count.
+/// Every visited directory, and this run's changes - applied to the file as it
+/// is when saved, so two fm84s at once both count.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Jumps {
     pub entries: Vec<Jump>,
@@ -24,14 +23,13 @@ pub struct Jumps {
     forgotten: Vec<PathBuf>,
 }
 
-/// Past this many visits in all, every rank is scaled down to fit and the
-/// ones left under a visit dropped: the file stays small, and a directory
-/// once busy and long left gives way to the ones in use now.
+/// Past this many total visits, every rank is scaled down and those under one
+/// visit dropped: the file stays small, and a long-abandoned directory gives
+/// way to current ones.
 const MOST: f64 = 10_000.0;
 
-/// What a visit counts for, by how long ago `last` is from `now`: four times
-/// within the hour, twice within the day, half within the week, a quarter
-/// after that.
+/// A visit's weight by how long ago `last` is from `now`: four times within the
+/// hour, twice within the day, half within the week, a quarter after.
 pub fn frecency(rank: f64, last: u64, now: u64) -> f64 {
     let age = now.saturating_sub(last);
     rank * match age {
@@ -42,19 +40,19 @@ pub fn frecency(rank: f64, last: u64, now: u64) -> f64 {
     }
 }
 
-/// The seconds since 1970 now.
+/// Seconds since 1970, now.
 pub fn now_seconds() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
 impl Jumps {
-    /// What the `jumps` file holds; none for a file not there.
+    /// What the `jumps` file holds; empty if there is no file.
     pub fn load() -> Self {
         let text = config_path("jumps").and_then(|path| fs::read_to_string(path).ok()).unwrap_or_default();
         Self::parse(&text)
     }
 
-    /// `jump = rank last path` lines; any that is not one passed over.
+    /// `jump = rank last path` lines; anything else is skipped.
     pub fn parse(text: &str) -> Self {
         let entries = key_values(text)
             .filter(|(key, _)| *key == "jump")
@@ -77,7 +75,7 @@ impl Jumps {
         text
     }
 
-    /// A panel has gone to `path`.
+    /// A panel visited `path`.
     pub fn visit(&mut self, path: &Path, now: u64) {
         self.visits.push((path.to_path_buf(), now));
         self.add(path, now);
@@ -99,7 +97,7 @@ impl Jumps {
         }
     }
 
-    /// Take `path` off: it is not there any more.
+    /// Remove `path`: it no longer exists.
     pub fn forget(&mut self, path: &Path) {
         if self.entries.iter().any(|jump| jump.path == path) {
             self.entries.retain(|jump| jump.path != path);
@@ -107,16 +105,15 @@ impl Jumps {
         }
     }
 
-    /// The directories, the one to jump to first.
+    /// The directories, best jump first.
     pub fn ranked(&self, now: u64) -> Vec<PathBuf> {
         let mut scored: Vec<(f64, &Jump)> = self.entries.iter().map(|jump| (frecency(jump.rank, jump.last, now), jump)).collect();
         scored.sort_by(|(a, first), (b, second)| b.total_cmp(a).then(second.last.cmp(&first.last)).then_with(|| first.path.cmp(&second.path)));
         scored.into_iter().map(|(_, jump)| jump.path.clone()).collect()
     }
 
-    /// Written onto the file as another fm84 may have left it since this one
-    /// read it: this run's visits counted again there, what it forgot taken
-    /// off.
+    /// Written onto the file as another fm84 may have left it since it was
+    /// read: this run's visits added again, and what it forgot removed.
     pub fn save(&self) -> io::Result<()> {
         if cfg!(test) || (self.visits.is_empty() && self.forgotten.is_empty()) {
             return Ok(());
@@ -132,10 +129,10 @@ impl Jumps {
     }
 }
 
-/// Whether `path` is one the words typed ask for, as zoxide matches: each
-/// word in the path, in the order typed, and the last of them in its last
-/// name - `pro fm` is `~/programs/fm84`, but not `~/fm84/programs`. Smart
-/// case: words all in lower case match either case.
+/// Whether `path` matches the typed words, as zoxide matches: each word in the
+/// path, in order, the last one in the last name - `pro fm` matches
+/// `~/programs/fm84`, not `~/fm84/programs`. Smart case: all lower case matches
+/// either case.
 pub fn jump_matches(path: &Path, words: &[&str]) -> bool {
     let Some(&last) = words.last() else {
         return true;
@@ -151,7 +148,7 @@ pub fn jump_matches(path: &Path, words: &[&str]) -> bool {
             None => return false,
         }
     }
-    // The last word within the last name, after whatever matched before it.
+    // The last word within the last name, after the earlier matches.
     let name_start = text.rfind(std::path::is_separator).map_or(0, |at| at + 1);
     text[from.max(name_start)..].contains(&folded(last))
 }
@@ -167,7 +164,7 @@ mod tests {
     fn the_most_used_lately_comes_first() {
         let now = 100 * DAY;
         let mut jumps = Jumps::default();
-        // Gone to often, but a month ago; once, just now; twice, yesterday.
+        // Often, but a month ago; once, just now; twice, yesterday.
         for _ in 0..10 {
             jumps.visit(Path::new("/old/busy"), now - 30 * DAY);
         }
@@ -202,7 +199,7 @@ mod tests {
         jumps.visit(Path::new(" spaced "), 1_700_000_002);
         let read = Jumps::parse(&jumps.serialize());
         assert_eq!(read.entries, jumps.entries);
-        // A line that is not one is passed over.
+        // A bad line is skipped.
         assert!(Jumps::parse("jump = x 1 /a\njump = 1 /b\njump = -1 2 /c\njump = 1 2 \n").entries.is_empty());
     }
 

@@ -1,26 +1,26 @@
-//! What a file says of itself, for multi-rename's `[Exif:date]`,
-//! `[Tag:artist]` and `[Pdf:title]`: a photograph's EXIF, a song's tags, a
-//! PDF's title. Read from the headers, as little of the file as will do,
-//! and in plain Rust - what a format keeps where is simple enough to find.
+//! File metadata for multi-rename's `[Exif:date]`, `[Tag:artist]` and
+//! `[Pdf:title]`: a photo's EXIF, a song's tags, a PDF's title. Read from
+//! headers, as little of the file as possible, in plain Rust - the formats are
+//! simple enough to parse.
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// What one file holds, by token: `exif:date`, `tag:artist` and the rest.
+/// One file's fields, by token: `exif:date`, `tag:artist` and so on.
 pub type Fields = HashMap<&'static str, String>;
 
-/// Every field there is a token for. One not among them is no token, and
-/// is left in the pattern as it is written.
+/// Every field with a token. Anything else is no token, and stays in the
+/// pattern as written.
 pub const KNOWN: [&str; 12] = ["exif:date", "exif:day", "exif:time", "exif:make", "exif:model", "tag:artist", "tag:title", "tag:album", "tag:track", "tag:year", "pdf:title", "pdf:author"];
 
-/// The head of a file read for its metadata: EXIF sits at the start of a
-/// JPEG, and an ID3 tag before the music.
+/// The head of a file read for metadata: EXIF sits at a JPEG's start, and an
+/// ID3 tag before the music.
 const HEAD: u64 = 1024 * 1024;
 
-/// What `path` says of itself, by the format its first bytes say it is.
-/// Nothing for a file that cannot be read, or says nothing.
+/// `path`'s metadata, by the format its first bytes indicate. Nothing for an
+/// unreadable file or one without metadata.
 pub fn read(path: &Path) -> Fields {
     let mut fields = Fields::new();
     let Ok(mut file) = File::open(path) else {
@@ -55,7 +55,7 @@ pub fn read(path: &Path) -> Fields {
     fields
 }
 
-/// A value fit to keep: trimmed, without the NULs formats pad with.
+/// A value fit to keep: trimmed, without the NUL padding.
 fn put(fields: &mut Fields, key: &'static str, value: &str) {
     let value = value.trim_matches(|c: char| c == '\0' || c.is_whitespace());
     if !value.is_empty() {
@@ -77,13 +77,13 @@ fn le32(bytes: &[u8], at: usize) -> Option<u32> {
 
 // Photographs.
 
-/// A JPEG's segments up to the picture itself, for the one holding EXIF.
+/// A JPEG's segments up to the image, for the EXIF one.
 fn jpeg(bytes: &[u8], fields: &mut Fields) {
     let mut at = 2;
     while at + 4 <= bytes.len() && bytes[at] == 0xFF {
         let marker = bytes[at + 1];
         let Some(length) = be16(bytes, at + 2).map(usize::from) else { return };
-        // Start of scan: the picture, and nothing more to read before it.
+        // Start of scan: the image, with nothing more to read before it.
         if marker == 0xDA {
             return;
         }
@@ -111,7 +111,7 @@ fn png(bytes: &[u8], fields: &mut Fields) {
     }
 }
 
-/// A WebP's chunks, for `EXIF` - written by some with JPEG's prefix kept.
+/// A WebP's chunks, for `EXIF` - some writers keep JPEG's prefix.
 fn webp(bytes: &[u8], fields: &mut Fields) {
     let mut at = 12;
     while let (Some(kind), Some(length)) = (bytes.get(at..at + 4), le32(bytes, at + 4).map(|length| length as usize)) {
@@ -123,8 +123,8 @@ fn webp(bytes: &[u8], fields: &mut Fields) {
     }
 }
 
-/// EXIF as TIFF lays it out: the camera, and when the picture was taken -
-/// when it was made, failing that, or last changed.
+/// EXIF in TIFF layout: the camera, and when the photo was taken - else
+/// created, else last changed.
 fn tiff(bytes: &[u8], fields: &mut Fields) {
     let little = match bytes.get(..2) {
         Some(b"II") => true,
@@ -133,7 +133,7 @@ fn tiff(bytes: &[u8], fields: &mut Fields) {
     };
     let u16_at = |at: usize| bytes.get(at..at + 2).map(|two| if little { u16::from_le_bytes([two[0], two[1]]) } else { u16::from_be_bytes([two[0], two[1]]) });
     let u32_at = |at: usize| bytes.get(at..at + 4).map(|four| if little { u32::from_le_bytes(four.try_into().unwrap()) } else { u32::from_be_bytes(four.try_into().unwrap()) });
-    // An IFD's entries: each tag, and where its value is.
+    // An IFD's entries: each tag and its value's location.
     let entries = |ifd: usize| -> Vec<(u16, u16, u32, usize)> {
         let count = u16_at(ifd).unwrap_or(0) as usize;
         (0..count.min(512))
@@ -179,8 +179,8 @@ fn tiff(bytes: &[u8], fields: &mut Fields) {
     }
 }
 
-/// EXIF's `2026:03:14 18:02:11` as a name can hold it: `2026-03-14` and
-/// `18.02.11`. None for one not filled in - cameras write zeros.
+/// EXIF's `2026:03:14 18:02:11` in a name-safe form: `2026-03-14` and
+/// `18.02.11`. None if unset - cameras write zeros.
 fn exif_date(value: &str) -> Option<(String, String)> {
     let value = value.trim_matches(|c: char| c == '\0' || c.is_whitespace());
     let (day, time) = value.split_once(' ')?;
@@ -203,7 +203,7 @@ fn id3v2(bytes: &[u8], fields: &mut Fields) {
     let syncsafe = |four: [u8; 4]| four.iter().fold(0usize, |size, &byte| (size << 7) | usize::from(byte & 0x7F));
     let end = (10 + syncsafe([a, b, c, d])).min(bytes.len());
     let mut at = 10;
-    // An extended header, which says nothing wanted here.
+    // An extended header, of no use here.
     if flags & 0x40 != 0 && major >= 3 {
         let Some(four) = bytes.get(at..at + 4) else { return };
         let four: [u8; 4] = four.try_into().unwrap_or_default();
@@ -231,7 +231,7 @@ fn id3v2(bytes: &[u8], fields: &mut Fields) {
         };
         if let (Some(key), Some((&encoding, text))) = (key, body.split_first()) {
             let text = id3_text(encoding, text);
-            // Several values are separated by NULs: the first is enough.
+            // Multiple values are NUL-separated: the first is enough.
             put(fields, key, text.split('\0').next().unwrap_or_default());
         }
         at += header + size;
@@ -256,7 +256,7 @@ fn id3_text(encoding: u8, bytes: &[u8]) -> String {
     }
 }
 
-/// The old ID3v1 tag in the last 128 bytes, for what a newer one did not say.
+/// The old ID3v1 tag in the last 128 bytes, for what a newer one lacked.
 fn id3v1(file: &mut File, fields: &mut Fields) {
     let mut tag = [0u8; 128];
     if file.seek(SeekFrom::End(-128)).is_err() || file.read_exact(&mut tag).is_err() || &tag[..3] != b"TAG" {
@@ -274,7 +274,7 @@ fn id3v1(file: &mut File, fields: &mut Fields) {
     tidy_tags(fields);
 }
 
-/// FLAC's metadata blocks, for the one of Vorbis comments.
+/// FLAC's metadata blocks, for the Vorbis comment one.
 fn flac(bytes: &[u8], fields: &mut Fields) {
     let mut at = 4;
     while let Some(&kind) = bytes.get(at) {
@@ -289,8 +289,8 @@ fn flac(bytes: &[u8], fields: &mut Fields) {
     }
 }
 
-/// An Ogg stream's second packet - Vorbis's comment header, or Opus's tags
-/// - put back together from the pages it is spread over.
+/// An Ogg stream's second packet (Vorbis's comment header, or Opus's tags),
+/// reassembled from its pages.
 fn ogg(bytes: &[u8], fields: &mut Fields) {
     let mut packets: Vec<Vec<u8>> = vec![Vec::new()];
     let mut at = 0;
@@ -315,7 +315,7 @@ fn ogg(bytes: &[u8], fields: &mut Fields) {
     }
 }
 
-/// Vorbis comments, as FLAC and Ogg keep them: `ARTIST=...` and the like.
+/// Vorbis comments, as FLAC and Ogg store them: `ARTIST=...` and so on.
 fn vorbis_comments(bytes: &[u8], fields: &mut Fields) {
     let Some(vendor) = le32(bytes, 0) else { return };
     let mut at = 4 + vendor as usize;
@@ -339,8 +339,8 @@ fn vorbis_comments(bytes: &[u8], fields: &mut Fields) {
     tidy_tags(fields);
 }
 
-/// An MP4's tags - iTunes keeps them in moov/udta/meta/ilst, and moov can be
-/// at the end, after the music, so the top level is walked by seeking.
+/// An MP4's tags - iTunes keeps them in moov/udta/meta/ilst, and moov may come
+/// after the media, so the top level is walked by seeking.
 fn mp4(file: &mut File, fields: &mut Fields) {
     let mut at = 0u64;
     let length = file.metadata().map_or(0, |metadata| metadata.len());
@@ -370,14 +370,14 @@ fn mp4(file: &mut File, fields: &mut Fields) {
             }
             return;
         }
-        // A size the file made up can run past the end of numbers, and
-        // wrapped round it would start the walk over, for good.
+        // A bogus size can overflow, and wrapping would restart the walk
+        // forever.
         let Some(next) = at.checked_add(size) else { return };
         at = next;
     }
 }
 
-/// The atoms of `bytes`, each its kind and what is inside it.
+/// The atoms in `bytes`, each its kind and contents.
 fn atoms(bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
     let mut at = 0;
     std::iter::from_fn(move || {
@@ -389,7 +389,7 @@ fn atoms(bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
     })
 }
 
-/// What is inside the first atom of `kind` among `bytes`.
+/// The contents of the first atom of `kind` in `bytes`.
 fn find<'a>(bytes: &'a [u8], kind: &[u8]) -> Option<&'a [u8]> {
     atoms(bytes).find(|(found, _)| *found == kind).map(|(_, body)| body)
 }
@@ -418,8 +418,8 @@ fn mp4_tags(moov: &[u8], fields: &mut Fields) {
     tidy_tags(fields);
 }
 
-/// A track as a number of two digits or more, `3/12` as `03`, and a year as
-/// its four digits, `2026-03-14` as `2026`.
+/// A track as two or more digits, `3/12` as `03`, and a year as four digits,
+/// `2026-03-14` as `2026`.
 fn tidy_tags(fields: &mut Fields) {
     if let Some(track) = fields.get_mut("tag:track") {
         let number: String = track.trim().chars().take_while(char::is_ascii_digit).collect();
@@ -438,8 +438,8 @@ fn tidy_tags(fields: &mut Fields) {
 
 // Documents.
 
-/// A PDF's title and author: from its Info dictionary, which is at the
-/// end as often as the start, else from the XMP it may carry.
+/// A PDF's title and author: from its Info dictionary, found at the end as
+/// often as the start, else from any XMP.
 fn pdf(file: &mut File, head: &[u8], fields: &mut Fields) {
     let mut bytes = head.to_vec();
     let length = file.metadata().map_or(0, |metadata| metadata.len());
@@ -450,7 +450,7 @@ fn pdf(file: &mut File, head: &[u8], fields: &mut Fields) {
         }
     }
     for (name, key) in [(&b"/Title"[..], "pdf:title"), (b"/Author", "pdf:author")] {
-        // The last is the newest, an update being written after the rest.
+        // The last is newest, as updates are appended.
         if let Some(value) = find_all(&bytes, name).filter_map(|at| pdf_string(&bytes[at + name.len()..])).filter(|value| !value.trim().is_empty()).last() {
             put(fields, key, &value);
         }
@@ -467,8 +467,8 @@ fn find_all<'a>(bytes: &'a [u8], needle: &'a [u8]) -> impl Iterator<Item = usize
     bytes.windows(needle.len()).enumerate().filter(move |(_, window)| *window == needle).map(|(at, _)| at)
 }
 
-/// The string a PDF name is given: `(literal)`, with its escapes, or
-/// `<hex>`; in UTF-16 with a byte-order mark, or else taken as Latin-1.
+/// A PDF string value: `(literal)` with escapes, or `<hex>`; UTF-16 with a byte
+/// order mark, else Latin-1.
 fn pdf_string(after: &[u8]) -> Option<String> {
     let start = after.iter().position(|byte| !byte.is_ascii_whitespace())?;
     let after = &after[start..];
@@ -535,7 +535,7 @@ fn pdf_string(after: &[u8]) -> Option<String> {
     })
 }
 
-/// The first `<rdf:li>` of an XMP property, its entities undone.
+/// The first `<rdf:li>` of an XMP property, entities decoded.
 fn xmp_item(bytes: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).into_owned();
     let item = text.find("<rdf:li")?;

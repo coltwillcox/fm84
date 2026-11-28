@@ -1,18 +1,18 @@
 //! F11's Outrun progress bar: a job drawn as a car driving down a neon grid
-//! towards the sun - the further it has got, the more of the job is done,
-//! and the bigger the sun. Esc swerves it off the road.
+//! towards the sun - the further along, the more is done, and the bigger the
+//! sun. Esc swerves it off the road.
 
 use super::*;
 
-/// The fewest rows the scene is drawn in; fewer, and the plain bar is.
+/// The fewest rows the scene needs; with fewer, the plain bar is drawn.
 pub(super) const SCENE_ROWS: usize = 7;
 
 /// One cell of the scene.
 type Cell = (char, Style);
 
-/// The scene, `width` by `height`: `fraction` of the way to the sun, at
-/// `frame` - a tenth of a second each - for the grid's movement, and with
-/// the car off the road when the job is being stopped.
+/// The scene, `width` by `height`: `fraction` of the way to the sun, at `frame`
+/// (tenths of a second) for the grid's motion, with the car off the road while
+/// the job stops.
 pub(super) fn outrun_scene(width: usize, height: usize, fraction: f64, frame: u64, swerving: bool) -> Vec<Line<'static>> {
     let fraction = fraction.clamp(0.0, 1.0);
     let horizon = (height * 2 / 5).max(2);
@@ -21,15 +21,15 @@ pub(super) fn outrun_scene(width: usize, height: usize, fraction: f64, frame: u6
     lines_of(cells)
 }
 
-/// The night drive, `width` by `height` at `frame`: the whole screen, the
-/// sun big on the horizon with the logo over it, palms going by on either
-/// side of the road, and the car on it for good. The logo is out when `lit`
-/// is false - Turbo blinks it, as an attract screen's.
+/// The night drive, `width` by `height` at `frame`: the whole screen, a big sun
+/// on the horizon under the logo, palms passing either side of the road, and
+/// the car on it. The logo is off when `lit` is false - Turbo blinks it, like
+/// an attract screen.
 pub(super) fn night_drive_scene(width: usize, height: usize, frame: u64, lit: bool) -> Vec<Line<'static>> {
-    // Half the screen sky: room for the sun and the logo both.
+    // Half the screen is sky: room for the sun and the logo.
     let horizon = (height / 2).max(2);
-    // The sun up to the logo's last row, where the logo has room; the logo
-    // is then the first row down.
+    // The sun reaches the logo's last row where the logo fits; the logo is then
+    // one row down.
     let logo_rows = super::help::LOGO.len();
     let sun = if horizon >= logo_rows + 2 { ((horizon - logo_rows) as f64 - 1.5) / (horizon as f64 - 1.0) } else { 0.8 };
     let mut cells = grid_cells(width, height, horizon, sun, frame);
@@ -39,12 +39,12 @@ pub(super) fn night_drive_scene(width: usize, height: usize, frame: u64, lit: bo
     lines_of(cells)
 }
 
-/// Half the road's width, at `depth` from the horizon (0) to the bottom (1).
+/// Half the road's width at `depth`, from the horizon (0) to the bottom (1).
 fn road_half(width: usize, depth: f64) -> f64 {
     1.0 + width as f64 / 6.0 * depth
 }
 
-/// Put `cell` at `x`, `y`, if that is in the scene.
+/// Put `cell` at `x`, `y`, if inside the scene.
 fn put(cells: &mut [Vec<Cell>], x: isize, y: isize, cell: Cell) {
     if let Some(row) = usize::try_from(y).ok().and_then(|y| cells.get_mut(y))
         && let Some(slot) = usize::try_from(x).ok().and_then(|x| row.get_mut(x))
@@ -53,19 +53,19 @@ fn put(cells: &mut [Vec<Cell>], x: isize, y: isize, cell: Cell) {
     }
 }
 
-/// The sun on the horizon, `sun` of the way to its biggest, and the ground
-/// under it at `frame`.
+/// The sun on the horizon, `sun` of the way to full size, and the ground below
+/// it at `frame`.
 fn grid_cells(width: usize, height: usize, horizon: usize, sun: f64, frame: u64) -> Vec<Vec<Cell>> {
     let colours = palette();
     let (grid, road, sun_top, sun_bottom) = (Style::new().fg(colours.directory), Style::new().fg(colours.columns), Style::new().fg(colours.selected_marker), Style::new().fg(colours.rename_background));
     let mut cells: Vec<Vec<Cell>> = vec![vec![(' ', Style::new()); width]; height];
     let ground = height - horizon - 1;
     let centre = (width / 2) as isize;
-    // A cell is about twice as tall as it is wide.
+    // A cell is about twice as tall as wide.
     let time = frame as f64 * 0.15;
 
-    // The sun, sitting on the horizon, the nearer the bigger; its lower half
-    // cut into slats, as the eighties drew it.
+    // The sun on the horizon, bigger when nearer; its lower half slatted, as
+    // the eighties drew it.
     let radius = 1.5 + sun * (horizon as f64 - 1.0);
     for y in 0..horizon {
         let above = (horizon - y) as f64 - 0.5;
@@ -85,8 +85,8 @@ fn grid_cells(width: usize, height: usize, horizon: usize, sun: f64, frame: u64)
         put(&mut cells, x as isize, horizon as isize, ('─', grid));
     }
 
-    // The ground: lines across that come on towards the viewer, lines that
-    // run out from the vanishing point, and the road between its edges.
+    // The ground: crosswise lines approaching the viewer, lines radiating from
+    // the vanishing point, and the road between its edges.
     for row in 1..=ground {
         let y = (horizon + row) as isize;
         let depth = row as f64 / ground as f64;
@@ -97,7 +97,7 @@ fn grid_cells(width: usize, height: usize, horizon: usize, sun: f64, frame: u64)
         }
         // Fanning out from the road's edges, not alongside them.
         let spacing = width as f64 / 7.0;
-        // Too near the horizon to tell the lines apart, there are none.
+        // Too near the horizon to tell lines apart: none.
         for k in (1..=10).filter(|_| spacing * depth * 1.2 >= 2.0) {
             let reach = (road_half(width, depth) + k as f64 * spacing * depth * 1.2).round() as isize;
             put(&mut cells, centre - reach, y, ('/', grid));
@@ -116,8 +116,8 @@ fn grid_cells(width: usize, height: usize, horizon: usize, sun: f64, frame: u64)
     cells
 }
 
-/// The car: at the bottom when nothing is done, at the horizon when all of
-/// it is - or, stopping, off the road to the right with its tracks.
+/// The car: at the bottom with nothing done, at the horizon when all is - or,
+/// when stopping, off the road to the right with its tracks.
 fn put_car(cells: &mut [Vec<Cell>], width: usize, horizon: usize, fraction: f64, swerving: bool) {
     let colours = palette();
     let (road, car, lights) = (Style::new().fg(colours.columns), Style::new().fg(colours.selected_foreground), Style::new().fg(colours.rename_background).add_modifier(Modifier::BOLD));
@@ -145,20 +145,20 @@ fn put_car(cells: &mut [Vec<Cell>], width: usize, horizon: usize, fraction: f64,
     }
 }
 
-/// A palm, from far to near: the rows of each, top to bottom. A space is
-/// the scene showing through.
+/// A palm, from far to near: each one's rows, top to bottom. A space lets the
+/// scene show through.
 const PALMS: [&[&str]; 4] = [&["Y"], &[r"\|/", " | "], &[r"\\|//", "  (  ", "  )  "], &[r"_\\|//_", r" /\|/\ ", "   (   ", "   )   ", "   (   ", "   )   "]];
 
-/// Palms on either side of the road at `frame`, coming on from the horizon
-/// as fast as the ground does, and growing as they come.
+/// Palms either side of the road at `frame`, approaching from the horizon as
+/// fast as the ground, growing as they come.
 fn put_palms(cells: &mut [Vec<Cell>], width: usize, horizon: usize, frame: u64) {
     let colours = palette();
     let (fronds, trunk) = (Style::new().fg(colours.title), Style::new().fg(colours.columns));
     let ground = (cells.len() - horizon - 1) as f64;
     let centre = (width / 2) as isize;
     let time = frame as f64 * 0.15;
-    // How far off each is, in the ground lines' measure, where 1 is the
-    // bottom of the screen; three to a side, the right half a gap behind.
+    // Each one's distance in ground-line units, 1 being the screen's bottom;
+    // three per side, the right ones half a gap behind.
     const FARTHEST: f64 = 6.0;
     let mut palms: Vec<(f64, isize)> = (0..6)
         .map(|k| {
@@ -167,7 +167,7 @@ fn put_palms(cells: &mut [Vec<Cell>], width: usize, horizon: usize, frame: u64) 
             (distance, side)
         })
         .collect();
-    // The far ones first, for the near ones to stand in front of them.
+    // Far ones first, so near ones stand in front.
     palms.sort_by(|a, b| b.0.total_cmp(&a.0));
     for (distance, side) in palms {
         let depth = 1.0 / distance;
@@ -190,9 +190,8 @@ fn put_palms(cells: &mut [Vec<Cell>], width: usize, horizon: usize, frame: u64) 
     }
 }
 
-/// The logo a row down from the top, over the top of the sun - if the sky
-/// has the room. Drawn whole, spaces and all, for the sun's blocks not to
-/// run into its own.
+/// The logo a row from the top, over the sun's top - if the sky has room. Drawn
+/// whole, spaces included, so the sun's blocks do not run into it.
 fn put_logo(cells: &mut [Vec<Cell>], width: usize, horizon: usize, lit: bool) {
     let rows = super::help::LOGO.len();
     let used = super::help::LOGO[0].chars().count();
@@ -209,7 +208,7 @@ fn put_logo(cells: &mut [Vec<Cell>], width: usize, horizon: usize, lit: bool) {
     }
 }
 
-/// The cells as lines, a span for each run of one style.
+/// The cells as lines, one span per run of a style.
 fn lines_of(cells: Vec<Vec<Cell>>) -> Vec<Line<'static>> {
     cells
         .into_iter()
@@ -230,8 +229,8 @@ fn lines_of(cells: Vec<Vec<Cell>>) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// F11's POST screen: what it says so far, top left as a BIOS writes,
-/// the logo top right where there is room, and the keys at the bottom.
+/// F11's POST screen: its text so far, top left like a BIOS, the logo top right
+/// if there is room, and the keys at the bottom.
 pub(super) fn render_post(f: &mut ratatui::Frame<'_>, area: Rect, post: &crate::app::Post) {
     use crate::app::PostLine;
     paint_background(f, area);
@@ -277,7 +276,7 @@ mod tests {
         lines.iter().map(|line| line.spans.iter().map(|span| span.content.as_ref()).collect()).collect()
     }
 
-    /// Where the car is: the row its wheels are on, and its first column.
+    /// Where the car is: its wheels' row, and its first column.
     fn car(lines: &[Line<'_>]) -> (usize, usize) {
         text(lines).iter().enumerate().find_map(|(y, row)| row.chars().position(|c| c == '▟').map(|x| (y, x))).expect("no car")
     }
@@ -292,14 +291,14 @@ mod tests {
         assert!(text(&start).iter().all(|row| row.chars().count() == width));
         assert_eq!(car(&start).0, height - 1, "at the bottom to start with");
         assert!(car(&half).0 < car(&start).0 && car(&end).0 < car(&half).0, "further up the road as it goes");
-        // The sun is bigger the nearer it is.
+        // The sun is bigger when nearer.
         let sun = |lines: &[Line<'_>]| text(lines).iter().map(|row| row.matches('█').count()).sum::<usize>();
         assert!(sun(&end) > sun(&start));
-        // Off the road, and to the right of where it was.
+        // Off the road, right of where it was.
         let swerved = outrun_scene(width, height, 0.5, 0, true);
         assert!(car(&swerved).1 > car(&half).1 + 3);
         assert!(text(&swerved).iter().any(|row| row.contains("~~")));
-        // The grid moves from one frame to the next.
+        // The grid moves between frames.
         assert_ne!(text(&outrun_scene(width, height, 0.5, 0, false)), text(&outrun_scene(width, height, 0.5, 3, false)));
     }
 
@@ -313,14 +312,14 @@ mod tests {
         let logo_bottom = rows.iter().position(|row| row.contains("╚═╝     ╚═╝     ╚═╝")).expect("the logo");
         assert!(logo_bottom < height / 2, "in the sky");
         assert_eq!(car(&scene).0, height - 1, "the car on the road");
-        // Palms either side of the road, and somewhere else a moment on.
+        // Palms either side of the road, elsewhere a moment later.
         let palms = |lines: &[Line<'_>]| text(lines).iter().skip(height / 2).map(|row| row.chars().filter(|c| matches!(c, 'Y' | '(' | ')')).count()).sum::<usize>();
         assert!(palms(&scene) > 0);
         assert_ne!(text(&scene), text(&night_drive_scene(width, height, 4, true)));
-        // Out, the logo's blocks are drawn as its shading is; the sun's stay.
+        // Off, the logo's blocks are drawn like its shading; the sun's stay.
         let bold = |lines: &[Line<'_>]| lines.iter().flat_map(|line| &line.spans).any(|span| span.style.add_modifier.contains(Modifier::BOLD) && span.content.contains('█'));
         assert!(bold(&scene) && !bold(&night_drive_scene(width, height, 0, false)));
-        // No room in the sky for it, no logo.
+        // No room in the sky, no logo.
         assert!(!text(&night_drive_scene(width, 12, 0, true)).iter().any(|row| row.contains('╚')));
     }
 }

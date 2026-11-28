@@ -1,10 +1,10 @@
-//! What a directory's listing is made of: each entry's row, the attributes and
-//! owner shown for it, and the git branch and user@host shown above.
+//! A directory listing's parts: each entry's row, its attributes and owner, and
+//! the git branch and user@host shown above.
 
 use super::*;
 
-/// Permission bits as `ls -l` writes them. The mode comes from the metadata the
-/// listing already holds, so this costs no extra syscall.
+/// Permission bits as `ls -l` writes them. The mode comes from metadata the
+/// listing already has, so this costs no syscall.
 #[cfg(unix)]
 fn format_attributes(metadata: &fs::Metadata, is_dir: bool, is_symlink: bool) -> String {
     use std::os::unix::fs::PermissionsExt;
@@ -22,9 +22,9 @@ fn format_attributes(metadata: &fs::Metadata, is_dir: bool, is_symlink: bool) ->
     text
 }
 
-/// The nine permission bits as `ls -l` writes them, `rwxr-xr-x`. Each
-/// triplet's execute slot doubles as the setuid/setgid/sticky flag, which
-/// would otherwise be invisible. On any system: an archive keeps them too.
+/// The nine permission bits as `ls -l` writes them, `rwxr-xr-x`. Each triplet's
+/// execute slot also shows setuid/setgid/sticky, which would otherwise be
+/// invisible. On every system: archives store them too.
 pub fn mode_string(mode: u32) -> String {
     let triplet = |shift: u32, special: u32, on: char| {
         let bits = mode >> shift;
@@ -70,8 +70,8 @@ fn format_attributes(_metadata: &fs::Metadata, _is_dir: bool, _is_symlink: bool)
     String::new()
 }
 
-/// Hidden the way the platform means it: a leading dot, or on Windows the
-/// hidden attribute, which is what Explorer goes by.
+/// Hidden as the platform means it: a leading dot, or on Windows the hidden
+/// attribute, which Explorer uses.
 #[cfg(windows)]
 pub fn is_hidden(_name: &str, metadata: Option<&fs::Metadata>) -> bool {
     use std::os::windows::fs::MetadataExt;
@@ -84,7 +84,7 @@ pub fn is_hidden(name: &str, _metadata: Option<&fs::Metadata>) -> bool {
     name.starts_with('.')
 }
 
-/// The `..` row a listing starts with, anywhere but the root.
+/// The `..` row starting every listing except the root's.
 fn parent_row() -> Item {
     Item {
         name_os: OsString::from(".."),
@@ -103,9 +103,9 @@ fn parent_row() -> Item {
 /// A row for an entry, from what is known of it.
 fn row(name_os: OsString, is_dir: bool, is_symlink: bool, size_bytes: u64, modified_at: Option<std::time::SystemTime>, attributes: String) -> Item {
     let name_full = name_os.to_string_lossy().into_owned();
-    // Lossy like the name above, and for the same reason: a name that is
-    // not valid UTF-8 still has to be shown as something. to_str() gave
-    // None for those, which left the column blank.
+    // Lossy like the name above, for the same reason: a non-UTF-8 name must
+    // still show as something. to_str() gave None for those, leaving the column
+    // blank.
     let as_path = Path::new(&name_os);
     let name = if is_dir { name_full.clone() } else { as_path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
     let extension = if is_dir { String::new() } else { as_path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default() };
@@ -125,9 +125,9 @@ fn row(name_os: OsString, is_dir: bool, is_symlink: bool, size_bytes: u64, modif
     }
 }
 
-/// A row for a file found under the directory listed, named by its path
-/// from there - `sub/notes.txt` - so that it is shown, sorted and found by
-/// that, and every operation reaches it through `path_in` as any other.
+/// A row for a file below the listed directory, named by relative path -
+/// `sub/notes.txt` - so it is shown, sorted and found by that, and every
+/// operation reaches it through `path_in` like any other.
 fn flat_row(name_os: OsString, is_symlink: bool, size_bytes: u64, modified_at: Option<std::time::SystemTime>, attributes: String) -> Item {
     let mut item = row(name_os, false, is_symlink, size_bytes, modified_at, attributes);
     if let Some(dir) = Path::new(&item.name_os).parent().filter(|dir| !dir.as_os_str().is_empty()) {
@@ -136,15 +136,14 @@ fn flat_row(name_os: OsString, is_symlink: bool, size_bytes: u64, modified_at: O
     item
 }
 
-/// Ctrl+B: every file under `path`, however deep, in one list - `..` first,
-/// the rest sorted as F11 says, so sorting by size finds what takes the
-/// space. Directories are walked, not listed, and a link to one is not
-/// followed; what is hidden is left out, and what is inside it, unless F11
-/// shows hidden files. A directory that cannot be read is passed over, and
-/// nothing in a filesystem the kernel makes up is gone into.
+/// Ctrl+B: every file under `path`, at any depth, in one list - `..` first, the
+/// rest sorted per F11, so sorting by size shows what takes the space.
+/// Directories are walked, not listed, and links to them not followed; hidden
+/// entries and their contents are left out unless F11 shows them. Unreadable
+/// directories are skipped, and kernel pseudo-filesystems never entered.
 ///
-/// No more than FLAT_MAX files, the second value saying so when there were
-/// more. `cancel`, set once nobody wants the listing, stops the walk.
+/// At most FLAT_MAX files, the second value saying whether there were more.
+/// `cancel`, set once nobody wants the listing, stops the walk.
 pub fn load_flat_rows(path: &Path, options: &Options, cancel: &AtomicBool) -> Result<(Vec<Item>, bool), Error> {
     let mut children = Vec::new();
     if path.parent().is_some() {
@@ -158,7 +157,7 @@ pub fn load_flat_rows(path: &Path, options: &Options, cancel: &AtomicBool) -> Re
         if !top && device != parent_device && is_pseudo_filesystem(&dir) {
             continue;
         }
-        // Only the directory itself has to be readable.
+        // Only the directory itself must be readable.
         let entries = match read_dir(&dir) {
             Ok(entries) => entries,
             Err(e) if top => return Err(e),
@@ -181,7 +180,7 @@ pub fn load_flat_rows(path: &Path, options: &Options, cancel: &AtomicBool) -> Re
                 stack.push((entry.path(), relative.join(&name), device));
                 continue;
             }
-            // A link to a directory is neither listed nor gone into.
+            // A link to a directory is neither listed nor entered.
             if metadata.as_ref().is_some_and(|metadata| metadata.is_dir()) {
                 continue;
             }
@@ -200,9 +199,9 @@ pub fn load_flat_rows(path: &Path, options: &Options, cancel: &AtomicBool) -> Re
     Ok((children, truncated))
 }
 
-/// What Find files fed a panel: each entry at its path from `dir`, read
-/// afresh, so one deleted or moved since is gone from the list and a size
-/// that changed shows as it is now. Sorted as F11 says, `..` first.
+/// Find files' results for a panel: each entry at its path from `dir`, reread,
+/// so one deleted or moved since drops out and a changed size shows current.
+/// Sorted per F11, `..` first.
 pub fn load_feed_rows(dir: &Path, feed: &[(PathBuf, bool)], options: &Options) -> Vec<Item> {
     let mut children = Vec::new();
     if dir.parent().is_some() {
@@ -213,7 +212,7 @@ pub fn load_feed_rows(dir: &Path, feed: &[(PathBuf, bool)], options: &Options) -
         let Ok(own) = fs::symlink_metadata(&path) else { continue };
         let is_symlink = own.file_type().is_symlink();
         let metadata = if is_symlink { fs::metadata(&path).unwrap_or(own) } else { own };
-        // A link to a directory is as Find files found it: an entry of its own.
+        // A link to a directory stays as Find files found it: its own entry.
         let is_dir = metadata.is_dir() && !is_symlink;
         let attributes = format_attributes(&metadata, is_dir, is_symlink);
         let mut item = row(relative.clone().into_os_string(), is_dir, is_symlink, metadata.len(), metadata.modified().ok(), attributes);
@@ -246,9 +245,9 @@ pub fn archive_flat_rows(index: &crate::archive::Index, inner: &Path, options: &
     children
 }
 
-/// The rows for the directory at `inner` in an archive, as a directory on the
-/// disk lists: `..` first, which from the archive's root leads out of it, and
-/// the rest sorted as F11 says. Its own files are hidden as a dot hides them.
+/// The rows for the archive directory at `inner`, as a disk directory lists:
+/// `..` first, which from the archive's root leads out, the rest sorted per
+/// F11. Dotfiles are hidden as usual.
 pub fn archive_rows(index: &crate::archive::Index, inner: &Path, options: &Options) -> Vec<Item> {
     use crate::archive::EntryKind;
     let mut children = vec![parent_row()];
@@ -277,20 +276,20 @@ pub fn load_directory_rows(path: &Path, options: &Options) -> Result<Vec<Item>, 
     let has_parent = path.parent().is_some();
     let mut children = Vec::with_capacity(entries.len() + usize::from(has_parent));
 
-    // Don't add ".." on root folder.
+    // No ".." at the root.
     if has_parent {
         children.push(parent_row());
     }
 
-    // One metadata() call per entry (one stat syscall), two for a symlink
+    // One metadata() call (one stat) per entry, two for a symlink.
     for entry in &entries {
         let entry_path = entry.path();
         // file_type() comes from readdir's d_type - no syscall on Linux.
         let is_symlink = entry.file_type().map(|file_type| file_type.is_symlink()).unwrap_or(false);
-        // DirEntry::metadata() describes the link itself, which would list a link
-        // to a directory as a file: sorted among the files, sized in bytes and
-        // impossible to enter. Follow it, and fall back to the link when the
-        // target is missing so a broken link still lists as an ordinary entry.
+        // DirEntry::metadata() describes the link itself, which would list a
+        // link to a directory as a file: sorted among files, sized in bytes and
+        // impossible to enter. Follow it, falling back to the link when the
+        // target is missing, so a broken link still lists as an ordinary entry.
         let metadata = if is_symlink { fs::metadata(&entry_path).or_else(|_| entry.metadata()).ok() } else { entry.metadata().ok() };
         let is_dir = metadata.as_ref().map(|m| m.is_dir()).unwrap_or(false);
         let name_os = entry.file_name();
@@ -298,26 +297,23 @@ pub fn load_directory_rows(path: &Path, options: &Options) -> Result<Vec<Item>, 
             continue;
         }
         let size_bytes = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
-        // Written out when drawn, in whichever format F11 names - and a
-        // relative date has to be, or it would go stale between reloads.
+        // Formatted when drawn, in F11's format - a relative date must be, or
+        // it would go stale between reloads.
         let modified_at = metadata.as_ref().and_then(|m| m.modified().ok());
         let attributes = metadata.as_ref().map(|metadata| format_attributes(metadata, is_dir, is_symlink)).unwrap_or_default();
         children.push(row(name_os, is_dir, is_symlink, size_bytes, modified_at, attributes));
     }
 
-    // Sort items on already-computed fields (no stat syscalls during sort)
+    // Sort on precomputed fields (no stat calls during the sort).
     let sort_start = usize::from(has_parent);
     children[sort_start..].sort_by(|a, b| compare_rows(a, b, options));
 
     Ok(children)
 }
 
-/// Directories before files whichever way the rest runs, unless F11 mixes
-/// them in, then the chosen key, with the name settling ties so equal sizes or
-/// dates still list steadily.
-/// The directories in `path` - a link to one among them - by name, hidden
-/// ones as F11 says, for the tree. Nothing else in it is looked at past
-/// what readdir says, but a link, which is followed to see what it is.
+/// The directories in `path` (links to them included) by name, hidden ones per
+/// F11, for the tree. Nothing beyond readdir's answer is checked, except links,
+/// which are followed to see what they are.
 pub fn list_subdirs(path: &Path, options: &Options) -> Result<Vec<OsString>, Error> {
     let mut dirs: Vec<OsString> = Vec::new();
     for entry in read_dir(path)?.flatten() {
@@ -329,7 +325,7 @@ pub fn list_subdirs(path: &Path, options: &Options) -> Result<Vec<OsString>, Err
         }
         let name = entry.file_name();
         // The hidden attribute is in the metadata on Windows; elsewhere the
-        // name says.
+        // name decides.
         let metadata = if cfg!(windows) { metadata.or_else(|| entry.metadata().ok()) } else { metadata };
         if !options.show_hidden && is_hidden(&name.to_string_lossy(), metadata.as_ref()) {
             continue;
@@ -340,8 +336,8 @@ pub fn list_subdirs(path: &Path, options: &Options) -> Result<Vec<OsString>, Err
     Ok(dirs)
 }
 
-/// Directory names in the order the tree lists them: by name, in case or
-/// not as F11 says, and two alike but for case by the names themselves.
+/// Directory names in the tree's order: by name, case-sensitive or not per F11,
+/// and names differing only in case ordered by their bytes.
 pub fn sort_dir_names(names: &mut [OsString], options: &Options) {
     names.sort_by_cached_key(|name| {
         let text = name.to_string_lossy().into_owned();
@@ -349,6 +345,9 @@ pub fn sort_dir_names(names: &mut [OsString], options: &Options) {
     });
 }
 
+/// Directories first whatever the order, unless F11 mixes them, then the
+/// chosen key, with the name breaking ties so equal sizes or dates list
+/// stably.
 fn compare_rows(a: &Item, b: &Item, options: &Options) -> std::cmp::Ordering {
     use std::cmp::Ordering;
 
@@ -361,26 +360,25 @@ fn compare_rows(a: &Item, b: &Item, options: &Options) -> std::cmp::Ordering {
     }
 
     let text = |a: &str, b: &str| if options.case_sensitive { a.cmp(b) } else { a.to_lowercase().cmp(&b.to_lowercase()) };
-    // Two names alike but for case are put in order by the names
-    // themselves, as Find puts them - not left in the order the directory
-    // happened to give them, which can change from one reading to the next.
+    // Names differing only in case are ordered by their bytes, as Find does -
+    // not left in readdir's order, which can change between reads.
     let name = || text(&a.name_full, &b.name_full).then_with(|| a.name_os.cmp(&b.name_os));
     let order = match options.sort_key {
         SortKey::Name => name(),
         SortKey::Extension => text(&a.extension, &b.extension).then_with(name),
         SortKey::Size => a.size_bytes.cmp(&b.size_bytes).then_with(name),
         SortKey::Modified => a.modified_at.cmp(&b.modified_at).then_with(name),
-        // Not known yet: the commands run once the panel has the listing,
-        // which is sorted again as their answers come.
+        // Not known yet: the commands run once the panel has the listing, which
+        // is resorted as their answers arrive.
         SortKey::Info => name(),
     };
     if options.sort_descending { order.reverse() } else { order }
 }
 
-/// The branch checked out in the repository `dir` is in, or the start of
-/// the commit when none is. Read from the files, as a prompt does, rather
-/// than by running git: up from `dir` to the first `.git`, a directory or,
-/// in a worktree or submodule, a file naming one. None outside a repository.
+/// The branch checked out in `dir`'s repository, or the commit's start when
+/// detached. Read from files, as a prompt does, without running git: up from
+/// `dir` to the first `.git`, a directory or, in a worktree or submodule, a
+/// file naming one. None outside a repository.
 pub fn git_branch(dir: &Path) -> Option<String> {
     for ancestor in dir.ancestors() {
         let dot_git = ancestor.join(".git");
@@ -406,21 +404,21 @@ pub fn git_branch(dir: &Path) -> Option<String> {
     None
 }
 
-/// Who fm84 runs as and on what machine, `colt@laserbeak`, and whether that
-/// is root - worth seeing before a delete.
+/// The user and machine fm84 runs as, `colt@laserbeak`, and whether that is
+/// root - worth knowing before a delete.
 #[cfg(unix)]
 pub fn user_at_host() -> (String, bool) {
-    // SAFETY: geteuid cannot fail, and gethostname writes at most the length
-    // it is given into a buffer of ours, NUL-terminated when it fits.
+    // SAFETY: geteuid cannot fail, and gethostname writes at most the given
+    // length into our buffer, NUL-terminated when it fits.
     let uid = unsafe { libc::geteuid() };
     let mut buffer = [0 as libc::c_char; 256];
     let host = if unsafe { libc::gethostname(buffer.as_mut_ptr(), buffer.len() - 1) } == 0 {
-        // SAFETY: the last byte was never written, so the string ends by it.
+        // SAFETY: the last byte was never written, so the string ends there.
         unsafe { std::ffi::CStr::from_ptr(buffer.as_ptr()) }.to_string_lossy().into_owned()
     } else {
         String::new()
     };
-    // A domain on the end says nothing a glance needs.
+    // A trailing domain tells a glance nothing.
     let host = host.split('.').next().unwrap_or_default().to_string();
     (format!("{}@{}", user_name(uid), host), uid == 0)
 }
@@ -431,8 +429,8 @@ pub fn user_at_host() -> (String, bool) {
     (format!("{}@{}", variable("USERNAME"), variable("COMPUTERNAME")), false)
 }
 
-/// Bytes a copy of `path` writes. Every hard link is a file of its own to a
-/// copy, so each is counted, unlike the size walk_dir_size shows.
+/// Bytes a copy of `path` writes. To a copy every hard link is a separate file,
+/// so each is counted, unlike walk_dir_size's figure.
 pub fn calculate_dir_size(path: &Path) -> Result<u64, Error> {
     SizeWalk {
         cancel: &AtomicBool::new(false),
@@ -444,8 +442,8 @@ pub fn calculate_dir_size(path: &Path) -> Result<u64, Error> {
     .map(Option::unwrap_or_default)
 }
 
-/// An entry of an archive, as the archive keeps it. A directory's size is
-/// what is in it, which the index knows without a walk.
+/// An archive entry, as the archive stores it. A directory's size is its
+/// contents', which the index knows without a walk.
 fn describe_in_archive(path: &Path) -> Option<Description> {
     use crate::archive::EntryKind;
     let (index, at) = crate::archive::entry_at(path)?;
@@ -459,7 +457,7 @@ fn describe_in_archive(path: &Path) -> Option<Description> {
         size_bytes: Some(if entry.kind == EntryKind::Dir { index.size_of(&entry.path) } else { entry.size }),
         modified: entry.modified,
         owner: entry.owner.clone().unwrap_or_default(),
-        // The one thing that stops it coming out, said where it is looked at.
+        // The one thing blocking extraction, shown where it is looked at.
         attributes: [entry.mode.map(|mode| format!("{kind}{}", mode_string(mode))), entry.encrypted.then(|| t!("encrypted").to_string())]
             .into_iter()
             .flatten()
@@ -469,20 +467,20 @@ fn describe_in_archive(path: &Path) -> Option<Description> {
     })
 }
 
-/// Bytes in the files under `path`, links not followed. `found` is told each
-/// file's size as it is reached, so a long walk can show how far it has got,
-/// and `cancel` stops it between entries, which gives None.
+/// Bytes in the files under `path`, links not followed. `found` hears each
+/// file's size as reached, so a long walk can show progress, and `cancel` stops
+/// it between entries, giving None.
 ///
-/// Only `path` itself has to be readable. Anything inside that is not - a
-/// directory locked to its owner, a file gone mid-walk - counts as nothing,
-/// the way du carries on past what it cannot read rather than giving up.
+/// Only `path` itself must be readable. Anything unreadable inside - a
+/// directory locked to its owner, a file gone mid-walk - counts as nothing, as
+/// du carries on past what it cannot read.
 ///
-/// As du counts, too: a file with several hard links once, however many of
-/// them the walk passes, and nothing in a filesystem the kernel makes up -
-/// /proc alone claims a file the size of all memory, and /sys thousands of
-/// pages - so sizing / gives the disk's own size.
+/// Also like du: a multiply hard-linked file counts once, and kernel
+/// pseudo-filesystems are skipped - /proc alone claims a file the size of all
+/// memory, and /sys thousands of pages - so sizing / gives the disk's real
+/// usage.
 pub fn walk_dir_size(path: &Path, cancel: &AtomicBool, found: &mut dyn FnMut(u64)) -> Result<Option<u64>, Error> {
-    // A directory inside an archive, whose index has the size already.
+    // A directory inside an archive, whose index already knows the size.
     if path.symlink_metadata().is_err()
         && let Some((index, at)) = crate::archive::entry_at(path)
     {
@@ -502,17 +500,17 @@ pub fn walk_dir_size(path: &Path, cancel: &AtomicBool, found: &mut dyn FnMut(u64
 struct SizeWalk<'a> {
     cancel: &'a AtomicBool,
     found: &'a mut dyn FnMut(u64),
-    /// The hard-linked files met so far, by device and inode, when each is
-    /// to be counted once. None counts every link. Windows has no inode to
-    /// tell one by, and counts every one.
+    /// Hard-linked files met so far, by device and inode, when each counts
+    /// once. None counts every link. Windows has no inode, and counts every
+    /// one.
     #[cfg(unix)]
     linked: Option<std::collections::HashSet<(u64, u64)>>,
 }
 
 impl SizeWalk<'_> {
-    /// `parent_device` is the device of the directory `path` is in, None at
-    /// the top. Only where the walk steps onto another device is it asked
-    /// what the filesystem there is, so a walk within one costs nothing more.
+    /// `parent_device` is the device of `path`'s parent, None at the top. Only
+    /// when the walk steps onto another device is the filesystem there checked,
+    /// so walking within one costs nothing extra.
     fn dir(&mut self, path: &Path, parent_device: Option<u64>) -> Result<Option<u64>, Error> {
         let device = device_of(path);
         if (parent_device.is_none() || device != parent_device) && is_pseudo_filesystem(path) {
@@ -524,7 +522,7 @@ impl SizeWalk<'_> {
                 return Ok(None);
             }
             let Ok(entry) = entry else { continue };
-            // file_type() uses readdir's d_type on Linux - no extra stat syscall
+            // file_type() uses readdir's d_type on Linux - no extra stat.
             let Ok(file_type) = entry.file_type() else { continue };
             if file_type.is_dir() {
                 match self.dir(&entry.path(), device) {
@@ -542,7 +540,7 @@ impl SizeWalk<'_> {
         Ok(Some(total))
     }
 
-    /// False for a file already counted under another of its names.
+    /// False for a file already counted under another name.
     #[cfg(unix)]
     fn first_sight(&mut self, metadata: &fs::Metadata) -> bool {
         use std::os::unix::fs::MetadataExt;
@@ -569,8 +567,8 @@ fn device_of(_path: &Path) -> Option<u64> {
     None
 }
 
-/// True for a filesystem the kernel makes up as it is read - procfs, sysfs
-/// and their kin - whose sizes are no bytes on any disk.
+/// True for a kernel pseudo-filesystem generated on read - procfs, sysfs and
+/// kin - whose sizes are not bytes on any disk.
 #[cfg(target_os = "linux")]
 fn is_pseudo_filesystem(path: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
@@ -594,15 +592,15 @@ fn is_pseudo_filesystem(path: &Path) -> bool {
     let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return false;
     };
-    // SAFETY: c_path is a valid NUL-terminated string and stats is only read
-    // back after statfs reports success.
+    // SAFETY: c_path is a valid NUL-terminated string, and stats is read only
+    // after statfs succeeds.
     let kind = unsafe {
         let mut stats = std::mem::zeroed::<libc::statfs>();
         if libc::statfs(c_path.as_ptr(), &mut stats) != 0 {
             return false;
         }
-        // The field's width differs between architectures; every magic
-        // number fits in 32 bits.
+        // The field's width varies by architecture; every magic number fits in
+        // 32 bits.
         stats.f_type as u32
     };
     PSEUDO.contains(&kind)
@@ -613,30 +611,29 @@ fn is_pseudo_filesystem(_path: &Path) -> bool {
     false
 }
 
-/// The parts of an entry the columns have no room for: its exact size, the
-/// second on its timestamp, who owns it, and where it points if it is a link.
+/// What the columns have no room for: the exact size, the timestamp's seconds,
+/// the owner, and a link's target.
 pub struct Description {
     pub size_bytes: Option<u64>,
     pub modified: Option<std::time::SystemTime>,
     pub owner: String,
     pub attributes: String,
-    /// Where a symlink points. Listed but never shown until now, and it is the
-    /// one thing about a link worth knowing.
+    /// A symlink's target - shown nowhere else, and the one thing worth knowing
+    /// about a link.
     pub link: Option<String>,
 }
 
-/// Look one entry up. Costs a stat, a readlink for a link, and the owner's
-/// name - which is why it is done when the cursor moves rather than on the way
-/// to drawing a frame, and on a thread of its own, where a dead mount holds
-/// up nothing.
+/// Look up one entry. Costs a stat, a readlink for links, and the owner's name -
+/// so it runs when the cursor moves, not while drawing, and on its own
+/// thread, where a dead mount blocks nothing.
 pub fn describe(path: &Path, is_dir: bool) -> Option<Description> {
     let Ok(metadata) = fs::symlink_metadata(path) else {
         return describe_in_archive(path);
     };
     let is_symlink = metadata.file_type().is_symlink();
-    // A link's own size is the length of the path it holds, which tells nobody
-    // anything; follow it for the figure. A broken one has no figure at all,
-    // and saying 31 bytes would be worse than saying nothing.
+    // A link's own size is its target path's length, which says nothing; follow
+    // it for the figure. A broken one has no figure, and showing 31 bytes would
+    // be worse than nothing.
     let followed = if is_symlink { fs::metadata(path).ok() } else { None };
     let size_bytes = if is_symlink { followed.as_ref().map(|target| target.len()) } else { (!is_dir).then_some(metadata.len()) };
 
@@ -654,8 +651,8 @@ pub fn describe(path: &Path, is_dir: bool) -> Option<Description> {
 mod sort_tests {
     use super::*;
 
-    /// Names alike but for case come in one order, whichever the directory
-    /// gives them in - the order Find puts them in.
+    /// Names differing only in case come in one order, whatever readdir gives -
+    /// Find's order.
     #[test]
     fn names_alike_but_for_case_are_ordered_by_the_names() {
         let options = Options { case_sensitive: false, ..Options::default() };

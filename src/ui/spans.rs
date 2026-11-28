@@ -1,17 +1,17 @@
-//! Pieces of a line of text, cut, marked and scrolled: what the viewer, the
-//! editor and the diff draw their lines with.
+//! Pieces of a line - cut, marked and scrolled - that the viewer, editor and
+//! diff draw lines with.
 
 use super::*;
 
-/// A line of the viewer laid out for drawing: which line it is, its
-/// characters, and where the matches on it are.
+/// A viewer line laid out for drawing: its number, characters and match
+/// positions.
 pub(super) type LaidOut = (usize, Vec<char>, Vec<(usize, usize)>);
 
 /// A line of image characters, one span per run of the same colour.
 pub(super) fn colored_spans(text: &str, colors: &[ratatui::style::Color], backgrounds: Option<&[ratatui::style::Color]>) -> Vec<Span<'static>> {
-    // A run has to agree on both colours, so a background breaks one wherever
-    // either changes. Since the background is derived from the same pixel, that
-    // is the same place the foreground already broke.
+    // A run must share both colours, so a background change breaks it. The
+    // background comes from the same pixel, so it breaks where the foreground
+    // already does.
     let paint = |(fg, bg): (ratatui::style::Color, Option<ratatui::style::Color>)| match bg {
         Some(bg) => Style::new().fg(fg).bg(bg),
         None => Style::new().fg(fg),
@@ -39,14 +39,14 @@ pub(super) fn colored_spans(text: &str, colors: &[ratatui::style::Color], backgr
     spans
 }
 
-/// Visual column of a character index, with tabs expanded the way the editor
-/// draws them.
+/// Visual column of a character index, with tabs expanded as the editor draws
+/// them.
 pub(super) fn visual_column(line: &str, char_col: usize) -> usize {
     line.chars().take(char_col).map(|c| if c == '\t' { tab_width() } else { 1 }).sum()
 }
 
-/// Merge `extra` into the styles covering visual columns [from, to), splitting
-/// spans at the boundaries so the syntax colours survive underneath.
+/// Merge `extra` into the styles over visual columns [from, to), splitting
+/// spans at the edges so syntax colours survive underneath.
 pub(super) fn overlay_range(spans: Vec<Span<'static>>, from: usize, to: usize, extra: Style) -> Vec<Span<'static>> {
     if from >= to {
         return spans;
@@ -79,10 +79,9 @@ pub(super) fn overlay_range(spans: Vec<Span<'static>>, from: usize, to: usize, e
 }
 
 /// Drop the first `columns` display columns of a line, for horizontal
-/// scrolling. Paragraph::scroll would do it, but it takes a u16: on a
-/// minified file, whose lines run past 65,535 columns, the offset wrapped
-/// round and the view jumped back to the start. A wide character cut in two
-/// leaves a space where its second half was.
+/// scrolling. Paragraph::scroll takes a u16, so on a minified file with lines
+/// past 65,535 columns the offset wrapped and the view jumped back. A wide
+/// character cut in half leaves a space.
 pub(super) fn skip_columns(spans: Vec<Span<'static>>, columns: usize) -> Vec<Span<'static>> {
     if columns == 0 {
         return spans;
@@ -115,7 +114,7 @@ pub(super) fn skip_columns(spans: Vec<Span<'static>>, columns: usize) -> Vec<Spa
     result
 }
 
-/// Draw the cursor cell, padding out to it when it sits past end-of-line.
+/// Draw the cursor cell, padding out to it past the end of the line.
 pub(super) fn place_cursor(mut spans: Vec<Span<'static>>, column: usize, style: Style) -> Vec<Span<'static>> {
     let total: usize = spans.iter().map(|span| span.content.chars().count()).sum();
     if column < total {

@@ -27,7 +27,7 @@ fn a_copy_reports_every_file_and_every_byte() {
 
     started.sort();
     assert_eq!(started, ["big.bin", "small.bin"]);
-    // What the bar counts has to reach what the counting pass promised.
+    // The bar must reach the counting pass's total.
     assert_eq!(bytes, measure(&[(source, dest, true)]));
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -40,7 +40,7 @@ fn a_cancelled_overwrite_leaves_the_old_file_alone() {
     fs::write(&source, vec![7u8; COPY_CHUNK as usize * 3]).unwrap();
     fs::write(&dest, b"the file that was already here").unwrap();
 
-    // Stop after the first chunk, the way Esc does partway through.
+    // Stop after the first chunk, as Esc does partway.
     let mut chunks = 0;
     {
         let mut report = |step: Step<'_>| {
@@ -54,7 +54,7 @@ fn a_cancelled_overwrite_leaves_the_old_file_alone() {
 
     // Untouched: not truncated, not removed, still the original bytes.
     assert_eq!(fs::read(&dest).unwrap(), b"the file that was already here");
-    // And nothing of ours left lying beside it.
+    // And no temporary file left beside it.
     let strays: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).filter(|n| n.to_string_lossy().contains("fm84-")).collect();
     assert!(strays.is_empty(), "left behind {strays:?}");
 
@@ -84,7 +84,7 @@ fn cancelling_clears_the_half_written_file() {
     let dest = dir.join("copy.bin");
     fs::write(&source, vec![7u8; COPY_CHUNK as usize * 3]).unwrap();
 
-    // Stop after the first chunk, the way Esc does partway through.
+    // Stop after the first chunk, as Esc does partway.
     let mut chunks = 0;
     {
         let mut report = |step: Step<'_>| {
@@ -95,16 +95,16 @@ fn cancelling_clears_the_half_written_file() {
         };
         assert_eq!(copy_path(source, dest.clone(), false, &mut report).unwrap(), Transfer::Cancelled);
     }
-    // A fragment left behind would sit there looking like a finished copy.
+    // A leftover fragment would look like a finished copy.
     assert!(!dest.exists());
-    // Nor is the temporary it was written into.
+    // Nor is the temporary it was written to.
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "a temporary was left behind");
     fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Until the last byte is in, a new copy is not under its own name: fm84
-/// quit or killed partway would otherwise leave half a file passing for
-/// a whole one.
+/// quitting or killed partway would otherwise leave half a file passing for a
+/// whole one.
 #[test]
 fn a_copy_under_way_is_not_under_its_own_name() {
     let dir = scratch("copy-temp");
@@ -128,8 +128,8 @@ fn a_copy_under_way_is_not_under_its_own_name() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A copy keeps the times of what it came from, files and directories
-/// alike. A move across filesystems copies through the same code.
+/// A copy keeps its source's times, for files and directories. A move across
+/// filesystems uses the same code.
 #[test]
 fn a_copy_keeps_its_times() {
     let dir = scratch("copy-times");
@@ -150,7 +150,7 @@ fn a_copy_keeps_its_times() {
     assert_eq!(copy_path(source.clone(), copied.clone(), true, &mut report).unwrap(), Transfer::Done);
     let modified = |path: &Path| fs::metadata(path).unwrap().modified().unwrap();
     assert_eq!(modified(&copied.join("sub").join("old.txt")), then);
-    // Directories only where the platform lets them be opened to set it.
+    // Directories only where the platform can open them to set it.
     if modified(&source.join("sub")) == then {
         assert_eq!(modified(&copied.join("sub")), then);
         assert_eq!(modified(&copied), then);
@@ -176,7 +176,7 @@ fn a_skipped_pipe_leaves_the_rest_of_the_copy_whole() {
     assert_eq!(fs::read_to_string(dest.join("sub").join("b.txt")).unwrap(), "b");
     assert!(!path_exists(&dest.join("pipe")));
 
-    // Abort ends it with the error, as a failure always did before.
+    // Abort ends it with the error, as a failure always did.
     let mut progress = Answering::new(Reply::Abort);
     assert!(copy_path(tree, dir.join("aborted"), true, &mut progress).is_err());
     fs::remove_dir_all(&dir).unwrap();
@@ -191,7 +191,7 @@ fn a_retry_tries_the_same_entry_again() {
             true
         }
         fn failed(&mut self, _path: &Path, _error: &Error) -> Reply {
-            // What the user would do between seeing the error and pressing R.
+            // What the user would fix between seeing the error and pressing R.
             unlock(&self.0);
             self.1 += 1;
             Reply::Retry
@@ -268,7 +268,7 @@ fn a_copy_keeps_its_permissions() {
     set(&source.join("script"), 0o755);
     fs::write(source.join("secret"), "x").unwrap();
     set(&source.join("secret"), 0o600);
-    // Read-only, so its files have to be copied in before it gets its mode.
+    // Read-only, so its files must be copied in before it gets its mode.
     set(&source, 0o555);
 
     let dest = dir.join("dst");
@@ -304,7 +304,7 @@ fn a_directory_will_not_be_copied_into_itself() {
     fs::create_dir(&source).unwrap();
     fs::write(source.join("f.bin"), vec![1u8; 32]).unwrap();
 
-    // Straight into itself, and deeper inside itself.
+    // Into itself, and deeper inside itself.
     assert!(copies_into_itself(&source, &source.join("sub")));
     assert!(copies_into_itself(&source, &source.join("a").join("b")));
 
@@ -326,13 +326,13 @@ fn a_link_into_the_source_is_caught_and_a_link_source_is_not() {
     let source = dir.join("sub");
     fs::create_dir(&source).unwrap();
 
-    // A destination that reaches the source through a link is still inside.
+    // A destination reaching the source through a link is still inside.
     let link = dir.join("link");
     std::os::unix::fs::symlink(&source, &link).unwrap();
     assert!(copies_into_itself(&source, &link.join("copy")));
 
-    // A link is recreated rather than walked, so it cannot recurse and is
-    // not refused - even pointing at the directory it is copied into.
+    // A link is recreated, not walked, so it cannot recurse and is not refused,
+    // even when pointing at the directory it is copied into.
     assert!(!copies_into_itself(&link, &source.join("copy")));
 
     fs::remove_dir_all(&dir).unwrap();
@@ -387,10 +387,9 @@ fn overwriting_a_read_only_file_replaces_it() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A name of emoji near the filesystem's limit of 255 bytes still copies.
-/// The temporary beside it was cut to 64 characters, which in four-byte
-/// emoji is 256 bytes, and with its prefix and suffix it was too long a name
-/// to make.
+/// An emoji name near the 255-byte limit still copies. The temporary beside it
+/// was cut to 64 characters, which as four-byte emoji is 256 bytes, and with
+/// its prefix and suffix was too long a name.
 #[test]
 fn a_long_name_of_wide_characters_still_copies() {
     let dir = scratch("emoji-name");
@@ -402,9 +401,8 @@ fn a_long_name_of_wide_characters_still_copies() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The name a copy kept beside the file in its way is given: numbered
-/// before the ending - all of an archive's double one - and on past the
-/// numbers already taken.
+/// The name given to a copy kept beside a file in its way: numbered before the
+/// ending - all of an archive's double one - and past numbers already taken.
 #[test]
 fn a_free_name_is_numbered_before_its_ending() {
     let dir = scratch("free-name");
@@ -420,9 +418,9 @@ fn a_free_name_is_numbered_before_its_ending() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Keep both writes the new one beside what is in the way, which is left
-/// as it was: a file, a link, files merged into a directory, and a move -
-/// whose source then goes.
+/// Keep both writes the new one beside what is in the way, which stays as it
+/// was: a file, a link, files merged into a directory, and a move - whose
+/// source is then removed.
 #[test]
 fn keep_both_writes_beside_what_is_in_the_way() {
     let dir = scratch("keep-both");
@@ -450,7 +448,7 @@ fn keep_both_writes_beside_what_is_in_the_way() {
         assert_eq!(fs::read_to_string(onto.join("link")).unwrap(), "a file");
     }
 
-    // A third time: on past the number taken.
+    // A third time: past the taken number.
     move_path(from.join("a.txt"), onto.join("a.txt"), &mut keeping).unwrap();
     assert_eq!(fs::read_to_string(onto.join("a (3).txt")).unwrap(), "new");
     assert!(!from.join("a.txt").exists());

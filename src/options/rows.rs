@@ -1,4 +1,4 @@
-//! The rows of F11, and what each shows of the options and changes in them.
+//! F11's rows: what each shows and changes.
 
 use super::*;
 
@@ -172,7 +172,7 @@ impl OptionRow {
         }
     }
 
-    /// The heading this row opens, when it is the first of its group.
+    /// The heading this row starts, if it is the first in its group.
     pub fn section(self) -> Option<&'static str> {
         match self {
             OptionRow::ShowHidden => Some(t!("Panels")),
@@ -183,13 +183,13 @@ impl OptionRow {
         }
     }
 
-    /// True for a row edited by typing rather than by stepping through values.
+    /// True for a row edited by typing, not by stepping.
     pub fn is_text(self) -> bool {
         matches!(self, OptionRow::Terminal | OptionRow::Editor)
     }
 
-    /// Whether changing this row changes what the panels hold, rather than
-    /// only how they are drawn. The sizes are written out as the rows load.
+    /// Whether changing this row changes the panels' contents, not just their
+    /// drawing. Sizes are formatted when rows load.
     pub fn affects_listing(self) -> bool {
         matches!(
             self,
@@ -250,7 +250,7 @@ impl Options {
             OptionRow::Editor => self.editor.clone(),
             OptionRow::RememberDirs => on_off(self.remember_dirs),
             OptionRow::PreviewOnStart => on_off(self.preview_on_start),
-            // Each in its own words; Automatic says which it came to.
+            // Each in its own words; Automatic says what it chose.
             OptionRow::Language => match self.language {
                 Some(language) => language.label().to_string(),
                 None => t!("Automatic ({language})", language = crate::i18n::detect().label()),
@@ -302,7 +302,7 @@ impl Options {
                 0 => t!("Off").to_string(),
                 width => width.to_string(),
             },
-            // Shown as it is drawn, both ways.
+            // Shown as drawn, both ways.
             OptionRow::ScrollBars => {
                 let (down, along) = self.scroll_bar.thumbs();
                 format!("{} {down}{along}", self.scroll_bar.label())
@@ -319,7 +319,7 @@ impl Options {
         }
     }
 
-    /// The text a text row holds, for typing into.
+    /// A text row's text, for typing into.
     pub fn text(&self, row: OptionRow) -> &str {
         match row {
             OptionRow::Editor => &self.editor,
@@ -335,8 +335,8 @@ impl Options {
         }
     }
 
-    /// Step a row to its next value, or its previous one. A text row does not
-    /// step; it is typed into instead.
+    /// Step a row to its next or previous value. Text rows are typed into
+    /// instead.
     pub fn cycle(&mut self, row: OptionRow, forward: bool) {
         fn step<T: Copy + PartialEq>(values: &[T], current: T, forward: bool) -> T {
             let Some(index) = values.iter().position(|&value| value == current) else {

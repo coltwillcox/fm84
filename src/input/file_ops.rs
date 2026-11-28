@@ -1,4 +1,4 @@
-//! The dialogs that change files - rename, create, copy, move, link, delete -
+//! The dialogs that change files (rename, create, copy, move, link, delete),
 //! and Shift+F3, which picks two files to compare.
 
 use super::*;
@@ -6,8 +6,8 @@ use crate::app::{LockForm, LockItem, PACK_LEVEL_ROW, PACK_MOVE_ROW, PACK_NAME_RO
 use crate::fs_ops::PackFormat;
 use std::ffi::{OsStr, OsString};
 
-/// F2 on the entry under the cursor, typed into in place of its name - or,
-/// with a selection, on every name selected at once, by a pattern.
+/// F2 on the entry under the cursor, typed over its name - or, with a
+/// selection, every selected name at once, by a pattern.
 pub(super) fn open_rename(app_state: &mut AppState) {
     if app_state.refuse_in_archive(app_state.active_side) {
         return;
@@ -24,12 +24,13 @@ pub(super) fn open_rename(app_state: &mut AppState) {
         return;
     };
 
-    // Don't rename the parent entry - ".." resolves to the parent directory itself.
+    // Never rename the parent entry - ".." resolves to the parent directory
+    // itself.
     if item.is_parent() {
         return;
     }
 
-    // Under Ctrl+B, the file's own name: it is renamed where it is.
+    // Under Ctrl+B, the file's own name: renamed in place.
     let mut input = TextInput::new();
     input.set(item.leaf().to_string());
     app_state.dialog = Some(Dialog::Rename(input));
@@ -37,7 +38,7 @@ pub(super) fn open_rename(app_state: &mut AppState) {
 
 /// One dialog serves both: F7 makes a directory, Shift+F4 an empty file.
 pub(super) fn toggle_create(app_state: &mut AppState, is_dir: bool) {
-    // The same key closes it again; the other one switches what is being made.
+    // The same key closes it; the other switches what is being made.
     if matches!(app_state.dialog, Some(Dialog::Create { is_dir: making, .. }) if making == is_dir) {
         app_state.dialog = None;
         return;
@@ -70,11 +71,12 @@ pub(super) fn handle_rename(app_state: &mut AppState) {
     }
 
     let new_name = input.text;
-    // The field opened on the name as shown, which for a name that is not
-    // valid UTF-8 is not the name itself. Left as it was, it would rename
-    // the file to its own lossy reading.
-    // Nothing to rename to: treat it as a cancel, the way F7 treats an empty
-    // name. Composing it would point at the parent directory instead.
+    // The field opened on the shown name, which for a non-UTF-8 name is not the
+    // name itself. Left unchanged, it would rename the file to its own lossy
+    // reading.
+    //
+    // An empty name is a cancel, as F7 treats one. Joining it would point at
+    // the parent directory instead.
     if new_name == item.leaf() || new_name.is_empty() {
         return;
     }
@@ -84,15 +86,15 @@ pub(super) fn handle_rename(app_state: &mut AppState) {
         return;
     }
 
-    // In the directory the file is in, which under Ctrl+B can be one below.
+    // In the file's directory, which under Ctrl+B can be a subdirectory.
     let original_path = item.path_in(parent_path);
     let new_path = original_path.with_file_name(&new_name);
     let landing = Path::new(&item.name_os).with_file_name(&new_name);
 
-    // rename() replaces the destination without a word. Equal paths mean the
-    // name was left alone, which is a no-op rather than a collision - and so
-    // does the same entry under another case, which on a case-insensitive
-    // filesystem is how "readme" becomes "README".
+    // rename() silently replaces the destination. Equal paths mean the name was
+    // unchanged, a no-op rather than a clash - as is the same entry in another
+    // case, which on a case-insensitive filesystem is how "readme" becomes
+    // "README".
     if new_path != original_path && path_exists(&new_path) && !is_same_entry(&original_path, &new_path) {
         app_state.display_error(t!("Already exists: {name}", name = new_name));
         return;
@@ -100,7 +102,8 @@ pub(super) fn handle_rename(app_state: &mut AppState) {
 
     match rename_path(original_path.clone(), new_path.clone()) {
         Ok(_) => {
-            // A directory's size is kept by its path, which just changed.
+            // A directory's cached size is keyed by its path, which just
+            // changed.
             if let Some(size) = app_state.dir_sizes.remove(&original_path) {
                 app_state.dir_sizes.insert(new_path.clone(), size);
             }
@@ -112,9 +115,9 @@ pub(super) fn handle_rename(app_state: &mut AppState) {
     }
 }
 
-/// F8 or Delete, to the trash unless F11 says otherwise, and Shift+F8 or
-/// Shift+Delete for good. That one always asks first, whatever Confirm delete
-/// is set to: there is no getting it back.
+/// F8 or Delete trash unless F11 says otherwise; Shift+F8 or Shift+Delete
+/// delete for good, always asking first, whatever Confirm delete says: there is
+/// no undo.
 pub(super) fn open_delete(app_state: &mut AppState, permanently: bool) {
     let items = chosen_items(app_state);
     if items.is_empty() {
@@ -125,8 +128,8 @@ pub(super) fn open_delete(app_state: &mut AppState, permanently: bool) {
         app_state.dialog = Some(Dialog::Delete { items, to_trash: false });
         return;
     }
-    // Inside an archive there is no trash to go to, and no getting it back:
-    // always asked, as Shift+F8 is.
+    // Inside an archive there is no trash and no undo: always asked, like
+    // Shift+F8.
     match app_state.archive_to_write(app_state.active_side) {
         Err(()) => return,
         Ok(Some(_)) => {
@@ -143,8 +146,8 @@ pub(super) fn open_delete(app_state: &mut AppState, permanently: bool) {
 }
 
 pub(super) fn handle_delete_confirm(app_state: &mut AppState) {
-    // The removals, the panel reload and the selections are all handled by the
-    // job as it finishes, the same as a copy or a move.
+    // The job handles the removals, panel reload and selections as it finishes,
+    // as for a copy or move.
     if let Some(Dialog::Delete { items, to_trash }) = app_state.dialog.take() {
         if app_state.panel_in_trash(app_state.active_side) {
             app_state.purge_from_trash(items);
@@ -170,7 +173,7 @@ pub(super) fn handle_create_confirm(app_state: &mut AppState) {
         return;
     }
 
-    // Made in the directory on show, not in one named by the path typed.
+    // Made in the shown directory, not one named by the typed path.
     if !is_plain_name(&name) {
         app_state.display_error(t!("Not a plain file name: {name}", name));
         return;
@@ -202,28 +205,28 @@ pub(super) fn handle_create_confirm(app_state: &mut AppState) {
     }
 }
 
-/// F5 or F6: copy or move what is chosen, to where the dialog is told. For a
-/// single file it opens on that file's path in the other panel, ready to be
-/// given another name; for anything else - several entries, or a directory -
-/// on the other panel's directory. Enter alone does what it always did. With
-/// Confirm copy and move off there is no dialog, and it goes straight there.
+/// F5 or F6: copy or move the selection where the dialog says. For a single
+/// file it opens on that file's path in the other panel, ready to rename; for
+/// anything else - several entries, or a directory - on the other panel's
+/// directory. Enter alone does the usual. With Confirm copy and move off there
+/// is no dialog; it goes straight there.
 pub(super) fn open_transfer(app_state: &mut AppState, is_copy: bool) {
     let sources = chosen_items(app_state);
     if sources.is_empty() {
         return;
     }
-    // F6 in the trash puts back where it came from.
+    // F6 in the trash restores to the original place.
     if !is_copy && app_state.panel_in_trash(app_state.active_side) {
         return app_state.restore_from_trash(sources);
     }
-    // Out of an archive is a copy; a move would take entries out of it.
+    // Out of an archive is a copy; a move would remove entries from it.
     if !is_copy && app_state.refuse_in_archive(app_state.active_side) {
         return;
     }
-    // Where the other panel is going, should it be on its way somewhere.
+    // Where the other panel is heading, if it is on its way somewhere.
     let other = app_state.panel_dir(!app_state.active_side);
-    // F5 on the first of a file's pieces joins them, into the file they
-    // were cut from - not out of an archive, where they are not on the disk.
+    // F5 on a file's first piece joins them into the original file - not out of
+    // an archive, where they are not on disk.
     let joined = match &sources[..] {
         [(file, false)] if is_copy && app_state.panel_archive(app_state.active_side).is_none() && crate::fs_ops::pieces_of(file).is_some() => crate::fs_ops::whole_of(file),
         _ => None,
@@ -241,8 +244,8 @@ pub(super) fn open_transfer(app_state: &mut AppState, is_copy: bool) {
         _ => (other, true),
     };
     let join = joined.is_some();
-    // A directory gets a separator on the end, which says it is one and
-    // leaves the cursor where a name would be typed.
+    // A directory gets a trailing separator, marking it as one and leaving the
+    // cursor where a name would be typed.
     let mut opened_with = default.to_string_lossy().into_owned();
     if into_dir && !opened_with.ends_with(std::path::is_separator) {
         opened_with.push(std::path::MAIN_SEPARATOR);
@@ -267,9 +270,9 @@ pub(super) fn handle_transfer_confirm(app_state: &mut AppState) {
     else {
         return;
     };
-    // As it opened: the file to exactly that path - so one in the way is
-    // asked about, or refused if it is a directory, as F5 always did - and
-    // anything else into that directory.
+    // Unchanged: a file to exactly that path - so a clash there is asked about,
+    // or refused for a directory, as F5 always did - and anything else into
+    // that directory.
     if input.text == opened_with {
         match &sources[..] {
             [(file, false)] if !opened_with.ends_with(std::path::is_separator) => submit_transfer(app_state, vec![(file.clone(), default, false)], is_copy),
@@ -277,7 +280,7 @@ pub(super) fn handle_transfer_confirm(app_state: &mut AppState) {
         }
         return;
     }
-    // Nothing to copy to: taken as a cancel, as an empty name is by F2 and F7.
+    // An empty destination is a cancel, as an empty name is for F2 and F7.
     if input.text.trim().is_empty() {
         return;
     }
@@ -288,8 +291,8 @@ pub(super) fn handle_transfer_confirm(app_state: &mut AppState) {
 
 /// Copy or move `sources` to `destination`, read as transfer_targets reads it.
 fn go_transfer(app_state: &mut AppState, sources: &[(PathBuf, bool)], destination: &Path, names_dir: bool, is_copy: bool) {
-    // Into an archive: the other panel inside one, or a path typed through
-    // one. Asked of the disk, as transfer_targets asks it.
+    // Into an archive: the other panel inside one, or a path typed through one.
+    // Checked on disk, as transfer_targets checks it.
     if let Some(located) = crate::archive::locate(destination) {
         return into_archive(app_state, sources, located, names_dir, is_copy);
     }
@@ -299,17 +302,16 @@ fn go_transfer(app_state: &mut AppState, sources: &[(PathBuf, bool)], destinatio
     }
 }
 
-/// Start a confirmed copy or move. Every destination is checked before
-/// anything is written, for what no answer could make safe - an item onto
-/// itself, a directory into itself, a file and a directory in each other's
-/// place - since bailing out partway would leave some items done and the rest
-/// not. Files already there go by F11's "When destination exists": asked
-/// about one at a time as the job reaches them, written over, or - for Refuse
-/// - the whole job refused before it starts.
+/// Start a confirmed copy or move. Every destination is checked before writing
+/// for what no answer could make safe - an item onto itself, a directory into
+/// itself, a file and a directory in each other's place - since bailing out
+/// midway would leave some items done and others not. Existing files follow
+/// F11's "When destination exists": asked one at a time as the job reaches
+/// them, overwritten, or - for Refuse - the whole job refused upfront.
 fn submit_transfer(app_state: &mut AppState, items: Vec<(PathBuf, PathBuf, bool)>, is_copy: bool) {
-    // Into an archive, whichever way the destination was arrived at: a
-    // single file to a name there, as F5 opens on. Not one onto an archive
-    // of the same name, which is a file like any other to write over.
+    // Into an archive, however the destination was reached: a single file to a
+    // name there, as F5 opens on. Not one onto a same-named archive, which is a
+    // file like any other to overwrite.
     if let [(source, dest, is_dir)] = &items[..]
         && let Some(located) = crate::archive::locate(dest)
         && !located.inner.as_os_str().is_empty()
@@ -330,8 +332,7 @@ fn submit_transfer(app_state: &mut AppState, items: Vec<(PathBuf, PathBuf, bool)
             return;
         }
     };
-    // The work itself, the panel reload and the selections are all handled
-    // by the job as it finishes.
+    // The job handles the work, panel reload and selections as it finishes.
     match app_state.options.on_existing {
         OnExisting::Refuse if !taken.is_empty() => app_state.display_error(t!("Destination already exists: {path}", path = taken[0].display())),
         OnExisting::Overwrite => app_state.start_transfer(items, is_copy, Clashes::ReplaceAll),
@@ -340,13 +341,12 @@ fn submit_transfer(app_state: &mut AppState, items: Vec<(PathBuf, PathBuf, bool)
     }
 }
 
-/// F5 or F6 into an archive: each source into the directory the path
-/// names there under its own name, or a single file to a name of its own.
-/// What no answer could make safe is refused before anything is written -
-/// the archive into itself, a file and a directory in each other's place -
-/// and names it already has go by F11's "When destination exists", asked
-/// about one at a time as the job reaches them. Moved, what went in is
-/// taken off the disk once the archive is written.
+/// F5 or F6 into an archive: each source into the directory the path names
+/// there under its own name, or a single file under a new name. What no answer
+/// could make safe is refused before writing - the archive into itself, a file
+/// and a directory in each other's place - and existing names follow F11's
+/// "When destination exists", asked one at a time as the job reaches them.
+/// Moved sources are removed from disk once the archive is written.
 fn into_archive(app_state: &mut AppState, sources: &[(PathBuf, bool)], located: crate::archive::Located, names_dir: bool, is_copy: bool) {
     use crate::archive::EntryKind;
     if app_state.panel_archive(app_state.active_side).is_some() {
@@ -358,7 +358,7 @@ fn into_archive(app_state: &mut AppState, sources: &[(PathBuf, bool)], located: 
     }
     let index = match crate::archive::index(&archive) {
         Ok(index) => index,
-        // Its names locked: its password, and in once it is given.
+        // Its names encrypted: ask its password, and proceed once given.
         Err(error) if crate::archive::locked(&error).is_some() => {
             let (sources, wrong) = (sources.to_vec(), crate::archive::locked(&error).is_some_and(|locked| locked.wrong));
             let located = crate::archive::Located { archive: archive.clone(), inner };
@@ -405,10 +405,10 @@ fn into_archive(app_state: &mut AppState, sources: &[(PathBuf, bool)], located: 
     app_state.start_repack(archive, edits, !is_copy, clashes, None);
 }
 
-/// F5 from a panel inside an archive: copy the entries out. What no answer
-/// could make safe is refused before anything is written, as for a copy - a
-/// file and a directory in each other's place - going by what the archive
-/// says each entry is, since none of them is on the disk to be asked.
+/// F5 from a panel inside an archive: extract the entries. What no answer could
+/// make safe is refused before writing, as for a copy - a file and a directory
+/// in each other's place - judged by the archive's own entry kinds, since none
+/// is on disk to check.
 fn submit_extract(app_state: &mut AppState, archive: PathBuf, items: Vec<(PathBuf, PathBuf, bool)>) {
     let mut taken = Vec::new();
     let mut extracting = Vec::new();
@@ -433,10 +433,9 @@ fn submit_extract(app_state: &mut AppState, archive: PathBuf, items: Vec<(PathBu
     }
 }
 
-/// Alt+F9: the whole of an archive - the one under the cursor, or the one
-/// the panel is inside - extracted to where the dialog is told, opening on
-/// the other panel's directory. Without the dialog, when F11 turns off
-/// confirming copies, straight there.
+/// Alt+F9: extract a whole archive - the one under the cursor, or the one the
+/// panel is inside - where the dialog says, starting at the other panel's
+/// directory. With F11's copy confirmation off, straight there.
 pub(super) fn open_extract_all(app_state: &mut AppState) {
     let side = app_state.active_side;
     let archive = match app_state.panel_archive(side) {
@@ -469,9 +468,8 @@ pub(super) fn open_extract_all(app_state: &mut AppState) {
     });
 }
 
-/// Enter on the extract dialog. A path that is not absolute is from the
-/// directory the panel is in - for one inside an archive, the directory the
-/// archive is in.
+/// Enter on the extract dialog. A relative path is from the panel's directory -
+/// for one inside an archive, the archive's directory.
 pub(super) fn handle_extract_confirm(app_state: &mut AppState) {
     let Some(Dialog::Extract { archive, input, default, opened_with }) = app_state.dialog.take() else {
         return;
@@ -483,9 +481,9 @@ pub(super) fn handle_extract_confirm(app_state: &mut AppState) {
     go_extract_all(app_state, archive, &destination);
 }
 
-/// Everything in `archive`, into `destination`, which has to be there. Each
-/// file in the way is asked about as the job reaches it, or written over as
-/// F11 says: the archive is not read here, so nothing can be checked ahead.
+/// Extract all of `archive` into the existing `destination`. Each clash is
+/// asked about as the job reaches it, or overwritten per F11: the archive is
+/// not read here, so nothing can be checked in advance.
 fn go_extract_all(app_state: &mut AppState, archive: PathBuf, destination: &Path) {
     if crate::archive::locate(destination).is_some() {
         return app_state.display_error(read_only().to_string());
@@ -501,10 +499,10 @@ fn go_extract_all(app_state: &mut AppState, archive: PathBuf, destination: &Path
     app_state.start_extract(archive, vec![(PathBuf::new(), destination.to_path_buf())], clashes, None);
 }
 
-/// Alt+P: pack what is chosen into an archive, asking where - opening on the
-/// other panel's directory with a name from what is packed: a file's without
-/// its ending, a directory's, or for several the name of the directory they
-/// are in. A zip unless Tab says otherwise, as hard as last time.
+/// Alt+P: pack the selection into an archive, asking where - starting at the
+/// other panel's directory with a name from the sources: a file's without its
+/// ending, a directory's, or for several their directory's name. A zip unless
+/// Tab says otherwise, at last time's level.
 pub(super) fn open_pack(app_state: &mut AppState) {
     let side = app_state.active_side;
     if app_state.panel_archive(side).is_some() {
@@ -537,9 +535,9 @@ pub(super) fn open_pack(app_state: &mut AppState) {
     })));
 }
 
-/// The name an archive of `sources` is given, before its ending: a file's
-/// without its ending, a directory's, or for several the name of `dir`, the
-/// one they are in. Its bytes as they are, a name that is not UTF-8 included.
+/// The base name for an archive of `sources`, before its ending: a file's
+/// without its ending, a directory's, or for several the name of `dir`, their
+/// directory. In its own bytes.
 fn pack_base(sources: &[(PathBuf, bool)], dir: &Path) -> OsString {
     let base = match sources {
         [(path, true)] => path.file_name(),
@@ -556,9 +554,8 @@ fn with_ending(base: &OsStr, ending: &str) -> OsString {
     name
 }
 
-/// The name typed for the archive, as the filesystem is to have it: while
-/// it starts with `base` as the field showed it, a name that is not UTF-8,
-/// with `base`'s own bytes there.
+/// The typed archive name, with a non-UTF-8 `base`'s own bytes in place of
+/// how the field showed it.
 fn typed_name(name: &str, base: &OsStr) -> OsString {
     match name.strip_prefix(&*base.to_string_lossy()) {
         Some(rest) if base.to_str().is_none() => with_ending(base, rest),
@@ -566,7 +563,7 @@ fn typed_name(name: &str, base: &OsStr) -> OsString {
     }
 }
 
-/// Tab on the pack dialog: the next format, by the ending of the name.
+/// Tab on the pack dialog: the next format, by the name's ending.
 pub(super) fn cycle_pack_format(app_state: &mut AppState) {
     let Some(Dialog::Pack(form)) = &mut app_state.dialog else {
         return;
@@ -574,7 +571,7 @@ pub(super) fn cycle_pack_format(app_state: &mut AppState) {
     form.input.set(next_pack_format(&form.input.text));
 }
 
-/// Up or Down on the pack dialog: the row before or after, going round.
+/// Up or Down on the pack dialog: the previous or next row, wrapping.
 pub(super) fn move_pack_focus(app_state: &mut AppState, forward: bool) {
     let Some(Dialog::Pack(form)) = &mut app_state.dialog else {
         return;
@@ -582,10 +579,9 @@ pub(super) fn move_pack_focus(app_state: &mut AppState, forward: bool) {
     form.focus = if forward { (form.focus + 1) % PACK_ROWS } else { (form.focus + PACK_ROWS - 1) % PACK_ROWS };
 }
 
-/// Space, Left or Right on one of the pack dialog's options: the level the
-/// way the arrow points, or the switch turned over. One for each puts
-/// `*` in place of the name, which each is then named in place of, and
-/// takes it back to the name when it is turned off.
+/// Space, Left or Right on a pack option: the level in the arrow's direction,
+/// or the toggle flipped. One-for-each replaces the name with `*`, which each
+/// archive is then named in place of, and restores the name when turned off.
 pub(super) fn change_pack_option(app_state: &mut AppState, forward: bool) {
     let Some(Dialog::Pack(form)) = &mut app_state.dialog else {
         return;
@@ -604,17 +600,16 @@ pub(super) fn change_pack_option(app_state: &mut AppState, forward: bool) {
     }
 }
 
-/// `name` with the ending of the format after the one it has - longest
-/// ending first, so `.tar.gz` is not taken for `.gz` on a `.tar` - or a zip's
-/// for one with none.
+/// `name` with the next format's ending - longest ending first, so `.tar.gz` is
+/// not taken for `.gz` on a `.tar` - or a zip's for a name without one.
 pub(super) fn next_pack_format(name: &str) -> String {
-    // The front of the name with `ending` taken off it, in any case.
+    // The name minus `ending`, in any case.
     let without = |ending: &str| {
         let at = name.len().checked_sub(ending.len())?;
         (name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(ending)).then(|| &name[..at])
     };
-    // Each format's ending, and the short ones that name it as well -
-    // `.tgz` is a `.tar.gz` - with where it is in the round.
+    // Each format's ending, plus the short ones naming it too - `.tgz` is a
+    // `.tar.gz` - with its position in the cycle.
     let short = [(".tgz", PackFormat::TarGz), (".txz", PackFormat::TarXz), (".tbz2", PackFormat::TarBz2), (".tbz", PackFormat::TarBz2), (".tzst", PackFormat::TarZst)];
     let place = |format: PackFormat| PackFormat::ALL.iter().position(|known| *known == format).expect("every format is in the round");
     let mut known: Vec<(usize, &str)> = PackFormat::ALL.iter().map(|&format| (place(format), format.extension())).chain(short.iter().map(|&(ending, format)| (place(format), ending))).collect();
@@ -625,12 +620,11 @@ pub(super) fn next_pack_format(name: &str) -> String {
     }
 }
 
-/// Enter on the pack dialog. A name that is not absolute is from the
-/// active panel's directory. One for each, the name is only where they go
-/// and in what: each archive is named after what is in it, numbered when
-/// two would have the same name. What is already there is written over only
-/// when F11 says to overwrite: one archive in place of another is not asked
-/// about a file at a time, as a copy is.
+/// Enter on the pack dialog. A relative name is from the active panel's
+/// directory. With one-for-each, the name only gives the destination and
+/// format: each archive is named after its content, numbered on clashes. An
+/// existing archive is overwritten only when F11 says to overwrite: one archive
+/// replacing another is not asked file by file, as a copy is.
 pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
     let Some(Dialog::Pack(form)) = app_state.dialog.take() else {
         return;
@@ -652,7 +646,7 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
     if input.text.trim().is_empty() {
         return;
     }
-    // Still in the directory it opened in: there, as the filesystem has it.
+    // Still the directory it opened in: use its real path.
     let typed = match input.text.strip_prefix(&dir_shown).and_then(|rest| rest.strip_prefix(std::path::is_separator)) {
         Some(name) if !name.is_empty() && !name.contains(std::path::is_separator) => opened_in.join(typed_name(name, &base)),
         _ => typed_path(&input.text, &app_state.panel_dir(app_state.active_side)),
@@ -667,9 +661,9 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
         Some(dir) => return app_state.display_error(t!("No such directory: {path}", path = dir.display())),
         None => return app_state.display_error(t!("Cannot pack into {path}", path = typed.display())),
     };
-    // A password, typed the same twice, for what can hold one.
+    // A password, typed twice the same, for formats that support one.
     let password = match password.text.as_str() {
-        // Typed only the second time, as much a mistake as two that differ.
+        // Typed only the second time: as much a mistake as two that differ.
         "" if !again.text.is_empty() => return app_state.display_error(t!("The two passwords are not the same").to_string()),
         "" => None,
         _ if !matches!(format, PackFormat::Zip | PackFormat::SevenZ) => return app_state.display_error(t!("Only a .zip or a .7z can have a password").to_string()),
@@ -694,7 +688,7 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
     for (sources, dest) in wanted {
         let taken = |candidate: &Path| path_exists(candidate) || archives.iter().any(|archive| archive.dest == candidate);
         let (dest, replacing) = match dest.symlink_metadata() {
-            // Two of what is packed with one name: the second numbered.
+            // Two sources with one name: the second numbered.
             _ if archives.iter().any(|archive| archive.dest == dest) => (crate::fs_ops::free_name_among(&dest, taken), false),
             Ok(metadata) if metadata.is_dir() => return app_state.display_error(t!("{path} is a directory", path = dest.display())),
             Ok(_) if app_state.options.on_existing == OnExisting::Overwrite => (dest, true),
@@ -703,14 +697,14 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
             Ok(_) => return app_state.display_error(t!("Already exists: {path} - another name, or Overwrite or Keep both under F11", path = dest.display())),
             Err(_) => (dest, false),
         };
-        // Written over, an archive that is one of what goes into it would be
-        // packed with nothing: the walk leaves out the archive being made.
+        // An archive being overwritten that is also a source would be packed
+        // empty: the walk skips the archive being made.
         if let Some((source, _)) = sources.iter().find(|(source, _)| is_same_entry(source, &dest)) {
             return app_state.display_error(t!("Cannot pack \"{path}\" into itself", path = source.display()));
         }
         archives.push(PackArchive { sources, dest, replacing });
     }
-    // Gone into straight after, it opens with the password it was made with.
+    // Entered right after, it opens with the password it was made with.
     if let Some(password) = &password {
         for archive in &archives {
             crate::archive::set_password(&archive.dest, password);
@@ -720,9 +714,9 @@ pub(super) fn handle_pack_confirm(app_state: &mut AppState) {
     app_state.start_pack(archives, PackHow { format, level, move_after, leave_out, password });
 }
 
-/// Alt+L: lock what is chosen with a password, or - every one of them a
-/// locked file - open it again. What comes of it goes in the other panel's
-/// directory, for a stick or a share; the cursor starts on the password.
+/// Alt+L: lock the selection with a password, or - if all are locked files -
+/// unlock them. Results go to the other panel's directory, for a stick or a
+/// share; the cursor starts on the password.
 pub(super) fn open_lock(app_state: &mut AppState) {
     let side = app_state.active_side;
     if app_state.panel_archive(side).is_some() {
@@ -736,7 +730,7 @@ pub(super) fn open_lock(app_state: &mut AppState) {
     app_state.dialog = Some(Dialog::Lock(Box::new(LockForm::new(sources, unlock, app_state.panel_dir(!side)))));
 }
 
-/// Up or Down on Alt+L's dialog: the row before or after, going round.
+/// Up or Down on Alt+L's dialog: the previous or next row, wrapping.
 pub(super) fn move_lock_focus(app_state: &mut AppState, forward: bool) {
     let Some(Dialog::Lock(form)) = &mut app_state.dialog else {
         return;
@@ -745,10 +739,10 @@ pub(super) fn move_lock_focus(app_state: &mut AppState, forward: bool) {
     form.focus = if forward { (form.focus + 1) % rows } else { (form.focus + rows - 1) % rows };
 }
 
-/// Enter on Alt+L's dialog. Each is named after what it came from: `.age`
-/// on the end of a file locked, `.tar.age` of a directory, and taken off
-/// one opened. A name already there is dealt with as Pack does, by F11's
-/// When destination exists - a lock is not asked about a file at a time.
+/// Enter on Alt+L's dialog. Each result is named after its source: `.age` added
+/// to a locked file, `.tar.age` to a directory, and removed from an unlocked
+/// one. Existing names follow F11's When destination exists, as in Pack - a
+/// lock is not asked file by file.
 pub(super) fn handle_lock_confirm(app_state: &mut AppState) {
     let Some(Dialog::Lock(form)) = app_state.dialog.take() else {
         return;
@@ -785,7 +779,8 @@ pub(super) fn handle_lock_confirm(app_state: &mut AppState) {
         let dest = dir.join(name);
         let taken = |candidate: &Path| path_exists(candidate) || items.iter().any(|item| item.dest == candidate);
         let (dest, replacing) = match dest.symlink_metadata() {
-            // Two with one name - `a` from two directories: the second numbered.
+            // Two with one name (`a` from two directories): the second
+            // numbered.
             _ if items.iter().any(|item| item.dest == dest) => (crate::fs_ops::free_name_among(&dest, taken), false),
             Ok(metadata) if metadata.is_dir() => return app_state.display_error(t!("{path} is a directory", path = dest.display())),
             Ok(_) if is_same_entry(&source, &dest) => (crate::fs_ops::free_name_among(&dest, taken), false),
@@ -802,8 +797,8 @@ pub(super) fn handle_lock_confirm(app_state: &mut AppState) {
     app_state.start_lock(items, password.text, unlock);
 }
 
-/// Alt+H: the checksums of what is chosen - SHA-256 to start with - or, on
-/// a checksum file alone, the files it names checked against it.
+/// Alt+H: checksums of the selection - SHA-256 first - or, on a lone checksum
+/// file, verification of the files it lists.
 pub(super) fn open_checksums(app_state: &mut AppState) {
     let side = app_state.active_side;
     if app_state.panel_archive(side).is_some() {
@@ -821,11 +816,7 @@ pub(super) fn open_checksums(app_state: &mut AppState) {
     }
 }
 
-/// Keys on the checksum report: scrolling, C to copy, Enter to write a
-/// checksum file, Tab or Right for the next algorithm and Shift+Tab or Left
-/// for the one before - all worked out already, so the list changes in
-/// place - and Esc to close.
-/// Alt+R's dossier: scrolled through, and put away.
+/// Alt+R's dossier: scrolled through, and closed.
 pub(super) fn dossier_key(app_state: &mut AppState, code: KeyCode) {
     let Some(Dialog::Dossier(view)) = &mut app_state.dialog else {
         return;
@@ -836,14 +827,14 @@ pub(super) fn dossier_key(app_state: &mut AppState, code: KeyCode) {
         KeyCode::PageUp => view.scroll = view.scroll.saturating_sub(view.room),
         KeyCode::PageDown => view.scroll = view.scroll.saturating_add(view.room),
         KeyCode::Home => view.scroll = 0,
-        // Held to what there is when it is drawn.
+        // Clamped to the content when drawn.
         KeyCode::End => view.scroll = usize::MAX,
         KeyCode::Esc | KeyCode::Enter => app_state.dialog = None,
         _ => {}
     }
 }
 
-/// Ctrl+E's plan: scrolled through, run, or put away to edit some more.
+/// Ctrl+E's plan: scroll, run, or close to keep editing.
 pub(super) fn dir_edit_key(app_state: &mut AppState, code: KeyCode) {
     let Some(Dialog::DirEdit(plan)) = &mut app_state.dialog else {
         return;
@@ -854,7 +845,7 @@ pub(super) fn dir_edit_key(app_state: &mut AppState, code: KeyCode) {
         KeyCode::PageUp => plan.scroll = plan.scroll.saturating_sub(plan.room),
         KeyCode::PageDown => plan.scroll = plan.scroll.saturating_add(plan.room),
         KeyCode::Home => plan.scroll = 0,
-        // Held to what there is when it is drawn.
+        // Clamped to the content when drawn.
         KeyCode::End => plan.scroll = usize::MAX,
         KeyCode::Enter => app_state.apply_dir_edit(),
         KeyCode::Esc => app_state.dialog = None,
@@ -862,6 +853,10 @@ pub(super) fn dir_edit_key(app_state: &mut AppState, code: KeyCode) {
     }
 }
 
+/// Keys on the checksum report: scrolling, C to copy, Enter to write a
+/// checksum file, Tab or Right for the next algorithm and Shift+Tab or Left
+/// for the previous - all computed already, so the list changes in place -
+/// and Esc to close.
 pub(super) fn checksums_key(app_state: &mut AppState, code: KeyCode) {
     let Some(Dialog::Checksums(view)) = &mut app_state.dialog else {
         return;
@@ -872,7 +867,7 @@ pub(super) fn checksums_key(app_state: &mut AppState, code: KeyCode) {
         KeyCode::PageUp => view.scroll = view.scroll.saturating_sub(view.room),
         KeyCode::PageDown => view.scroll = view.scroll.saturating_add(view.room),
         KeyCode::Home => view.scroll = 0,
-        // Held to what there is when it is drawn.
+        // Clamped to the content when drawn.
         KeyCode::End => view.scroll = usize::MAX,
         KeyCode::Char('c' | 'C') => {
             let text = view.report.to_copy();
@@ -883,17 +878,17 @@ pub(super) fn checksums_key(app_state: &mut AppState, code: KeyCode) {
 
         KeyCode::Tab | KeyCode::Right => view.report.step(true),
         KeyCode::BackTab | KeyCode::Left => view.report.step(false),
-        // Enter writes what was worked out; a check has nothing to write,
-        // and Enter closes it as Esc does.
+        // Enter writes the computed checksums; a verification has nothing to
+        // write, so Enter closes it like Esc.
         KeyCode::Enter if view.report.shown().is_some() => write_checksums(app_state),
         KeyCode::Esc | KeyCode::Enter => app_state.dialog = None,
         _ => {}
     }
 }
 
-/// Enter on the checksum report: the checksum file written beside what it is
-/// of, as sha256sum would write it, and landed on. What is already at its
-/// name goes by F11's When destination exists, as Pack goes by it.
+/// Enter on the checksum report: write the checksum file beside its subject, as
+/// sha256sum would, and land on it. An existing file at its name follows F11's
+/// When destination exists, as in Pack.
 fn write_checksums(app_state: &mut AppState) {
     let Some(Dialog::Checksums(view)) = &app_state.dialog else {
         return;
@@ -919,11 +914,10 @@ fn write_checksums(app_state: &mut AppState) {
     app_state.find_note = Some(t!("Written: {name}", name = dest.file_name().unwrap_or_default().to_string_lossy()));
 }
 
-/// Shift+F3: which two files to compare. Two files selected in the panel you
-/// are in, in the order it lists them; otherwise the file under the cursor,
-/// against the one of the same name in the other panel, or failing that the
-/// one under the cursor there. Each side of the comparison is the panel its
-/// file came from.
+/// Shift+F3: pick the two files to compare. Two selected in the active panel,
+/// in listing order; otherwise the file under the cursor against its namesake
+/// in the other panel, or failing that the other panel's cursor file. Each side
+/// shows its file's panel.
 pub(super) fn open_compare(app_state: &mut AppState) {
     let side = app_state.active_side;
     let file_at_cursor = |app_state: &AppState, side: Side| {
@@ -958,15 +952,14 @@ pub(super) fn open_compare(app_state: &mut AppState) {
     }
 }
 
-/// Ctrl+Shift+F5: a symbolic link to what is chosen, or with Tab a hard
-/// link. For a single entry, file or directory, it opens on that name in the
-/// other panel, ready to be given another; for several, on the other panel's
-/// directory, a link in it for each under its own name. Always asked,
-/// whatever F11 says about confirming copies: there is no destination to
-/// take for granted.
+/// Ctrl+Shift+F5: a symlink to the selection, or with Tab a hard link. For a
+/// single entry, file or directory, it opens on that name in the other panel,
+/// ready to rename; for several, on the other panel's directory, one link each
+/// under its own name. Always asked, whatever F11 says about confirming copies:
+/// there is no destination to assume.
 pub(super) fn open_symlink(app_state: &mut AppState) {
     let sources = chosen_items(app_state);
-    // A link to an entry of an archive would point at nothing on the disk.
+    // A link to an archive entry would point at nothing on disk.
     if sources.is_empty() || app_state.refuse_in_archive(app_state.active_side) {
         return;
     }
@@ -990,10 +983,10 @@ pub(super) fn open_symlink(app_state: &mut AppState) {
     });
 }
 
-/// Enter on the symlink dialog. Read as F5 reads where to copy to, each
-/// symbolic link pointing at its source by the absolute path. An entry that
-/// cannot be linked - a directory, for a hard link - is passed over and
-/// named, and the rest are still made.
+/// Enter on the link dialog. Read as F5 reads its destination, each symlink
+/// pointing at its source by absolute path. An entry that cannot be linked (a
+/// directory, for a hard link) is skipped and named, and the rest are still
+/// made.
 pub(super) fn handle_symlink_confirm(app_state: &mut AppState) {
     let Some(Dialog::Symlink { sources, input, opened_with, default, hard }) = app_state.dialog.take() else {
         return;
@@ -1009,8 +1002,8 @@ pub(super) fn handle_symlink_confirm(app_state: &mut AppState) {
         let base = &app_state.panel(app_state.active_side).dir;
         transfer_targets(&sources, &typed_path(&input.text, base), input.text.ends_with(std::path::is_separator))
     };
-    // Made inside an archive: the other panel in one, or a path typed
-    // through one.
+    // Made inside an archive: the other panel in one, or a path typed through
+    // one.
     if let Ok(links) = &links
         && links.iter().any(|(_, link, _)| link.parent().is_some_and(|dir| crate::archive::locate(dir).is_some()))
     {
@@ -1033,7 +1026,7 @@ pub(super) fn handle_symlink_confirm(app_state: &mut AppState) {
         }
     }
 
-    // A single link is landed on, in whichever panel shows where it went.
+    // A single link is landed on, in whichever panel shows its directory.
     let landed = match &links[..] {
         [(_, link, _)] if failed.is_empty() => link.parent().zip(link.file_name()),
         _ => None,

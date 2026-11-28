@@ -34,7 +34,7 @@ fn alt_g_asks_before_discarding_and_compares_with_head() {
     assert_eq!(state.right_path, file);
     app_state.close_diff();
 
-    // What the commit has is not read past the limit on opening files.
+    // The commit's version is not read past the file-opening limit.
     app_state.options.large_file_mib = 0;
     app_state.open_git(vec![(file.clone(), false)]);
     app_state.git_compare_head();
@@ -42,7 +42,7 @@ fn alt_g_asks_before_discarding_and_compares_with_head() {
     assert!(app_state.error.take().is_some_and(|error| error.starts_with("Too large to compare")));
     app_state.options = Options::default();
 
-    // D asks; only the answer throws the change away.
+    // D asks; only the answer discards the change.
     app_state.open_git(vec![(file.clone(), false)]);
     app_state.git_act(GitAction::Discard);
     assert!(matches!(app_state.dialog, Some(Dialog::Git { discarding: true, .. })));
@@ -52,7 +52,7 @@ fn alt_g_asks_before_discarding_and_compares_with_head() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\n");
     assert_eq!(app_state.find_note.as_deref(), Some("Changes discarded"));
 
-    // One that fails leaves the rest to be done all the same.
+    // One that fails still leaves the rest done.
     let other = dir.join("other.txt");
     std::fs::write(&other, "new\n").unwrap();
     app_state.open_git(vec![(dir.join("gone.txt"), false), (other.clone(), false)]);
@@ -60,15 +60,15 @@ fn alt_g_asks_before_discarding_and_compares_with_head() {
     assert!(app_state.error.take().is_some(), "the failure is told");
     assert!(!git(&["diff", "--cached", "--quiet", "--exit-code", "--", "other.txt"]), "staged after the one that failed");
 
-    // A directory has no one file to compare.
+    // A directory is no single file to compare.
     app_state.open_git(vec![(dir.clone(), true)]);
     app_state.git_compare_head();
     assert_eq!(app_state.error.as_deref(), Some("Only a file can be compared with HEAD"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// R on Alt+G: an older commit as a folder, gone into from where the panel
-/// was; its files listed, read and copied out as they were then.
+/// R on Alt+G: an older commit as a folder, opened from the panel's place; its
+/// files listed, read and copied out as they were.
 #[test]
 fn a_revision_opens_as_a_read_only_folder() {
     let dir = std::env::temp_dir().join(format!("fm84-revision-{}", std::process::id()));
@@ -102,7 +102,7 @@ fn a_revision_opens_as_a_read_only_folder() {
     app_state.active_side = Side::Left;
     app_state.open_dir(Side::Left, dir.join("sub"), None);
     app_state.ask_revision();
-    // Everything there is to open, each kind together.
+    // Everything that can be opened, grouped by kind.
     let Some(Dialog::Revision(list)) = &app_state.dialog else { panic!("no list: {:?}", app_state.error) };
     use crate::git::RevisionKind;
     let listed: Vec<(RevisionKind, &str, bool)> = list.all.iter().map(|revision| (revision.kind, revision.name.as_str(), revision.current)).collect();
@@ -117,8 +117,8 @@ fn a_revision_opens_as_a_read_only_folder() {
     );
     assert_eq!(listed[4..].iter().filter(|(kind, _, _)| *kind == RevisionKind::Commit).count(), 2);
     assert_eq!(list.all.iter().find(|revision| revision.kind == RevisionKind::Commit).map(|revision| revision.subject.as_str()), Some("second"));
-    // Drawn with each kind's name on its first row, the branch checked out
-    // marked, and every row's subject.
+    // Each kind's name on its first row, the checked-out branch marked, and
+    // every row's subject.
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
     let buffer = terminal.backend().buffer().clone();
@@ -126,7 +126,7 @@ fn a_revision_opens_as_a_read_only_folder() {
     for text in ["Branches", "• main", "Tags", "v1", "Stashes", "stash@{0}", "Commits", "second", "Enter - Open"] {
         assert!(screen.contains(text), "{text} not drawn:\n{screen}");
     }
-    // Typed, it narrows; the highlight is what Enter opens.
+    // Typing narrows; the highlight is what Enter opens.
     if let Some(Dialog::Revision(list)) = &mut app_state.dialog {
         list.input.set("old".to_string());
     }
@@ -147,7 +147,7 @@ fn a_revision_opens_as_a_read_only_folder() {
     let names: Vec<String> = app_state.left.children.iter().filter(|item| !item.is_parent()).map(|item| item.name_full.clone()).collect();
     assert_eq!(names, ["b.txt"]);
 
-    // Read as it was, and copied out as it was.
+    // Read and copied out as it was.
     let out = dir.join("out");
     std::fs::create_dir_all(&out).unwrap();
     let items = vec![(std::path::PathBuf::from("a.txt"), out.join("a.txt")), (std::path::PathBuf::from("sub"), out.join("sub"))];
@@ -156,11 +156,11 @@ fn a_revision_opens_as_a_read_only_folder() {
     assert_eq!(std::fs::read_to_string(out.join("a.txt")).unwrap(), "then\n");
     assert_eq!(std::fs::read_to_string(out.join("sub").join("b.txt")).unwrap(), "inside\n");
 
-    // Writing into it is refused, as into any archive.
+    // Writing into it is refused, as for any archive.
     assert!(app_state.refuse_in_archive(Side::Left));
     app_state.reset_error();
 
-    // A revision that is not one says so, and the panel stays.
+    // An unknown revision says so, and the panel stays.
     app_state.ask_revision();
     if let Some(Dialog::Revision(list)) = &mut app_state.dialog {
         list.input.set("nowhere".to_string());
@@ -171,10 +171,10 @@ fn a_revision_opens_as_a_read_only_folder() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+Left and Alt+Right in the viewer: the file as each commit that
-/// changed it had it, back to the first and on to the file as it is now,
-/// the view and the matches kept as it goes. A version from the past is
-/// not followed, and its hexdump is of it, not of the file on the disk.
+/// Alt+Left and Alt+Right in the viewer: the file at each commit that changed
+/// it, back to the first and forward to the current file, keeping the view and
+/// matches. An old version is not followed, and its hexdump is of it, not of
+/// the file on disk.
 #[test]
 fn the_viewer_steps_through_a_files_history() {
     let dir = std::env::temp_dir().join(format!("fm84-time-machine-{}", std::process::id()));
@@ -208,7 +208,7 @@ fn the_viewer_steps_through_a_files_history() {
     let shown = |app_state: &AppState| app_state.viewer().unwrap().content_lines[2].clone();
     let at = |app_state: &AppState| app_state.viewer().unwrap().history.as_ref().and_then(|history| history.at);
 
-    // Nothing newer than the file as it is.
+    // Nothing newer than the current file.
     app_state.viewer_step_history(false);
     assert_eq!(shown(&app_state), "now");
     app_state.viewer_step_history(true);
@@ -236,7 +236,7 @@ fn the_viewer_steps_through_a_files_history() {
     assert_eq!((shown(&app_state), at(&app_state)), ("now".to_string(), None));
     assert!(app_state.error.is_none(), "{:?}", app_state.error);
 
-    // A file git has never had has no history.
+    // A file git never had has no history.
     let new = dir.join("new.txt");
     std::fs::write(&new, "new\n").unwrap();
     app_state.open_viewer(new).unwrap();
@@ -244,9 +244,8 @@ fn the_viewer_steps_through_a_files_history() {
     assert_eq!(app_state.error.as_deref(), Some("No commits of new.txt to step through"));
     app_state.error = None;
 
-    // A picture a commit had is drawn as one, when it is small enough to
-    // open without asking - and one that is not, as the binary it is,
-    // never decoded.
+    // A committed picture is drawn as one if small enough to open without
+    // asking - otherwise shown as binary, never decoded.
     let picture = dir.join("logo.bmp");
     let mut small = Vec::new();
     image::DynamicImage::new_rgba8(4, 4).write_to(&mut std::io::Cursor::new(&mut small), image::ImageFormat::Bmp).unwrap();
@@ -259,22 +258,22 @@ fn the_viewer_steps_through_a_files_history() {
         assert!(git(&["add", "logo.bmp"]) && git(&["commit", "--quiet", "-m", "logo"]));
     }
     app_state.open_viewer(picture).unwrap();
-    // Off the disk as it is, and as the newest commit had it: small.
+    // From disk, and as the newest commit had it: small.
     app_state.viewer_step_history(true);
     let state = app_state.viewer().unwrap();
     assert_eq!((state.mode, state.image.is_some()), (crate::viewer::ViewMode::Image, true), "{:?}", app_state.error);
     app_state.viewer_step_history(true);
     let state = app_state.viewer().unwrap();
     assert_eq!((state.mode, state.image.is_some(), state.bytes.len()), (crate::viewer::ViewMode::Hex, false, huge.len()));
-    // Forward again to the file as it is, which was opened as a picture:
-    // a picture again, not held to the check a past one is.
+    // Forward again to the current file, opened as a picture: a picture again,
+    // not held to an old version's check.
     app_state.viewer_step_history(false);
     app_state.viewer_step_history(false);
     let state = app_state.viewer().unwrap();
     assert_eq!((state.mode, state.image.is_some(), at(&app_state)), (crate::viewer::ViewMode::Image, true, None));
 
-    // A version past F11's limit is not read at all, as a file that size
-    // would be asked about before it opened; the view stays as it was.
+    // A version past F11's limit is not read at all, as a file that size would
+    // be asked about first; the view stays.
     app_state.options.large_file_mib = 0;
     app_state.open_viewer(file.clone()).unwrap();
     app_state.viewer_step_history(true);

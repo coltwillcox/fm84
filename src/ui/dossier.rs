@@ -1,23 +1,23 @@
-//! Alt+R: a directory's dossier, a section at a time.
+//! Alt+R: a directory's dossier, section by section.
 
 use super::*;
 use crate::app::{DOSSIER_WEEKS, Dossier, DossierView};
 
-/// The kinds of file listed by name; the rest are summed up under one row.
+/// File kinds listed by name; the rest are summed in one row.
 const KINDS: usize = 8;
 /// The languages listed.
 const LANGUAGES: usize = 8;
 /// Cells in a share's bar.
 const BAR: u64 = 10;
 
-/// `part` of `whole` as a bar, in the glyphs the disk meter uses.
+/// `part` of `whole` as a bar, in the disk meter's glyphs.
 fn bar(part: u64, whole: u64) -> String {
     let filled = part.saturating_mul(BAR).checked_div(whole).unwrap_or(0).min(BAR);
     "▪".repeat(filled as usize) + &"▫".repeat((BAR - filled) as usize)
 }
 
-/// Commits a week as a line of eighth blocks, a week a cell: none a dot,
-/// the busiest week the full block.
+/// Commits per week as eighth blocks, one cell per week: a dot for none,
+/// the full block for the busiest.
 fn sparkline(weeks: &[u32; DOSSIER_WEEKS]) -> String {
     const STEPS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     let most = weeks.iter().copied().max().unwrap_or(0).max(1);
@@ -27,7 +27,7 @@ fn sparkline(weeks: &[u32; DOSSIER_WEEKS]) -> String {
         .collect()
 }
 
-/// Every row the dossier has, the headings among them.
+/// All the dossier's rows, headings included.
 pub(super) fn dossier_lines(dossier: &Dossier, date_format: crate::options::DateFormat) -> Vec<Line<'static>> {
     let heading = |text: &str| Line::from(Span::styled(text.to_string(), style_title().add_modifier(Modifier::BOLD)));
     let row = |parts: Vec<(String, Style)>| Line::from(std::iter::once(Span::raw("  ")).chain(parts.into_iter().map(|(text, style)| Span::styled(text, style))).collect::<Vec<_>>());
@@ -115,12 +115,12 @@ pub(super) fn dossier_lines(dossier: &Dossier, date_format: crate::options::Date
     lines
 }
 
-/// Returns the rows the dossier had room for, and its scroll kept to them.
+/// Returns how many rows fit, and the scroll clamped to them.
 pub(super) fn render_dossier_popup(f: &mut ratatui::Frame<'_>, area: Rect, view: &DossierView, date_format: crate::options::DateFormat) -> (usize, usize) {
     let popup_area = popup_rect(80, area);
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let rows = dossier_lines(&view.dossier, date_format);
-    // A blank row, and the key, below.
+    // A blank row, then the key hints.
     let room = (inner.height as usize).saturating_sub(2).max(1);
     let scroll = view.scroll.min(rows.len().saturating_sub(room));
 

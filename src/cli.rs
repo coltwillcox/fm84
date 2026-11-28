@@ -1,5 +1,5 @@
-//! The command line: `fm84 [OPTIONS] [LEFT [RIGHT]]`. Small enough to read by
-//! hand rather than bring in a parser for.
+//! The command line: `fm84 [OPTIONS] [LEFT [RIGHT]]`. Small enough to parse by
+//! hand instead of with a crate.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -7,12 +7,12 @@ use std::path::PathBuf;
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Start, with the panels in these directories where given.
+    /// Start, with the panels in these directories if given.
     Run {
         left: Option<PathBuf>,
         right: Option<PathBuf>,
-        /// Where to write the active panel's directory on quitting, for a
-        /// shell function to cd to - `--choosedir`.
+        /// Where to write the active panel's directory on quitting, for a shell
+        /// function to cd to - `--choosedir`.
         choosedir: Option<PathBuf>,
     },
     Help,
@@ -27,7 +27,7 @@ pub enum Shell {
     /// bash and zsh take the same function.
     Posix,
     Fish,
-    /// PowerShell, Windows's own or the cross-platform pwsh.
+    /// PowerShell, Windows' own or the cross-platform pwsh.
     Pwsh,
 }
 
@@ -42,13 +42,12 @@ impl Shell {
     }
 }
 
-/// Read the arguments after the program name. Taken as OsStrings, so a
-/// directory whose name is not valid UTF-8 can still be given.
+/// Parse the arguments after the program name, as OsStrings, so a non-UTF-8
+/// directory name still works.
 ///
-/// --help, --version and --shell-init win wherever they appear, as they do in
-/// most tools: whatever else was typed, that is what was wanted, and --help
-/// most of all. `--` ends the options, for a directory whose name starts with
-/// a dash. An option's value comes as the next argument or after `=`.
+/// --help, --version and --shell-init win wherever they appear, as in most
+/// tools, --help most of all. `--` ends the options, for a directory starting
+/// with a dash. An option's value is the next argument or follows `=`.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     let mut directories = Vec::new();
     let mut options_done = false;
@@ -62,12 +61,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             directories.push(PathBuf::from(arg));
             continue;
         }
-        // Split at the first '=', leaving the value as it was given: a file
-        // name need not be UTF-8.
+        // Split at the first '=', keeping the value as given: a file name need
+        // not be UTF-8.
         let bytes = arg.as_encoded_bytes();
         let (name, inline) = match bytes.iter().position(|&byte| byte == b'=') {
             // SAFETY: both halves split an OsStr at an ASCII '=', which
-            // as_encoded_bytes guarantees is a boundary of the encoding.
+            // as_encoded_bytes guarantees is an encoding boundary.
             Some(at) => unsafe { (std::ffi::OsStr::from_encoded_bytes_unchecked(&bytes[..at]), Some(std::ffi::OsStr::from_encoded_bytes_unchecked(&bytes[at + 1..]).to_os_string())) },
             None => (arg.as_os_str(), None),
         };
@@ -103,11 +102,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
     })
 }
 
-/// `cd84`: fm84, and then the shell goes to the directory it was left in. A
-/// program cannot change its shell's directory, so fm84 writes it to a file
-/// with --choosedir and the function does the cd. Nothing is written when
-/// fm84 does not quit as it should, or quits with Shift+F10, and the shell
-/// then stays where it was.
+/// `cd84`: run fm84, then cd to the directory it was left in. A program cannot
+/// change its shell's directory, so fm84 writes it to a file with --choosedir
+/// and the function does the cd. Nothing is written if fm84 does not quit
+/// normally, or quits with Shift+F10, and the shell stays put.
 pub fn shell_init(shell: Shell) -> &'static str {
     match shell {
         Shell::Posix => {
@@ -215,8 +213,8 @@ mod tests {
         parse(args.iter().map(OsString::from))
     }
 
-    /// The man page names the version it describes; a version bump that
-    /// leaves it behind fails here rather than shipping a stale page.
+    /// The man page names its version; a version bump that leaves it behind
+    /// fails here instead of shipping a stale page.
     #[test]
     fn the_man_page_is_for_this_version() {
         let page = include_str!("../doc/fm84.1");
@@ -292,7 +290,7 @@ mod tests {
         assert_eq!(parse_strs(&["/tmp", "--choosedir=/x/a=b"]), run("/x/a=b"));
         assert!(parse_strs(&["--choosedir"]).unwrap_err().contains("needs a file"));
         assert!(parse_strs(&["--choosedir="]).unwrap_err().contains("needs a file"));
-        // A value is not taken where none belongs.
+        // No value is taken where none belongs.
         assert!(parse_strs(&["--help=yes"]).is_err());
     }
 

@@ -1,9 +1,9 @@
-//! Jobs asking about what fails and what is in the way.
+//! Jobs asking about failures and clashes.
 
 use super::*;
 
-/// A copy that meets an entry it cannot copy stops and asks. Skipped, the
-/// rest goes on, and the end says how many were left.
+/// A copy that meets an uncopyable entry stops and asks. Skipped, the rest
+/// continues, and the end says how many were left.
 #[cfg(unix)]
 #[test]
 fn a_job_asks_about_a_failure_and_goes_on_when_told_to_skip() {
@@ -37,8 +37,8 @@ fn a_job_asks_about_a_failure_and_goes_on_when_told_to_skip() {
     assert!(dir.join("copy").join("a.txt").exists());
     assert!(dir.join("copy").join("z.txt").exists());
 
-    // Esc on the question stops the job there, and says it was cancelled
-    // rather than reporting the failure it was asked about.
+    // Esc on the question stops the job there and reports a cancel, not the
+    // failure asked about.
     app_state.start_transfer(vec![(tree.clone(), dir.join("again"), true)], true, crate::app::Clashes::Ask);
     wait(&mut app_state, &|app_state| app_state.workers.job.as_ref().is_some_and(|job| job.problem.is_some()));
     app_state.cancel_transfer();
@@ -48,9 +48,9 @@ fn a_job_asks_about_a_failure_and_goes_on_when_told_to_skip() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Esc pressed after the worker asked, but before the question reached the
-/// screen, found nothing to answer. The question then came up anyway, and
-/// the job waited on a second answer.
+/// Esc after the worker asked but before the question reached the screen found
+/// nothing to answer. The question then appeared anyway, and the job waited for
+/// a second answer.
 #[test]
 fn esc_answers_a_question_still_on_its_way() {
     let dir = std::env::temp_dir().join(format!("fm84-esc-race-{}", std::process::id()));
@@ -62,7 +62,7 @@ fn esc_answers_a_question_still_on_its_way() {
     let mut app_state = AppState::new();
     app_state.options = Options::default();
     app_state.start_transfer(vec![(dir.join("a.txt"), dir.join("onto").join("a.txt"), false)], true, crate::app::Clashes::Ask);
-    // Time for the worker to ask, with nothing polled to take the question in.
+    // Time for the worker to ask, without polling to take the question in.
     std::thread::sleep(std::time::Duration::from_millis(200));
     app_state.cancel_transfer();
 
@@ -77,8 +77,8 @@ fn esc_answers_a_question_still_on_its_way() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Each file already there is asked about as the job reaches it, and the
-/// answers do what they say: one file, every file, or every older file.
+/// Each existing file is asked about when reached, and the answers do what they
+/// say: one file, every file, or every older file.
 #[test]
 fn files_in_the_way_are_asked_about_one_at_a_time() {
     use crate::app::{Answer, Clashes};
@@ -89,8 +89,8 @@ fn files_in_the_way_are_asked_about_one_at_a_time() {
         std::fs::write(path, text).unwrap();
         std::fs::File::options().write(true).open(path).unwrap().set_modified(then(at)).unwrap();
     };
-    // A tree to copy, onto one holding the same names: some older than
-    // what would replace them, one newer.
+    // A tree to copy onto one with the same names: some older than their
+    // replacements, one newer.
     let fresh = |name: &str| {
         let (from, onto) = (dir.join(name).join("from"), dir.join(name).join("onto"));
         std::fs::create_dir_all(&from).unwrap();
@@ -102,8 +102,8 @@ fn files_in_the_way_are_asked_about_one_at_a_time() {
         write(&from.join("only-new"), "new", 2_000_000_000);
         (from, onto)
     };
-    // Run a job to the end, answering by the name asked about. How many
-    // questions there were, and what each file holds afterwards.
+    // Run a job to the end, answering by the name asked about. Returns the
+    // number of questions and each file's final content.
     let run = |clashes: Clashes, answer: &dyn Fn(&str) -> Answer, from: &std::path::Path, onto: &std::path::Path| {
         let mut app_state = AppState::new();
         app_state.start_transfer(vec![(from.to_path_buf(), onto.to_path_buf(), true)], true, clashes);
@@ -122,15 +122,15 @@ fn files_in_the_way_are_asked_about_one_at_a_time() {
         (asked, held, app_state.error)
     };
 
-    // One at a time: overwrite a, skip b, overwrite c. A file with nothing
-    // in its way is never asked about.
+    // One at a time: overwrite a, skip b, overwrite c. A file with nothing in
+    // its way is never asked about.
     let (from, onto) = fresh("each");
     let (asked, held, said) = run(Clashes::Ask, &|name| if name == "b" { Answer::Skip } else { Answer::Overwrite }, &from, &onto);
     assert_eq!(asked, 3);
     assert_eq!(held, ["new", "old", "new", "new"]);
     assert_eq!(said.as_deref(), Some("Copy finished, 1 entry skipped"));
 
-    // Overwrite all and skip all are asked once, and hold for the rest.
+    // Overwrite all and skip all are asked once and apply to the rest.
     let (from, onto) = fresh("all");
     let (asked, held, _) = run(Clashes::Ask, &|_| Answer::OverwriteAll, &from, &onto);
     assert_eq!((asked, held), (1, vec!["new".to_string(); 4]));
@@ -139,19 +139,18 @@ fn files_in_the_way_are_asked_about_one_at_a_time() {
     assert_eq!((asked, held), (1, vec!["old".into(), "old".into(), "old".into(), "new".into()]));
     assert_eq!(said.as_deref(), Some("Copy finished, 3 entries skipped"));
 
-    // Overwrite older: c is newer than what would replace it, and stays.
+    // Overwrite older: c is newer than its replacement, and stays.
     let (from, onto) = fresh("older");
     let (asked, held, _) = run(Clashes::Ask, &|_| Answer::OverwriteOlder, &from, &onto);
     assert_eq!((asked, held), (1, vec!["new".into(), "new".into(), "old".into(), "new".into()]));
 
-    // F11's Overwrite asks nothing at all.
+    // F11's Overwrite asks nothing.
     let (from, onto) = fresh("overwrite");
     let (asked, held, _) = run(Clashes::ReplaceAll, &|_| Answer::Abort, &from, &onto);
     assert_eq!((asked, held), (0, vec!["new".to_string(); 4]));
 
-    // Keep both leaves what was there and puts the new one beside it, and
-    // is nothing skipped; for all, it is asked once - and F11's Keep both
-    // asks nothing.
+    // Keep both keeps the old and puts the new one beside it, skipping nothing;
+    // for all, it is asked once - and F11's Keep both asks nothing.
     let beside = |onto: &std::path::Path| ["a (2)", "b (2)", "c (2)"].map(|file| std::fs::read_to_string(onto.join(file)).ok());
     let (from, onto) = fresh("keep-one");
     let (asked, held, said) = run(Clashes::Ask, &|name| if name == "b" { Answer::KeepBoth } else { Answer::Skip }, &from, &onto);
@@ -169,10 +168,9 @@ fn files_in_the_way_are_asked_about_one_at_a_time() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A copy bigger than the room where it goes asks before it writes a byte:
-/// R looks again and asks again while there is still not the room, and Esc
-/// stops it there with the reason. A sparse file stands for a big one - it
-/// says it is far larger than it takes.
+/// A copy bigger than the free space asks before writing a byte: R checks again
+/// and asks again while still short, and Esc stops with the reason. A sparse
+/// file stands in for a big one - it claims far more than it uses.
 #[cfg(unix)]
 #[test]
 fn a_copy_without_the_room_asks_before_it_starts() {
@@ -183,7 +181,7 @@ fn a_copy_without_the_room_asks_before_it_starts() {
         return;
     };
     let file = std::fs::File::create(dir.join("huge")).unwrap();
-    // A filesystem that will not hold a file that size has nothing to show.
+    // A filesystem that cannot hold a file that size cannot show this.
     if file.set_len(free.saturating_add(1 << 30)).is_err() {
         std::fs::remove_dir_all(&dir).unwrap();
         return;
@@ -208,7 +206,7 @@ fn a_copy_without_the_room_asks_before_it_starts() {
     assert_eq!(short.dir, dir.join("onto"));
     assert!(short.needed > short.free);
 
-    // Looked at again, it is still short, so it asks again.
+    // Checked again, still short, so it asks again.
     app_state.workers.job.as_mut().unwrap().answer(crate::app::Answer::Retry);
     wait(&mut app_state, &asked);
 
@@ -219,8 +217,8 @@ fn a_copy_without_the_room_asks_before_it_starts() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// With F11's Verify copies on, a copy job reads each file back: the bar's
-/// total counts every byte twice, and reaches it.
+/// With F11's Verify copies on, a copy reads each file back: the bar's total
+/// counts every byte twice, and reaches it.
 #[test]
 fn verify_copies_reads_back_what_a_job_copies() {
     let dir = std::env::temp_dir().join(format!("fm84-verify-job-{}", std::process::id()));
@@ -229,9 +227,9 @@ fn verify_copies_reads_back_what_a_job_copies() {
     std::fs::write(dir.join("tree").join("a"), vec![7u8; 5000]).unwrap();
     std::fs::write(dir.join("tree").join("b"), vec![9u8; 3000]).unwrap();
     // Something in the way, so the job stops at a question. A few kilobytes
-    // copy and verify between two polls, and the job ends - taking its total
-    // with it - before the loop ever sees one; held at the question, the
-    // total sent before any copying is there to read.
+    // copy and verify between two polls, so the job would end, total and all,
+    // before the loop sees it; held at the question, the total sent before
+    // copying can be read.
     std::fs::create_dir_all(dir.join("copy")).unwrap();
     std::fs::write(dir.join("copy").join("a"), "old").unwrap();
 
@@ -257,11 +255,10 @@ fn verify_copies_reads_back_what_a_job_copies() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file larger than where it goes takes in one is asked about before
-/// anything is written. Split, it lands as pieces that fit with a
-/// .sha256 beside them that sha256sum reads; F5 on the first piece joins
-/// them back, checked; and a piece gone bad fails the join, leaving
-/// nothing.
+/// A file larger than its destination accepts is asked about before writing.
+/// Split, it lands as fitting pieces with a sha256sum-readable .sha256; F5 on
+/// the first piece joins them back, verified; and a corrupt piece fails the
+/// join, leaving nothing.
 #[test]
 fn a_file_too_big_for_where_it_goes_is_split_and_joined_back() {
     let dir = std::env::temp_dir().join(format!("fm84-split-{}", std::process::id()));
@@ -295,13 +292,13 @@ fn a_file_too_big_for_where_it_goes_is_split_and_joined_back() {
     assert_eq!((too_big.size, too_big.limit), (25, 10));
     assert!(!stick.join("small.txt").exists());
 
-    // Skipped, the rest goes on.
+    // Skipped, the rest continues.
     app_state.workers.job.as_mut().unwrap().answer(crate::app::Answer::Skip);
     wait(&mut app_state, &|app_state| app_state.workers.job.is_none());
     assert_eq!(app_state.error.take().as_deref(), Some("Copy finished, 1 entry skipped"));
     assert!(stick.join("small.txt").exists() && !crate::fs_ops::piece_path(&stick.join("big.iso"), 1).exists());
 
-    // Split: three pieces of ten bytes at most, and their checksums.
+    // Split: three pieces of at most ten bytes, plus their checksums.
     app_state.start_transfer(items[..1].to_vec(), true, crate::app::Clashes::Ask);
     wait(&mut app_state, &asked);
     app_state.workers.job.as_mut().unwrap().answer(crate::app::Answer::Split);
@@ -315,10 +312,10 @@ fn a_file_too_big_for_where_it_goes_is_split_and_joined_back() {
     let (sums, not_understood) = crate::checksum::parse_sums(&std::fs::read(crate::fs_ops::sums_path(&whole)).unwrap());
     assert_eq!(not_understood, 0);
     assert_eq!(sums.iter().map(|line| line.name.clone()).collect::<Vec<_>>(), ["big.iso.001", "big.iso.002", "big.iso.003"].map(std::path::PathBuf::from));
-    // Ctrl+Z takes the pieces back, as a copy's.
+    // Ctrl+Z removes the pieces, as for a copy.
     assert!(matches!(app_state.undo.last(), Some(undo) if undo.kind == crate::app::UndoKind::Copy));
 
-    // F5 on the first piece joins them all, back into the whole file.
+    // F5 on the first piece joins them back into the whole file.
     let first = crate::fs_ops::piece_path(&whole, 1);
     assert_eq!(crate::fs_ops::pieces_of(&first).map(|pieces| pieces.len()), Some(3));
     let back = dir.join("home").join("big.iso");
@@ -330,8 +327,7 @@ fn a_file_too_big_for_where_it_goes_is_split_and_joined_back() {
     assert_eq!(app_state.error, None);
     assert_eq!(std::fs::read(&back).unwrap(), content);
 
-    // A piece gone bad: the join fails on it, asked about, and leaves
-    // nothing behind.
+    // A corrupt piece: the join fails on it, asks, and leaves nothing behind.
     let mut bad = pieces[1].clone();
     bad[0] ^= 1;
     std::fs::write(crate::fs_ops::piece_path(&whole, 2), bad).unwrap();
@@ -346,9 +342,9 @@ fn a_file_too_big_for_where_it_goes_is_split_and_joined_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A move split goes once its pieces are there; and a split onto pieces
-/// already there writes over them when told to, taking away any left from
-/// a split into more.
+/// A move split removes the source once its pieces exist; and a split onto
+/// existing pieces overwrites them when told, removing leftovers from a longer
+/// split.
 #[test]
 fn a_move_split_takes_the_file_away_and_old_pieces_with_it() {
     let dir = std::env::temp_dir().join(format!("fm84-split-move-{}", std::process::id()));
@@ -382,9 +378,9 @@ fn a_move_split_takes_the_file_away_and_old_pieces_with_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A split that writes over nothing leaves alone what comes after its last
-/// piece: a `.003` beside two new pieces is not one of an earlier split it
-/// was told to write over, and may be anything.
+/// A split that overwrites nothing leaves what follows its last piece alone: a
+/// `.003` beside two new pieces is not from a split it was told to overwrite,
+/// and may be anything.
 #[test]
 fn a_split_onto_nothing_leaves_the_names_after_its_pieces_alone() {
     let dir = std::env::temp_dir().join(format!("fm84-split-alone-{}", std::process::id()));
@@ -416,9 +412,9 @@ fn a_split_onto_nothing_leaves_the_names_after_its_pieces_alone() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+N's job: a tree and a file sent to another fm84, the file already
-/// there asked about here as a copy asks - with where it is over there - and
-/// kept beside on Keep both.
+/// Alt+N's job: a tree and a file sent to another fm84, the existing file asked
+/// about here like a copy - with its path over there - and kept beside it on
+/// Keep both.
 #[test]
 fn a_null_modem_job_sends_and_asks_about_what_is_in_the_way() {
     let dir = std::env::temp_dir().join(format!("fm84-null-modem-job-{}", std::process::id()));
@@ -460,9 +456,9 @@ fn a_null_modem_job_sends_and_asks_about_what_is_in_the_way() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F11's drive light: amber on a question whatever else, flickering for a
-/// moment after the worker moves on - on and off, not one or the other -
-/// and lit and still while the job runs with nothing moving.
+/// F11's drive light: amber on a question regardless, flickering briefly after
+/// the worker moves on - on and off, not one or the other - and steadily lit
+/// while the job runs with nothing moving.
 #[test]
 fn the_drive_light_flickers_while_a_job_moves_and_goes_amber_on_a_question() {
     use crate::app::{DRIVE_LED_BUSY, DriveLed, drive_led};
@@ -476,9 +472,8 @@ fn the_drive_light_flickers_while_a_job_moves_and_goes_amber_on_a_question() {
     assert!(flicker.contains(&DriveLed::Lit) && flicker.contains(&DriveLed::Dark), "{flicker:?}");
 }
 
-/// The light follows the job itself: dark with none, busy once the worker
-/// says it has done something, amber while it asks - and nothing at all
-/// with the light off, as it starts.
+/// The light follows the job: dark with none, busy once the worker reports
+/// work, amber while asking - and nothing with the light off, the default.
 #[test]
 fn the_drive_light_follows_the_job() {
     use crate::app::{DRIVE_LED_BUSY, DriveLed, JobUpdate, TransferKind};
@@ -509,7 +504,7 @@ fn the_drive_light_follows_the_job() {
     assert!(flicker.contains(&DriveLed::Lit) && flicker.contains(&DriveLed::Dark), "{flicker:?}");
     assert_eq!(app_state.drive_led(moved + DRIVE_LED_BUSY), Some(DriveLed::Lit), "still once quiet");
 
-    // Let it go on to its question.
+    // Let it reach its question.
     go.send(()).unwrap();
     wait(&mut app_state, &|app_state| app_state.workers.job.as_ref().is_some_and(|job| job.problem.is_some()));
     assert_eq!(app_state.drive_led(std::time::Instant::now()), Some(DriveLed::Waiting));

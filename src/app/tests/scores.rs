@@ -1,4 +1,4 @@
-//! F1's high scores: counted as jobs finish, and drawn as a cabinet would.
+//! F1's high scores: counted as jobs finish, drawn as an arcade cabinet.
 
 use super::*;
 use std::time::{Duration, Instant};
@@ -12,7 +12,7 @@ fn finish(app_state: &mut AppState) {
     }
 }
 
-/// F1 as drawn, a row a line.
+/// F1 as drawn, one row per line.
 fn f1(app_state: &mut AppState) -> String {
     app_state.dialog = Some(crate::app::Dialog::Help);
     app_state.help_scroll = usize::MAX;
@@ -31,7 +31,7 @@ fn jobs_count_onto_the_high_scores() {
 
     let mut app_state = AppState::new();
     app_state.options = Options::default();
-    // In F1's lines rather than one frame of it: it blinks.
+    // Checked in F1's lines, not one frame: it blinks.
     assert!(crate::ui::help_lines(&app_state.scores).iter().any(|(text, kind)| text == "INSERT COIN" && *kind == crate::ui::HelpLine::Coin));
 
     app_state.start_transfer(vec![(dir.join("a.txt"), dir.join("b.txt"), false)], true, crate::app::Clashes::Ask);

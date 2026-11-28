@@ -1,26 +1,23 @@
-//! F11's minimap, drawn beside the viewer's, the editor's or the diff's
-//! text: each half cell as dark or as bright as its rows are full, the
-//! matches of a search and the differences between two files lit on it,
-//! and the rows on screen shaded behind.
+//! F11's minimap beside the viewer, editor or diff text: each half cell shaded
+//! by how full its rows are, search matches and differences lit, and the
+//! visible rows shaded behind.
 
 use super::*;
 use crate::minimap::{Minimap, fullness};
 use ratatui::style::Color;
 
-/// The narrowest the text is left beside a map; narrower, there is none.
+/// The narrowest the text may get beside a map; narrower, no map.
 const LEAST_TEXT: u16 = 30;
 
-/// What one row of text shows on the map: how full each band of it is, one
-/// to a column, and a colour to light it in instead - a match, or a
-/// difference.
+/// One text row on the map: how full each band is, one per column, and an
+/// optional highlight colour - a match or a difference.
 pub(super) struct MapRow {
     pub fill: Vec<f64>,
     pub mark: Option<Color>,
 }
 
 impl MapRow {
-    /// A row of text as it reads across the map's `columns`, lit when
-    /// `marked`.
+    /// A text row across the map's `columns`, lit when `marked`.
     pub(super) fn of(text: &str, columns: usize, marked: bool) -> MapRow {
         MapRow {
             fill: fullness(text, columns),
@@ -29,10 +26,9 @@ impl MapRow {
     }
 }
 
-/// The text's `area` with room taken off its right for a map, when F11 has
-/// one, there is more than the view shows, and the text is left room
-/// enough: the text's area, and the map's.
-/// The map is as wide as F11 has it, with a column's gap before it.
+/// Split the text's `area` for a map, when F11 has one, the content is longer
+/// than the view, and the text keeps enough room: returns the text's area and
+/// the map's. The map is F11's width, after a one-column gap.
 pub(super) fn make_room(area: Rect, content: usize, view: usize, options: &Options) -> (Rect, Option<Minimap>) {
     let width = options.minimap_width;
     if width == 0 || content <= view || area.width < LEAST_TEXT + width + 1 || area.height == 0 {
@@ -43,8 +39,8 @@ pub(super) fn make_room(area: Rect, content: usize, view: usize, options: &Optio
     (text, Some(Minimap::new(map, content, view)))
 }
 
-/// The map drawn, the view starting at `offset`, each row of text read with
-/// `row` - only the few each half cell samples.
+/// Draw the map with the view at `offset`, reading text rows with `row` - only
+/// the few each half cell samples.
 pub(super) fn draw_minimap(f: &mut ratatui::Frame<'_>, map: &Minimap, offset: usize, mut row: impl FnMut(usize) -> MapRow) {
     let behind = crate::display::background().unwrap_or(palette().background);
     let shaded = blend(behind, palette().border, 0.35);
@@ -76,8 +72,8 @@ pub(super) fn draw_minimap(f: &mut ratatui::Frame<'_>, map: &Minimap, offset: us
     }
 }
 
-/// `base` brightened towards the text's colour as far as `fill` goes; left
-/// as it is for a band with nothing in it.
+/// `base` brightened towards the text colour by `fill`; unchanged for an empty
+/// band.
 fn shade(base: Color, fill: f64) -> Color {
     if fill <= 0.0 { base } else { blend(base, palette().file, 0.25 + 0.6 * fill.min(1.0)) }
 }

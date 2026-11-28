@@ -1,11 +1,9 @@
-//! Alt+Shift+Q: the opposite of Alt+Q - a phone on the same network sends
-//! files into the directory the panel is in. A server of its own, on a port
-//! the system gives it and a path no one can guess, gives the phone a page
-//! to choose files on, and takes each one as it is sent: a request of its
-//! own, its bytes as they are, its name in the path. Each is written beside
-//! where it goes and put there once it is whole, so one given up on halfway
-//! leaves nothing; a name already taken is kept beside, never written over.
-//! Until Esc stops it.
+//! Alt+Shift+Q, the reverse of Alt+Q: a phone on the same network sends files
+//! into the panel's directory. Its own server, on a system-given port and an
+//! unguessable path, gives the phone a page to pick files, and takes each as
+//! its own request: raw bytes, name in the path. Each is written beside its
+//! target and moved there once whole, so an abandoned upload leaves nothing; a
+//! taken name gets a numbered sibling, never overwritten. Until Esc.
 
 use crate::share::{Request, read_request};
 use std::io::{self, Read, Write};
@@ -16,27 +14,27 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-/// Files coming in at once: the page sends one at a time, and anything past
-/// a few is not a phone.
+/// Concurrent uploads: the page sends one at a time, and more than a few is not
+/// a phone.
 const AT_ONCE: usize = 4;
 
-/// What the server has to say, as it says it. Each file coming in is told
-/// apart by a number of its own, for several at once.
+/// The server's events. Each incoming file has its own id, for concurrent
+/// uploads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Update {
-    /// A file is coming, named so, of so many bytes.
+    /// A file is coming, with this name and size.
     Started { id: u64, name: String, size: u64 },
-    /// So many bytes of it are here.
+    /// This many bytes have arrived.
     Got { id: u64, got: u64 },
-    /// It is whole, and in its place at `path`.
+    /// It is complete, and in place at `path`.
     Saved { id: u64, path: PathBuf, size: u64 },
-    /// It did not come, and why.
+    /// It failed, and why.
     Lost { id: u64, name: String, reason: String },
     /// The server could not go on.
     Failed(String),
 }
 
-/// A directory taking files. Dropped, it stops.
+/// A receiving directory. Dropped, it stops.
 pub struct Receiving {
     pub dir: PathBuf,
     pub port: u16,
@@ -46,7 +44,7 @@ pub struct Receiving {
 }
 
 impl Receiving {
-    /// What a phone opens to send to it at `address`.
+    /// The URL a phone opens to send to it at `address`.
     pub fn url(&self, address: IpAddr) -> String {
         format!("http://{}/{}", SocketAddr::new(address, self.port), self.token)
     }
@@ -58,9 +56,9 @@ impl Drop for Receiving {
     }
 }
 
-/// Take files into `dir` at `address` - every address the machine has, for
-/// the unspecified one - on a port the system gives, under a path made up
-/// now; what comes in is said on its updates.
+/// Receive files into `dir` at `address` (every address for the unspecified
+/// one), on a system-given port under a fresh random path; arrivals are
+/// reported on its updates.
 pub fn receive(dir: PathBuf, address: IpAddr) -> io::Result<Receiving> {
     let listener = TcpListener::bind(SocketAddr::new(address, 0))?;
     listener.set_nonblocking(true)?;
@@ -81,20 +79,20 @@ pub fn receive(dir: PathBuf, address: IpAddr) -> io::Result<Receiving> {
     Ok(Receiving { dir, port, token, updates, stop })
 }
 
-/// What every connection's thread needs to answer.
+/// What each connection thread needs to answer.
 struct Shared {
     dir: PathBuf,
     token: String,
     page: String,
     stop: Arc<AtomicBool>,
     updates: Sender<Update>,
-    /// Files coming in now.
+    /// Files arriving now.
     coming: AtomicUsize,
-    /// The number the next file is told apart by.
+    /// The next file's id.
     next: AtomicU64,
 }
 
-/// Take connections until told to stop, each on a thread of its own.
+/// Accept connections until stopped, each on its own thread.
 fn listen(listener: TcpListener, shared: Arc<Shared>) {
     while !shared.stop.load(Ordering::Relaxed) {
         match listener.accept() {
@@ -111,7 +109,7 @@ fn listen(listener: TcpListener, shared: Arc<Shared>) {
     }
 }
 
-/// A reply with nothing to it but what it says.
+/// A plain text reply.
 fn reply(stream: &mut TcpStream, status: &str, text: &str) {
     let _ = write!(
         stream,
@@ -120,7 +118,7 @@ fn reply(stream: &mut TcpStream, status: &str, text: &str) {
     );
 }
 
-/// One connection: the page, a file sent to the path under it, or nothing.
+/// One connection: the page, a file uploaded under its path, or nothing.
 fn answer(mut stream: TcpStream, shared: &Shared) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
@@ -143,14 +141,14 @@ fn answer(mut stream: TcpStream, shared: &Shared) {
     }
 }
 
-/// A file sent: its name from the path, its bytes from the body, as many as
-/// the head says. Written beside its place and put there whole.
+/// An uploaded file: name from the path, bytes from the body, as many as the
+/// head says. Written beside its target and moved there whole.
 fn take(stream: &mut TcpStream, request: &Request, encoded: &str, shared: &Shared) {
     let Some(name) = file_name(&percent_decoded(encoded)) else {
         return reply(stream, "400 Bad Request", t!("No name to save it under"));
     };
-    // Its size, said first: a body that only ends when the phone stops
-    // sending could be anything.
+    // Its size, declared first: a body that only ends when the phone stops
+    // could be anything.
     let Some(size) = request.header("Content-Length").and_then(|length| length.parse::<u64>().ok()) else {
         return reply(stream, "411 Length Required", t!("No size given"));
     };
@@ -187,9 +185,9 @@ fn take(stream: &mut TcpStream, request: &Request, encoded: &str, shared: &Share
     }
 }
 
-/// The body, `size` bytes of it, into a file beside where it goes, then put
-/// there - under a name of its own when the one it came with is taken. Less
-/// than `size`, and nothing is left.
+/// Write `size` bytes of body to a file beside the target, then move it there -
+/// under a numbered name if the original is taken. Fewer than `size`, and
+/// nothing is left.
 fn save(stream: &mut TcpStream, request: &Request, name: &str, size: u64, id: u64, shared: &Shared) -> io::Result<PathBuf> {
     let wanted = shared.dir.join(name);
     let (temp, mut file) = crate::fs_ops::temp_beside(&wanted)?;
@@ -216,7 +214,7 @@ fn save(stream: &mut TcpStream, request: &Request, name: &str, size: u64, id: u6
         let _ = std::fs::remove_file(&temp);
         return Err(error);
     }
-    // A name free now, and put there only if it still is.
+    // A name free now, placed only if still free.
     let mut tries = 0;
     loop {
         let target = if crate::fs_ops::path_exists(&wanted) {
@@ -235,8 +233,7 @@ fn save(stream: &mut TcpStream, request: &Request, name: &str, size: u64, id: u6
     }
 }
 
-/// `%XX` in a path made the bytes they stand for; as UTF-8, any that are not
-/// put right.
+/// Decode `%XX` in a path to bytes; invalid UTF-8 is repaired.
 fn percent_decoded(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -257,11 +254,10 @@ fn percent_decoded(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The name a file sent with `sent` is saved under, in the directory and no
-/// deeper: the last part of whatever path it came with, what no filesystem
-/// takes in a name - a separator, a control character, Windows' reserved
-/// signs - made a dash, and no longer than a name may be. None for one that
-/// is nothing, or only dots.
+/// The name an upload called `sent` is saved under, in the directory and no
+/// deeper: the last component of its path, with what no filesystem allows in a
+/// name (separators, control characters, Windows' reserved signs) turned into
+/// dashes, and length-limited. None for an empty or all-dots name.
 pub fn file_name(sent: &str) -> Option<String> {
     let last = sent.rsplit(['/', '\\']).next().unwrap_or_default();
     let fit: String = last.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
@@ -272,8 +268,8 @@ pub fn file_name(sent: &str) -> Option<String> {
     Some(shortened(&fit, 255))
 }
 
-/// `name` no longer than `most` bytes, cut from the end of its stem so its
-/// extension stays.
+/// `name` at most `most` bytes, cut from the end of its stem so the extension
+/// stays.
 fn shortened(name: &str, most: usize) -> String {
     if name.len() <= most {
         return name.to_string();
@@ -292,7 +288,7 @@ fn shortened(name: &str, most: usize) -> String {
     kept + extension
 }
 
-/// Text as HTML takes it, and as a JavaScript string between double quotes.
+/// Text escaped for HTML, and as a double-quoted JavaScript string.
 pub(crate) fn html(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -311,11 +307,10 @@ pub(crate) fn script_string(text: &str) -> String {
     out
 }
 
-/// The page a phone opens: a button to choose files with, each sent in turn
-/// as it is chosen, with a bar of how far it has got and what came of it -
-/// in fm84's own language, and drawn as fm84 is: its theme's colours, as
-/// they are when the page is made, in hard-edged pixels - notched borders,
-/// shadows with no blur, a bar in blocks, a pixel icon and scanlines.
+/// The phone's page: a button to pick files, each sent as chosen, with a
+/// progress bar and the result - in fm84's language, drawn like fm84: the
+/// theme's current colours in hard-edged pixels (notched borders, unblurred
+/// shadows, a block bar, a pixel icon and scanlines).
 fn page(dir: &Path) -> String {
     page_in(dir, crate::display::palette())
 }
@@ -340,8 +335,8 @@ fn page_in(dir: &Path, palette: &crate::display::Palette) -> String {
     page
 }
 
-/// A page of fm84's, its stylesheet put in where it says `%STYLE%` and
-/// `palette`'s colours where the stylesheet asks for them.
+/// An fm84 page, with the stylesheet inserted at `%STYLE%` and `palette`'s
+/// colours where the stylesheet asks.
 pub(crate) fn themed(page: &str, palette: &crate::display::Palette) -> String {
     let colour = |colour: ratatui::style::Color, otherwise: &str| match colour {
         ratatui::style::Color::Rgb(red, green, blue) => format!("#{red:02x}{green:02x}{blue:02x}"),
@@ -368,8 +363,8 @@ pub(crate) fn themed(page: &str, palette: &crate::display::Palette) -> String {
     page
 }
 
-/// An arrow up into a tray, a pixel to each character, drawn as squares on
-/// a grid with no smoothing between them.
+/// An arrow up into a tray, one pixel per character, drawn as squares on a grid
+/// without smoothing.
 pub(crate) fn pixel_icon() -> String {
     const ICON: [&str; 10] = ["....##....", "...####...", "..######..", ".########.", "....##....", "....##....", "....##....", "#...##...#", "#........#", "##########"];
     let squares: String = ICON
@@ -380,9 +375,9 @@ pub(crate) fn pixel_icon() -> String {
     format!(r#"<svg class="icon" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true">{squares}</svg>"#)
 }
 
-/// The stylesheet the phone's pages share: hard-edged pixels - notched
-/// borders, shadows with no blur, a bar in blocks - and scanlines, in the
-/// theme's colours where it says `%THEM%`.
+/// The stylesheet the phone pages share: hard-edged pixels (notched borders,
+/// unblurred shadows, a block bar) and scanlines, in the theme's colours at
+/// each `%THEM%`.
 const STYLE: &str = r#"<style>
 :root{--bg:%BG%;--card:%CARD%;--text:%TEXT%;--head:%HEAD%;--line:%LINE%;--muted:%MUTED%;--button:%BUTTON%;--on-button:%ON_BUTTON%;--bar:%BAR%;--track:%TRACK%;--ok:%OK%;--no:%NO%;--px:4px}
 *{box-sizing:border-box;border-radius:0}
@@ -415,7 +410,7 @@ textarea{display:block;width:calc(100% - var(--px)*2);min-height:40vh;margin:0 v
 button+button{margin-top:calc(var(--px)*6)}
 </style>"#;
 
-/// The page, its colours and words filled in where it says `%THEM%`.
+/// The page, colours and words filled in at each `%THEM%`.
 const PAGE: &str = r#"<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="%BG%">
@@ -458,8 +453,7 @@ mod tests {
         dir
     }
 
-    /// A request as the page makes it, and the status line and body of what
-    /// comes back.
+    /// A request as the page makes it; returns the status line and body.
     fn send(url: &str, method: &str, path: &str, head: &str, body: &[u8]) -> (String, String) {
         let rest = url.strip_prefix("http://").unwrap();
         let (host, base) = rest.split_at(rest.find('/').unwrap());
@@ -496,7 +490,7 @@ mod tests {
         assert!(put(&url, "empty.txt", b"").0.contains("201"));
         assert_eq!(std::fs::read(dir.join("empty.txt")).unwrap(), b"");
 
-        // The same name again: kept beside, the first left as it was.
+        // The same name again: a numbered sibling, the first untouched.
         assert_eq!(put(&url, "empty.txt", b"second").1, "empty (2).txt");
         assert_eq!(std::fs::read(dir.join("empty.txt")).unwrap(), b"");
 
@@ -512,16 +506,16 @@ mod tests {
             size: 300_000
         }));
 
-        // Anything but its own paths: nothing there.
+        // Anything but its own paths: nothing.
         let elsewhere = url.rsplit_once('/').unwrap().0.to_string() + "/guess";
         assert!(put(&elsewhere, "x", b"x").0.contains("404"));
         drop(receiving);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A name with a path in it, or one that would climb out, is saved in
-    /// the directory and nowhere else - by its own last part, made fit for a
-    /// name; one that is nothing is refused.
+    /// A name containing a path, or one that would climb out, is saved in the
+    /// directory only, by its sanitised last component; an empty one is
+    /// refused.
     #[test]
     fn a_name_cannot_reach_outside_the_directory() {
         assert_eq!(file_name("../../etc/passwd").as_deref(), Some("passwd"));
@@ -547,9 +541,8 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A file that stops coming before its end - the phone's screen locked,
-    /// its Wi-Fi gone - leaves nothing behind, not even its beginning; one
-    /// sent without saying its size is refused.
+    /// A file that stops before its end - screen locked, Wi-Fi gone - leaves
+    /// nothing behind, not even its start; one sent without a size is refused.
     #[test]
     fn a_file_given_up_on_leaves_nothing() {
         let dir = scratch("given-up");
@@ -578,8 +571,8 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The page is in the theme's colours: a dark one's dark, a light one's
-    /// light - each colour as the theme has it.
+    /// The page uses the theme's colours: a dark theme's dark, a light one's
+    /// light, each as the theme has it.
     #[test]
     fn the_page_is_in_the_themes_colours() {
         use crate::display::palette_of;
@@ -589,13 +582,14 @@ mod tests {
         assert!(dark.contains("--bg:#000000") && dark.contains("--head:#f222ff") && dark.contains(r##"name="theme-color" content="#000000""##), "{dark}");
         let light = page_in(dir, palette_of(Theme::CatppuccinLatte));
         assert!(light.contains("--bg:#eff1f5") && light.contains("--head:#8839ef"), "{light}");
-        // No place left as `%NAME%`: a % in it is the page's own, as `50%`.
+        // No `%NAME%` placeholder left: a % in it is the page's own, as in
+        // `50%`.
         let left = light.split('%').skip(1).step_by(2).find(|between| !between.is_empty() && between.chars().all(|c| c.is_ascii_uppercase() || c == '_'));
         assert_eq!(left, None, "every place filled in");
     }
 
-    /// The page's text is the language fm84 is in, and a directory's name
-    /// can put nothing into the page but its letters.
+    /// The page's text is in fm84's language, and a directory name can put
+    /// nothing but its letters into the page.
     #[test]
     fn the_page_says_where_and_escapes_it() {
         let page = page(Path::new("/home/me/<img src=x onerror=alert(1)>"));

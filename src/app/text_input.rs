@@ -1,5 +1,5 @@
-//! A line of text being typed, and the cursor in it: the rename field, the
-//! prompts, the dialogs' fields.
+//! A line of text being typed, and its cursor: the rename field, prompts, and
+//! dialog fields.
 
 use super::*;
 
@@ -15,7 +15,7 @@ impl TextInput {
         Self { text: String::new(), cursor: 0 }
     }
 
-    /// The same, each character drawn as a dot: a password being typed.
+    /// The same, each character drawn as a dot: a password field.
     pub fn masked(&self) -> TextInput {
         TextInput {
             text: "\u{2022}".repeat(self.text.chars().count()),
@@ -51,9 +51,9 @@ impl TextInput {
         self.cursor = self.text.chars().count();
     }
 
-    /// Put the cursor on the character drawn `column` cells in, or after
-    /// the last when the column is past it - for a click on a field drawn
-    /// from its start, as one whose text fits is.
+    /// Put the cursor on the character `column` cells in, or after the last if
+    /// past it - for a click on a field drawn from its start, as a fitting one
+    /// is.
     pub fn cursor_to_column(&mut self, column: usize) {
         let mut used = 0;
         self.cursor = self
@@ -90,12 +90,11 @@ impl TextInput {
         }
     }
 
-    /// The spans of a field with the cursor in it: what is before it, the
-    /// character it is on, and what is after. Past the end, the terminal's
-    /// cursor sits after the last character, which is marked to say so - a
-    /// cell of its own would show as a space the text does not have. Classic
-    /// draws its cursor as a cell, and needs one there; so does a field with
-    /// nothing in it, for the cursor to be found at all.
+    /// A field's spans with the cursor in it: before, on and after it. Past the
+    /// end, the terminal cursor sits after the last character, which is marked
+    /// for it - a cell of its own would show as a space the text lacks. Classic
+    /// draws its cursor as a cell and needs one; so does an empty field, for
+    /// the cursor to be visible at all.
     fn spans_around(before: &str, under: Option<char>, after: &str, text_style: Style, cursor_style: Style) -> Vec<Span<'static>> {
         let printable = |text: &str| crate::utils::printable_name(text);
         match under {
@@ -109,9 +108,9 @@ impl TextInput {
     }
 
     /// Styled spans with a block cursor, windowed to `width` columns so the
-    /// cursor stays in view. A name longer than the field it is typed into
-    /// would otherwise run past the edge and be clipped there, taking the
-    /// cursor with it: you would be typing somewhere you could not see.
+    /// cursor stays in view. Otherwise a name longer than its field would be
+    /// clipped at the edge, cursor and all: you would type where you cannot
+    /// see.
     pub fn cursor_spans_within(&self, width: usize, text_style: Style, cursor_style: Style) -> Vec<Span<'static>> {
         if width == 0 {
             return Vec::new();
@@ -123,11 +122,11 @@ impl TextInput {
         let under = characters.get(cursor).copied();
         let at_cursor = under.unwrap_or(' ');
 
-        // A cursor past the end still needs a cell of its own to sit in.
+        // A cursor past the end still needs its own cell.
         let whole: usize = characters.iter().map(|&c| cell(c)).sum::<usize>() + 1;
 
         // Everything fits: start at the beginning. Otherwise scroll so the
-        // cursor is at the right-hand edge, which is where typing keeps it.
+        // cursor is at the right edge, where typing keeps it.
         let mut first = 0;
         if whole > width {
             let mut used = cell(at_cursor);
@@ -150,14 +149,13 @@ impl TextInput {
             after.push(character);
         }
 
-        // A rename field is opened on the name that is there, and a name can
-        // hold anything; the width is unchanged, a control character standing
-        // in one column as the '.' that replaces it does.
+        // A rename field opens on the existing name, which can hold anything;
+        // the width is unchanged, a control character taking one column like
+        // the '.' that replaces it.
         Self::spans_around(&before, under, &after, text_style, cursor_style)
     }
 
-    /// Styled spans with a block cursor at the cursor position, for a field
-    /// wide enough to hold whatever is typed into it.
+    /// Styled spans with a block cursor, for a field wide enough for its text.
     pub fn cursor_spans(&self, text_style: Style, cursor_style: Style) -> Vec<Span<'static>> {
         let byte_idx = self.byte_index();
         let before = self.text[..byte_idx].to_string();
@@ -170,13 +168,11 @@ impl TextInput {
     }
 }
 
-/// Marks the cell a cursor sits in past the end of what is typed - in an
-/// empty field, the only place it can go - for the UI to give it the colour
-/// of whatever follows the field. A modifier nothing else draws with; the UI
-/// takes it off again.
+/// Marks the cursor's cell past the end of the text - in an empty field, the
+/// only place it can be - for the UI to colour like what follows the field. An
+/// otherwise unused modifier, which the UI removes.
 pub const PAST_END: Modifier = Modifier::HIDDEN;
 
-/// Marks the last character typed, with the cursor past the end: the
-/// terminal's cursor goes straight after it. Another modifier nothing else
-/// draws with, taken off again by the UI.
+/// Marks the last typed character, with the cursor past the end: the terminal
+/// cursor goes right after it. Another unused modifier, removed by the UI.
 pub const CURSOR_AFTER: Modifier = Modifier::CROSSED_OUT;

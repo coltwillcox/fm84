@@ -28,9 +28,8 @@ fn unlock_into(source: &Path, dest: &Path, password: &str) -> Result<Transfer, E
     unlock(source, len, dest, password, false, &mut Going::default())
 }
 
-/// The names a lock gives and takes away: `.age` on a file, `.tar.age` on a
-/// directory, and off again in any case - but not off a name that is
-/// nothing else.
+/// Lock names: `.age` on a file, `.tar.age` on a directory, removed again in
+/// any case - but not from a name that is only the ending.
 #[test]
 fn locked_names_come_and_go() {
     assert_eq!(locked_name(Path::new("/a/notes.txt"), false), "notes.txt.age");
@@ -44,8 +43,8 @@ fn locked_names_come_and_go() {
     assert_eq!(unlocked_name(Path::new("/a/.age")), None);
 }
 
-/// A file locked is no longer readable as it was, and opens to the same
-/// bytes with the same password - only with it.
+/// A locked file is unreadable, and unlocks to the same bytes with the same
+/// password only.
 #[test]
 fn a_file_locks_and_opens_again_with_its_password() {
     let dir = scratch("lock-file");
@@ -65,14 +64,14 @@ fn a_file_locks_and_opens_again_with_its_password() {
     let opened = dir.join("opened.txt");
     assert_eq!(unlock_into(&locked, &opened, "hunter2").unwrap(), Transfer::Done);
     assert_eq!(fs::read(&opened).unwrap(), words);
-    // Nothing of fm84's left beside them.
+    // No temporary files left beside them.
     let mut left: Vec<String> = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
     left.sort();
     assert_eq!(left, ["notes.txt", "notes.txt.age", "opened.txt"]);
 }
 
-/// A directory goes in as a tar of itself, which fm84 reads as any archive
-/// once it is opened again.
+/// A directory is locked as a tar, which fm84 reads as an archive once
+/// unlocked.
 #[test]
 fn a_directory_locks_as_a_tar() {
     let dir = scratch("lock-dir");
@@ -90,7 +89,7 @@ fn a_directory_locks_as_a_tar() {
     assert_eq!(names, ["photos", "photos/june", "photos/june/beach.jpg", "photos/list.txt"]);
 }
 
-/// Stopped, a lock leaves nothing behind - not even half a file.
+/// A cancelled lock leaves nothing behind, not even half a file.
 #[test]
 fn a_lock_stopped_leaves_nothing() {
     let dir = scratch("lock-stop");
@@ -104,7 +103,7 @@ fn a_lock_stopped_leaves_nothing() {
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "only the source");
 }
 
-/// A file that only has the ending is said to be no lock at all.
+/// A file named only the ending is not a lock.
 #[test]
 fn a_file_not_locked_says_so() {
     let dir = scratch("lock-not");
@@ -114,9 +113,8 @@ fn a_file_not_locked_says_so() {
     assert_eq!(error.to_string(), "Not a file locked with age");
 }
 
-/// A name that is not UTF-8 opens to its own bytes, `.age` taken off them
-/// and nothing else changed; and a name with no `.age` is none, however it
-/// is written.
+/// A non-UTF-8 name unlocks to its own bytes less `.age`; a name without
+/// `.age` gives none.
 #[cfg(unix)]
 #[test]
 fn an_unlocked_name_keeps_its_bytes() {

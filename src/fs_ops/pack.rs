@@ -1,12 +1,12 @@
-//! Making an archive of what is chosen - Alt+P - as a copy is made: a job
-//! with its bar and Esc, asking about what cannot be read, written beside
-//! where it goes and put there whole once it is.
+//! Alt+P: archive the selection, like a copy: a job with a bar and Esc, asking
+//! about unreadable files, written beside its target and moved into place once
+//! complete.
 
 use super::transfer::place;
 use super::*;
 use std::cell::{Cell, RefCell};
 
-/// What Pack can make: everything fm84 reads.
+/// What Pack can make: every format fm84 reads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PackFormat {
     Zip,
@@ -19,10 +19,10 @@ pub enum PackFormat {
 }
 
 impl PackFormat {
-    /// In the order Tab goes through them in the dialog.
+    /// In the dialog's Tab order.
     pub const ALL: [PackFormat; 7] = [PackFormat::Zip, PackFormat::SevenZ, PackFormat::TarGz, PackFormat::TarXz, PackFormat::TarBz2, PackFormat::TarZst, PackFormat::Tar];
 
-    /// The format a name asks for, by its ending.
+    /// The format a name's ending asks for.
     pub fn of(path: &Path) -> Option<Self> {
         use crate::archive::Kind;
         Some(match crate::archive::kind_of(path)? {
@@ -49,12 +49,12 @@ impl PackFormat {
         }
     }
 
-    /// Zip and 7z keep names as text; a tar keeps them as the bytes they are.
+    /// Zip and 7z store names as text; a tar stores them as raw bytes.
     pub(super) fn needs_utf8(self) -> bool {
         matches!(self, PackFormat::Zip | PackFormat::SevenZ)
     }
 
-    /// The archive kind it is read back as.
+    /// The archive kind it reads back as.
     pub(super) fn kind(self) -> crate::archive::Kind {
         use crate::archive::Kind;
         match self {
@@ -68,15 +68,15 @@ impl PackFormat {
         }
     }
 
-    /// Whether the level means anything to it: a plain tar only lays files
-    /// end to end, and the pure-Rust zstd encoder has the one level.
+    /// Whether the level means anything: a plain tar only concatenates files,
+    /// and the pure-Rust zstd encoder has one level.
     pub fn has_levels(self) -> bool {
         !matches!(self, PackFormat::Tar | PackFormat::TarZst)
     }
 }
 
-/// How hard the archive is compressed: each format's own levels 1, 6 and 9,
-/// 6 being what each of them does when not told.
+/// Compression effort: each format's own levels 1, 6 and 9, 6 being each one's
+/// default.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum PackLevel {
     Fast,
@@ -96,7 +96,7 @@ impl PackLevel {
         }
     }
 
-    /// The one after, or before, going round.
+    /// The next or previous level, wrapping.
     pub fn step(self, forward: bool) -> Self {
         let at = Self::ALL.iter().position(|level| *level == self).unwrap_or(1);
         let len = Self::ALL.len();
@@ -104,16 +104,15 @@ impl PackLevel {
     }
 }
 
-/// One thing going into the archive: where it is, the name it goes in under,
-/// and what it is.
+/// One item going into the archive: its path, its name inside, and its kind.
 pub struct Member {
     pub(super) path: PathBuf,
     pub(super) name: PathBuf,
     pub(super) kind: MemberKind,
     pub(super) metadata: fs::Metadata,
-    /// Asked about, as it was being written or before, and not written.
+    /// Asked about, during writing or before, and not written.
     pub(super) left_out: Cell<bool>,
-    /// A directory the archive already has: only what is in it goes in.
+    /// A directory already in the archive: only its contents go in.
     pub(super) in_place: Cell<bool>,
 }
 
@@ -130,26 +129,26 @@ pub(super) enum MemberKind {
     Link(PathBuf),
 }
 
-/// Everything that will go in, found before anything is written.
+/// Everything going in, found before anything is written.
 pub struct PackPlan {
     pub(super) members: Vec<Member>,
-    /// The bytes of the files, for the bar.
+    /// The files' total bytes, for the bar.
     pub bytes: u64,
 }
 
-/// Walk what is to be packed, links not followed. Each source goes in under
-/// its own name, and a directory with everything in it. Done before the
-/// archive is begun, so an archive made inside a directory being packed is
-/// not found and packed into itself; one already at `dest` is left out too.
+/// Walk what is to be packed, without following links. Each source goes in
+/// under its own name, a directory with all its contents. Done before the
+/// archive is started, so an archive created inside a packed directory is not
+/// found and packed into itself; an existing one at `dest` is left out too.
 /// None when cancelled.
 pub fn plan_pack(sources: &[(PathBuf, bool)], dest: &Path, format: PackFormat, leave_out: Option<&crate::glob::Glob>, report: Report<'_>) -> Result<Option<PackPlan>, Error> {
     let named: Vec<(PathBuf, PathBuf)> = sources.iter().filter_map(|(source, _)| Some((source.clone(), PathBuf::from(source.file_name()?)))).collect();
     plan_named(&named, dest, format, leave_out, report)
 }
 
-/// As plan_pack, each source going in under the name given with it.
-/// `leave_out` is matched against each name as it goes in - `docs/a.txt` -
-/// and what it matches is not walked, nor is anything under it.
+/// As plan_pack, each source going in under its given name. `leave_out` is
+/// matched against each name as it goes in - `docs/a.txt` - and matches are not
+/// walked, nor anything under them.
 pub(super) fn plan_named(sources: &[(PathBuf, PathBuf)], dest: &Path, format: PackFormat, leave_out: Option<&crate::glob::Glob>, report: Report<'_>) -> Result<Option<PackPlan>, Error> {
     let mut members = Vec::new();
     let mut walking = Walking { dest, format, leave_out, members: &mut members };
@@ -165,14 +164,13 @@ pub(super) fn plan_named(sources: &[(PathBuf, PathBuf)], dest: &Path, format: Pa
     Ok(Some(PackPlan { members, bytes }))
 }
 
-/// Each name in the archive once. What is packed can come from several
-/// directories - the basket, Find files - and two of it have one name: a
-/// zip will not take that, and a tar or a 7z unpacked keeps only the last.
-/// So the second is asked about as a copy asks of a file in the way, and
-/// goes as it says - in place of the first, left out, or beside it,
-/// numbered. Two directories are merged, as a copy merges them; a file and
-/// a directory are a failure, the second left out with what is in it.
-/// False when cancelled.
+/// Each name once in the archive. Sources can come from several directories
+/// (the basket, Find files) with two sharing a name: a zip rejects that, and an
+/// unpacked tar or 7z keeps only the last. So the second is asked about like a
+/// copy's clash, and goes as answered: replacing the first, skipped, or
+/// numbered beside it. Two directories merge, as in a copy; a file and a
+/// directory are a failure, the second skipped with its contents. False when
+/// cancelled.
 fn one_each(members: &mut [Member], dest: &Path, report: Report<'_>) -> Result<bool, Error> {
     use std::collections::{HashMap, HashSet};
     let named: HashSet<PathBuf> = members.iter().map(|member| member.name.clone()).collect();
@@ -223,7 +221,7 @@ fn one_each(members: &mut [Member], dest: &Path, report: Report<'_>) -> Result<b
     Ok(true)
 }
 
-/// What every step of a walk goes by, and what it finds.
+/// The walk's shared settings, and its findings.
 struct Walking<'w> {
     dest: &'w Path,
     format: PackFormat,
@@ -234,7 +232,7 @@ struct Walking<'w> {
 /// False when cancelled.
 fn walk(path: &Path, name: PathBuf, walking: &mut Walking<'_>, report: Report<'_>) -> Result<bool, Error> {
     let (dest, format) = (walking.dest, walking.format);
-    // Asked between entries, so Esc stops a walk through a large tree.
+    // Checked between entries, so Esc stops a walk through a large tree.
     if !report.step(Step::Advanced(0)) {
         return Ok(false);
     }
@@ -290,8 +288,8 @@ fn walk(path: &Path, name: PathBuf, walking: &mut Walking<'_>, report: Report<'_
             }
         }
     } else if file_type.is_file() {
-        // A 7z declares every file before it reads one, so one that cannot
-        // be read is asked about now, while it can still be left out.
+        // A 7z declares every file before reading any, so an unreadable one is
+        // asked about now, while it can still be left out.
         if format == PackFormat::SevenZ && attempt(path, report, |_| File::open(path))?.is_none() {
             return Ok(true);
         }
@@ -304,15 +302,15 @@ fn walk(path: &Path, name: PathBuf, walking: &mut Walking<'_>, report: Report<'_
             in_place: Cell::new(false),
         });
     } else {
-        // A pipe or a device: nothing a reader of the archive could use.
+        // A pipe or device: nothing an archive reader could use.
         attempt(path, report, |_| -> Result<(), Error> { Err(not_regular(path)) })?;
     }
     Ok(true)
 }
 
-/// Write the archive `plan` describes to `dest`, written over only when
-/// `replacing` - the caller has been told it may - and with `password`, for
-/// a zip or a 7z, encrypted: AES-256, and a 7z's names with it.
+/// Write the archive `plan` describes to `dest`, overwriting only when
+/// `replacing` (the caller has permission) and, for a zip or 7z, encrypting
+/// with `password`: AES-256, and a 7z's names too.
 pub fn pack(plan: &PackPlan, dest: &Path, format: PackFormat, level: PackLevel, password: Option<&str>, replacing: bool, report: Report<'_>) -> Result<Transfer, Error> {
     let (temp, file) = temp_beside(dest)?;
     let cancelled = Cell::new(false);
@@ -325,7 +323,7 @@ pub fn pack(plan: &PackPlan, dest: &Path, format: PackFormat, level: PackLevel, 
     match written.and_then(|file| file.sync_all()) {
         Ok(()) => {
             place(&temp, dest, replacing)?;
-            // One written over is read again, not what was kept of it.
+            // An overwritten archive is reread, not its cached index.
             crate::archive::forget_index(dest);
             Ok(Transfer::Done)
         }
@@ -336,13 +334,13 @@ pub fn pack(plan: &PackPlan, dest: &Path, format: PackFormat, level: PackLevel, 
     }
 }
 
-/// Move into the archive: what went into it taken off the disk, now that the
-/// archive holding it is there. Only what is as it was walked - a file
-/// changed since stays, as does anything that turned up in a directory
-/// meanwhile and so each directory still holding something. Deleted, not
-/// put in the trash: the archive is where it went.
+/// Move into the archive: remove what went in from disk, now that the archive
+/// holding it exists. Only what is unchanged since the walk - a file changed
+/// since stays, as does anything new in a directory meanwhile, and so each
+/// directory still holding something. Deleted, not trashed: the archive is
+/// where it went.
 pub fn remove_packed(plan: &PackPlan, report: Report<'_>) -> Result<Transfer, Error> {
-    // Backwards: what is in a directory before the directory.
+    // Backwards: a directory's contents before the directory.
     for member in plan.members.iter().rev() {
         if member.left_out.get() {
             continue;
@@ -351,7 +349,7 @@ pub fn remove_packed(plan: &PackPlan, report: Report<'_>) -> Result<Transfer, Er
             return Ok(Transfer::Cancelled);
         }
         match member.kind {
-            // Still holding something - left out, or new - it stays.
+            // Still holding something - skipped, or new - it stays.
             MemberKind::Dir => {
                 let _ = fs::remove_dir(&member.path);
             }
@@ -368,8 +366,8 @@ pub fn remove_packed(plan: &PackPlan, report: Report<'_>) -> Result<Transfer, Er
 
 pub(super) type Shared<'r, 'p> = RefCell<&'r mut (dyn Progress + 'p)>;
 
-/// A file opened to go in, announced; None when it was asked about and left
-/// out. Cancelled when the report says to stop.
+/// A file opened to go in, announced; None if asked about and skipped.
+/// Cancelled when the report says stop.
 fn open_member(member: &Member, report: &Shared<'_, '_>, cancelled: &Cell<bool>) -> Result<Option<File>, Error> {
     let mut report = report.borrow_mut();
     let Some(file) = attempt(&member.path, &mut **report, |_| File::open(&member.path))? else {
@@ -383,10 +381,10 @@ fn open_member(member: &Member, report: &Shared<'_, '_>, cancelled: &Cell<bool>)
     Ok(Some(file))
 }
 
-/// A file's contents, counted onto the bar as they are read, ending in an
-/// error when the bar says to stop. Exactly as long as the file was when it
-/// was walked: an archive says how long each file is before its bytes, and a
-/// file that changed meanwhile would leave it saying something else.
+/// A file's contents, counted onto the bar as read, ending in an error when the
+/// bar says stop. Exactly as long as at the walk: an archive records each
+/// file's length before its bytes, and a file changed meanwhile would
+/// contradict it.
 pub(super) struct Counted<'s, 'r, 'p, R> {
     inner: R,
     left: u64,
@@ -409,8 +407,7 @@ impl<R: Read> Read for Counted<'_, '_, '_, R> {
         }
         self.left -= read as u64;
         if !self.report.borrow_mut().step(Step::Advanced(read as u64)) {
-            // Not Interrupted: a copy loop would take that as a reason to
-            // read again.
+            // Not Interrupted: a copy loop would retry the read on that.
             self.cancelled.set(true);
             return Err(Error::other("Cancelled"));
         }
@@ -418,7 +415,7 @@ impl<R: Read> Read for Counted<'_, '_, '_, R> {
     }
 }
 
-/// The tar formats: a tar written through whatever compresses it.
+/// The tar formats: a tar written through its compressor.
 pub(super) enum Compressor {
     Plain(io::BufWriter<File>),
     Gz(flate2::write::GzEncoder<io::BufWriter<File>>),
@@ -440,7 +437,7 @@ impl Compressor {
         })
     }
 
-    /// The end of the stream written, and the file it went to.
+    /// Finish the stream and return its file.
     pub(super) fn finish(self) -> Result<File, Error> {
         let buffered = match self {
             Compressor::Plain(file) => file,
@@ -475,11 +472,11 @@ impl Write for Compressor {
     }
 }
 
-/// zstd through ruzstd, the one pure-Rust encoder, which pulls what it
-/// compresses from a reader and panics when that reader or its writer
-/// fails. So it runs on a thread of its own, fed through a channel, writing
-/// through a drain that never fails: the first failure is kept, the rest
-/// thrown away and the feed ended, and it is told once the encoder is done.
+/// zstd through ruzstd, the only pure-Rust encoder, which pulls input from a
+/// reader and panics if that reader or its writer fails. So it runs on its own
+/// thread, fed through a channel, writing through a never-failing drain: the
+/// first failure is kept, the rest discarded and the feed ended, and it is
+/// reported once the encoder finishes.
 pub(super) struct ZstdWriter {
     pending: Vec<u8>,
     sender: Option<std::sync::mpsc::SyncSender<Vec<u8>>>,
@@ -516,7 +513,7 @@ impl ZstdWriter {
         }
     }
 
-    /// What is pending sent; once the encoder has stopped taking it, the
+    /// Send what is pending; once the encoder has stopped accepting, return the
     /// error it stopped on.
     fn send(&mut self) -> io::Result<()> {
         if self.failed.load(Ordering::Relaxed) {
@@ -529,9 +526,8 @@ impl ZstdWriter {
         }
     }
 
-    /// Why the encoder stopped: waited for - its feed ended, it ends at
-    /// once - for the error it met, which says what went wrong where a
-    /// refused send says only that it had.
+    /// Why the encoder stopped: waited for (its feed ended, so it ends at once)
+    /// for the error it met, which explains what a refused send cannot.
     fn stopped(&mut self) -> Error {
         self.sender = None;
         match self.encoder.take().map(std::thread::JoinHandle::join) {
@@ -540,11 +536,11 @@ impl ZstdWriter {
         }
     }
 
-    /// The end of the stream: the encoder's own error, if it met one, or
-    /// the file it wrote to.
+    /// Finish the stream: the encoder's own error if it met one, or the file it
+    /// wrote.
     fn finish(mut self) -> io::Result<io::BufWriter<File>> {
-        // A send refused has waited for the encoder already, and brings its
-        // error back.
+        // A refused send has already waited for the encoder, and returns its
+        // error.
         if !self.pending.is_empty() {
             self.send()?;
         }
@@ -566,15 +562,15 @@ impl Write for ZstdWriter {
         Ok(room)
     }
 
-    /// Nothing to push through: the encoder writes whole blocks as it goes.
+    /// Nothing to flush: the encoder writes whole blocks as it goes.
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
 
-/// Let go of unfinished - cancelled, or failed - the encoder ends its
-/// frame on what it had, and is waited for, so the file it holds is shut
-/// before the temporary is removed.
+/// Dropped unfinished - cancelled or failed - the encoder ends its frame on
+/// what it had, and is waited for, so its file is closed before the temporary
+/// is removed.
 impl Drop for ZstdWriter {
     fn drop(&mut self) {
         self.sender = None;
@@ -584,8 +580,8 @@ impl Drop for ZstdWriter {
     }
 }
 
-/// What the encoder reads: the pieces sent, ending when nothing more is
-/// coming or the drain has failed.
+/// The encoder's input: the sent chunks, ending when no more are coming or the
+/// drain has failed.
 struct ZstdSource {
     receiver: std::sync::mpsc::Receiver<Vec<u8>>,
     piece: Vec<u8>,
@@ -611,8 +607,8 @@ impl Read for ZstdSource {
     }
 }
 
-/// Where the encoder writes: never failing, but keeping the first failure
-/// and writing nothing after it.
+/// The encoder's output: never failing, but keeping the first failure and
+/// writing nothing after it.
 struct ZstdDrain {
     inner: io::BufWriter<File>,
     error: Option<Error>,
@@ -649,7 +645,7 @@ fn write_tar(compressor: Compressor, members: &[Member], report: &Shared<'_, '_>
     tar.into_inner()
 }
 
-/// The members that go in, onto the end of a tar being written.
+/// Append the members to a tar being written.
 pub(super) fn append_tar<W: Write>(tar: &mut tar::Builder<W>, members: &[Member], report: &Shared<'_, '_>, cancelled: &Cell<bool>) -> Result<(), Error> {
     for member in members.iter().filter(|member| member.goes_in()) {
         let mut header = tar::Header::new_gnu();
@@ -678,8 +674,8 @@ pub(super) fn append_tar<W: Write>(tar: &mut tar::Builder<W>, members: &[Member]
     Ok(())
 }
 
-/// A name for a zip or a 7z: its parts joined with `/`, which they both use
-/// on any system. Checked to be UTF-8 on the walk.
+/// A name for a zip or 7z: its components joined with `/`, which both use
+/// everywhere. Checked to be UTF-8 during the walk.
 pub(super) fn text_name(name: &Path) -> String {
     name.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/")
 }
@@ -695,21 +691,21 @@ pub(super) fn unix_mode(_metadata: &fs::Metadata) -> Option<u32> {
     None
 }
 
-/// A zip, deflated, with each file's mode and time - to the even second
-/// from 1980 on, which is all a zip can hold.
+/// A zip, deflated, with each file's mode and time - to the even second from
+/// 1980 on, all a zip can hold.
 fn write_zip(file: File, members: &[Member], level: PackLevel, password: Option<&str>, report: &Shared<'_, '_>, cancelled: &Cell<bool>) -> Result<File, Error> {
     let mut zip = zip::ZipWriter::new(io::BufWriter::new(file));
     append_zip(&mut zip, members, level, password, report, cancelled)?;
     zip.finish().map_err(crate::archive::zip_error)?.into_inner().map_err(io::IntoInnerError::into_error)
 }
 
-/// The members that go in, onto the end of a zip being written.
+/// Append the members to a zip being written.
 pub(super) fn append_zip<W: Write + io::Seek>(zip: &mut zip::ZipWriter<W>, members: &[Member], level: PackLevel, password: Option<&str>, report: &Shared<'_, '_>, cancelled: &Cell<bool>) -> Result<(), Error> {
     use zip::write::SimpleFileOptions;
     let zip_error = crate::archive::zip_error;
     for member in members.iter().filter(|member| member.goes_in()) {
         let mut options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(i64::from(level.preset())));
-        // Each file's contents: a zip keeps its names in the clear.
+        // Each file's contents: a zip keeps its names unencrypted.
         if let Some(password) = password
             && matches!(member.kind, MemberKind::File)
         {
@@ -730,8 +726,8 @@ pub(super) fn append_zip<W: Write + io::Seek>(zip: &mut zip::ZipWriter<W>, membe
                     continue;
                 };
                 let len = member.metadata.len();
-                // Past 4 GiB a zip needs its 64-bit fields, said before the
-                // bytes are written.
+                // Past 4 GiB a zip needs its 64-bit fields, declared before the
+                // bytes.
                 zip.start_file(name, options.large_file(len >= u64::from(u32::MAX))).map_err(zip_error)?;
                 io::copy(&mut Counted::new(file, len, report, cancelled), zip)?;
             }
@@ -740,7 +736,7 @@ pub(super) fn append_zip<W: Write + io::Seek>(zip: &mut zip::ZipWriter<W>, membe
     Ok(())
 }
 
-/// zip_time, for the tests of the times written elsewhere.
+/// zip_time, for tests checking times written elsewhere.
 #[cfg(test)]
 pub fn zip_time_for_tests(time: std::time::SystemTime) -> Option<zip::DateTime> {
     zip_time(time)
@@ -752,9 +748,9 @@ pub(crate) fn zip_time(time: std::time::SystemTime) -> Option<zip::DateTime> {
     zip::DateTime::from_date_and_time(u16::try_from(local.year()).ok()?, local.month() as u8, local.day() as u8, local.hour() as u8, local.minute() as u8, local.second() as u8).ok()
 }
 
-/// A 7z, packed solid as 7-Zip packs one: every file in one LZMA2 stream,
-/// opened only as the stream reaches it. A mode goes in the top half of the
-/// attributes, flagged as 7-Zip flags it on Unix.
+/// A 7z, packed solid as 7-Zip does: every file in one LZMA2 stream, opened
+/// only when the stream reaches it. A mode goes in the attributes' top half,
+/// flagged as 7-Zip does on Unix.
 fn write_7z(file: File, members: &[Member], level: PackLevel, password: Option<&str>, report: &Shared<'_, '_>, cancelled: &Cell<bool>) -> Result<File, Error> {
     let sevenz_error = crate::archive::sevenz_error;
     let mut writer = sevenz_writer(file, level, password)?;
@@ -767,8 +763,8 @@ fn write_7z(file: File, members: &[Member], level: PackLevel, password: Option<&
     writer.finish()
 }
 
-/// A 7z writer packing at `level`, and with a password encrypting the
-/// stream and the list of names both, as `7z -p -mhe=on` does.
+/// A 7z writer at `level`, and with a password encrypting both the stream and
+/// the name list, as `7z -p -mhe=on` does.
 pub(super) fn sevenz_writer(file: File, level: PackLevel, password: Option<&str>) -> Result<sevenz_rust2::ArchiveWriter<File>, Error> {
     use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
     let mut writer = sevenz_rust2::ArchiveWriter::new(file).map_err(crate::archive::sevenz_error)?;
@@ -785,7 +781,7 @@ pub(super) fn sevenz_writer(file: File, level: PackLevel, password: Option<&str>
     Ok(writer)
 }
 
-/// A mode in a 7z entry's attributes, flagged as 7-Zip flags it on Unix.
+/// A mode in a 7z entry's attributes, flagged as 7-Zip does on Unix.
 pub(super) fn sevenz_mode(entry: &mut sevenz_rust2::ArchiveEntry, mode: u32, is_dir: bool) {
     const UNIX_EXTENSION: u32 = 0x8000;
     const DIRECTORY: u32 = 0x10;
@@ -793,9 +789,9 @@ pub(super) fn sevenz_mode(entry: &mut sevenz_rust2::ArchiveEntry, mode: u32, is_
     entry.windows_attributes = UNIX_EXTENSION | (mode << 16) | if is_dir { DIRECTORY } else { 0 };
 }
 
-/// The members that go in, for a 7z being written: each directory pushed
-/// at once, and the rest gathered for the one solid stream, each read only
-/// as the stream reaches it.
+/// The members for a 7z being written: each directory pushed at once, the rest
+/// gathered for the one solid stream, each read only when the stream reaches
+/// it.
 pub(super) fn gather_7z<'m, 's, 'r, 'p>(
     writer: &mut sevenz_rust2::ArchiveWriter<File>,
     members: &'m [Member],
@@ -834,9 +830,8 @@ pub(super) fn gather_7z<'m, 's, 'r, 'p>(
     Ok(())
 }
 
-/// What goes into a 7z's stream: a file, opened when the stream reaches it,
-/// a link's target, or an entry of the 7z being written again, as it is
-/// read out of it.
+/// A 7z stream input: a file opened when the stream reaches it, a link's
+/// target, or an entry of the 7z being rewritten, as read from it.
 pub(super) enum Lazy<'m, 's, 'r, 'p> {
     File {
         member: &'m Member,
@@ -855,7 +850,8 @@ impl Read for Lazy<'_, '_, '_, '_> {
             Lazy::Old(fed) => fed.read(buf),
             Lazy::File { member, opened, report, cancelled } => {
                 if opened.is_none() {
-                    // Tried on the walk; failing now is past leaving it out.
+                    // Tried during the walk; failing now is too late to skip
+                    // it.
                     let file = match open_member(member, report, cancelled)? {
                         Some(file) => file,
                         None => return Err(Error::other(t!("{path} could not be read after all", path = member.path.display()))),

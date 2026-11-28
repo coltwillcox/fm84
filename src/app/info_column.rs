@@ -1,34 +1,34 @@
-//! The Info column: what the commands in the `columns` file say of each
-//! entry - a picture's size, a song's length, a PDF's pages. Run on a thread
-//! once the listing is in, as git's marks are, the values coming in as they
-//! are worked out and kept until the file changes.
+//! The Info column: what the `columns` file's commands say of each entry - a
+//! picture's size, a song's length, a PDF's pages. Run on a thread after
+//! listing, like git marks, with values arriving as computed and cached until
+//! the file changes.
 
 use super::*;
 use std::process::Stdio;
 
-/// How long one command has to answer.
+/// How long one command may take.
 const TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Entries a listing runs commands for, at most: a directory of a hundred
+/// The most entries a listing runs commands for: a directory of a hundred
 /// thousand pictures is no place to start a hundred thousand programs.
 const LIMIT: usize = 5000;
 
-/// The most of a value kept, in characters.
+/// The longest value kept, in characters.
 const LONGEST: usize = 40;
 
-/// Values kept before the cache starts over.
+/// Cached values before the cache resets.
 const CACHED: usize = 50_000;
 
-/// A file as it was when its command ran, and the command: either changing
-/// is a reason to run it again.
+/// A file's state when its command ran, and the command: if either changes, it
+/// runs again.
 type InfoKey = (PathBuf, u64, Option<SystemTime>, String);
 
-/// One panel's values, and those on their way.
+/// One panel's values, and those pending.
 #[derive(Default)]
 pub struct PanelInfo {
-    /// By the name the panel lists the entry under.
+    /// By the entry's name in the panel.
     pub values: HashMap<OsString, String>,
-    /// The thread working the rest out, stopped when this is dropped.
+    /// The thread computing the rest, stopped when dropped.
     running: Option<(Receiver<InfoUpdate>, StopOnDrop)>,
 }
 
@@ -38,15 +38,14 @@ enum InfoUpdate {
 }
 
 impl AppState {
-    /// After a listing: the values there are already, from the cache, and a
-    /// thread for the rest - only with the column on, outside an archive,
-    /// and for a file a line of the `columns` file is for.
+    /// After a listing: cached values, and a thread for the rest - only with
+    /// the column on, outside archives, and for files a `columns` line matches.
     pub(super) fn request_info(&mut self, side: Side, in_archive: bool) {
         let columns = if self.options.column_info && !in_archive { crate::options::load_columns() } else { Vec::new() };
         self.fill_info(side, &columns);
     }
 
-    /// The values for what `columns` - the `columns` file's lines - says.
+    /// The values for `columns`, the `columns` file's lines.
     pub(super) fn fill_info(&mut self, side: Side, columns: &[crate::options::Association]) {
         self.panel_mut(side).info.running = None;
         let panel = self.panel(side);
@@ -86,8 +85,8 @@ impl AppState {
         self.panel_mut(side).info.running = Some((receiver, StopOnDrop(stop)));
     }
 
-    /// Take in whichever values have come since the last frame. Sorted by
-    /// them, the panel is sorted again once they all have.
+    /// Take any values that came since the last frame. If sorting by them, the
+    /// panel is resorted once all are in.
     pub fn poll_info(&mut self) {
         for side in Side::BOTH {
             let mut done = false;
@@ -118,11 +117,10 @@ impl AppState {
         }
     }
 
-    /// The panel in the order its values put it, when that is the order
-    /// asked for: directories first if F11 says so, numbers in a value as
-    /// numbers, and what has none after all that have one. The listing has
-    /// sorted by name already, and the sort keeps that order among equals.
-    /// The cursor stays on the entry it was on.
+    /// Sort the panel by its values when that is the chosen order: directories
+    /// first if F11 says so, numbers in values compared as numbers, and entries
+    /// without a value last. The listing is already sorted by name, and the
+    /// stable sort keeps that among equals. The cursor stays on its entry.
     fn sort_by_info(&mut self, side: Side) {
         if self.options.sort_key != SortKey::Info {
             return;
@@ -150,7 +148,7 @@ impl AppState {
         }
     }
 
-    /// E on F11's Info row: the `columns` file, in whichever editor F4 uses.
+    /// E on F11's Info row: edit the `columns` file in F4's editor.
     pub fn edit_columns(&mut self) {
         self.dialog = None;
         let Some(file) = crate::options::columns_file() else {
@@ -160,8 +158,8 @@ impl AppState {
         self.edit_config(file);
     }
 
-    /// E on F11's Theme row: the `colors` file, in whichever editor F4 uses.
-    /// What it says shows within a second of saving it.
+    /// E on F11's Theme row: edit the `colors` file in F4's editor. Changes
+    /// show within a second of saving.
     pub fn edit_colors(&mut self) {
         self.dialog = None;
         match crate::options::colors_file() {
@@ -179,9 +177,8 @@ impl AppState {
     }
 }
 
-/// Two values in the order a person would put them: the numbers in them as
-/// numbers, so 800x600 comes before 1920x1080 and 9:58 before 10:02, and
-/// the rest as text, whatever its case.
+/// Two values in human order: numbers as numbers, so 800x600 comes before
+/// 1920x1080 and 9:58 before 10:02, and the rest as case-insensitive text.
 pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
     loop {
@@ -216,9 +213,8 @@ pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// What `command` prints first for the file at `path`: its first line that
-/// is not empty, made fit to show. Nothing, when it fails to start, or
-/// takes longer than it has - then it is stopped.
+/// The first non-empty line `command` prints for `path`, made safe to show.
+/// Nothing if it fails to start or overruns its time - then it is stopped.
 fn run_command(command: &str, path: &Path) -> String {
     use std::io::Read;
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -231,17 +227,17 @@ fn run_command(command: &str, path: &Path) -> String {
     let command = if uses_entries(command).0 { command.to_string() } else { format!("{command} {{file}}") };
     let mut process = shell_command(&command, &values);
     process.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    // A group of its own, so what the shell starts - a pipeline, something
-    // sent to the background - can be stopped along with it.
+    // Its own process group, so what the shell starts - a pipeline, a
+    // background job - can be stopped with it.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut process, 0);
     let Ok(mut child) = process.spawn() else {
         return String::new();
     };
-    // Read on a thread of its own, so a command that writes a lot cannot
-    // fill the pipe and stand still; and given up on, should something it
-    // started keep the pipe open past its end - which is then stopped, so
-    // the pipe closes and the thread ends rather than wait on it for good.
+    // Read on its own thread, so a chatty command cannot fill the pipe and
+    // stall; and abandoned if something it started holds the pipe open past its
+    // end - which is then stopped, so the pipe closes and the thread ends
+    // instead of waiting forever.
     let (sender, read) = mpsc::channel();
     if let Some(mut stdout) = child.stdout.take() {
         std::thread::spawn(move || {
@@ -265,8 +261,8 @@ fn run_command(command: &str, path: &Path) -> String {
     }
     let out = match read.recv_timeout(Duration::from_millis(200)) {
         Ok(out) => out,
-        // Still held open: what is left is stopped, and what was written
-        // before that comes in as the pipe closes.
+        // Still held open: the rest is stopped, and earlier output arrives as
+        // the pipe closes.
         Err(_) => {
             stop_group(&child);
             read.recv_timeout(Duration::from_millis(200)).unwrap_or_default()
@@ -277,12 +273,12 @@ fn run_command(command: &str, path: &Path) -> String {
     line.chars().filter(|c| !c.is_control()).take(LONGEST).collect()
 }
 
-/// Everything left of the group `child` leads. Its id stays taken while
-/// anything is left in it, so after the shell is gone it still names them.
+/// Kill what is left of `child`'s group. The group id stays taken while any
+/// member lives, so it still names them after the shell exits.
 #[cfg(unix)]
 fn stop_group(child: &std::process::Child) {
     if let Ok(group) = libc::pid_t::try_from(child.id()) {
-        // SAFETY: kill only sends a signal; a group gone already is ESRCH.
+        // SAFETY: kill only sends a signal; a vanished group gives ESRCH.
         unsafe { libc::kill(-group, libc::SIGKILL) };
     }
 }
@@ -301,8 +297,8 @@ mod tests {
         assert_eq!(values, ["007", "9:58", "10:02", "800x600", "1920x1080", "Page", "page 2", "page 10"]);
     }
 
-    /// Something a command leaves running with its output open is stopped
-    /// once the value is in, not left holding the pipe and the reader.
+    /// Something a command leaves running with its output open is stopped once
+    /// the value is in, not left holding the pipe and reader.
     #[cfg(unix)]
     #[test]
     fn what_a_command_leaves_running_is_stopped() {

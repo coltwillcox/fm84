@@ -1,14 +1,13 @@
-//! Alt+U: the space map as a screen of its own - the active panel's
-//! entries as blocks as big as the room each takes, counted as
-//! Alt+Shift+Enter counts them and growing as the counting goes. The
-//! panel's cursor is the block chosen, so what was looked at is where the
-//! panel is left.
+//! Alt+U: the space map as its own screen - the active panel's entries as
+//! blocks sized by their space, counted like Alt+Shift+Enter and growing as
+//! counting goes. The panel's cursor is the chosen block, so the panel ends up
+//! on what was last looked at.
 
 use super::*;
 use crate::treemap::{Direction, Tile};
 
 impl AppState {
-    /// Alt+U: the screen, every directory in the panel counted for it.
+    /// Alt+U: the screen, with every directory in the panel counted.
     pub fn open_treemap(&mut self) {
         self.size_all_dirs();
         self.screen = Screen::Treemap;
@@ -18,8 +17,8 @@ impl AppState {
         self.screen = Screen::Panels;
     }
 
-    /// Each entry with something in it, by its place in the panel, and its
-    /// bytes - a directory's as far as it has been counted.
+    /// Each non-empty entry, by panel index, and its bytes - a directory's as
+    /// counted so far.
     pub fn treemap_sizes(&self) -> Vec<(usize, u64)> {
         let side = self.active_side;
         let Some(map) = self.space_map(side) else {
@@ -28,7 +27,7 @@ impl AppState {
         map.sizes.iter().copied().enumerate().filter(|&(_, size)| size > 0).collect()
     }
 
-    /// Gone into another directory, its own are counted once it is listed.
+    /// After entering another directory, its entries are counted once listed.
     pub fn keep_treemap_sized(&mut self) {
         let side = self.active_side;
         if matches!(self.screen, Screen::Treemap) && !self.panel_busy(side) && self.panel(side).space_map.as_ref() != Some(&self.panel(side).dir) {
@@ -36,14 +35,14 @@ impl AppState {
         }
     }
 
-    /// Which of the blocks last drawn the cursor is on.
+    /// Which of the last drawn blocks the cursor is on.
     fn treemap_at(&self) -> Option<usize> {
         let cursor = self.panel(self.active_side).state.selected()?;
         self.drawn.treemap.iter().position(|(tile, _)| *tile == Tile::Entry(cursor))
     }
 
-    /// An arrow: the block that way, or the largest when the cursor is on
-    /// none - `..`, or something too small to have one.
+    /// An arrow: the block that way, or the largest when the cursor is on none
+    /// (`..`, or an entry too small for a block).
     pub fn treemap_move(&mut self, direction: Direction) {
         let to = match self.treemap_at() {
             Some(at) => crate::treemap::neighbour(&self.drawn.treemap, at, direction),
@@ -52,12 +51,12 @@ impl AppState {
         self.treemap_choose(to);
     }
 
-    /// The block at `index` of those drawn, as the panel's cursor. The rest
-    /// of them together is no one entry to put it on.
+    /// The drawn block at `index`, as the panel's cursor. The "rest" block is
+    /// no single entry to put it on.
     pub fn treemap_choose(&mut self, index: Option<usize>) {
-        // The blocks are as last drawn, which a terminal too small to draw
-        // the map in leaves as they were for another directory: one past
-        // the entries this one has is not one of them.
+        // The blocks are as last drawn; a terminal too small for the map leaves
+        // another directory's, so an index past this one's entries is not one
+        // of them.
         let count = self.panel(self.active_side).children.len();
         if let Some(&(Tile::Entry(entry), _)) = index.and_then(|index| self.drawn.treemap.get(index))
             && entry < count
@@ -66,8 +65,8 @@ impl AppState {
         }
     }
 
-    /// Enter: into the directory chosen, mapped in its turn; on a file, back
-    /// to the panel with the cursor on it.
+    /// Enter: into the chosen directory, mapped in turn; on a file, back to the
+    /// panel with the cursor on it.
     pub fn treemap_enter(&mut self) {
         let side = self.active_side;
         let panel = self.panel(side);
@@ -82,7 +81,7 @@ impl AppState {
         }
     }
 
-    /// Backspace: up a directory, the cursor on the one come out of.
+    /// Backspace: up a directory, the cursor on the one left.
     pub fn treemap_up(&mut self) {
         let side = self.active_side;
         let dir = self.panel(side).dir.clone();
@@ -96,8 +95,8 @@ impl AppState {
 mod tests {
     use super::*;
 
-    /// Blocks drawn for another directory - left as they were by a terminal
-    /// too small to draw the map in - put no cursor past this one's entries.
+    /// Blocks drawn for another directory - left by a terminal too small for
+    /// the map - put no cursor past this one's entries.
     #[test]
     fn a_block_drawn_for_another_directory_is_not_chosen() {
         let dir = std::env::temp_dir().join(format!("fm84-treemap-stale-{}", std::process::id()));

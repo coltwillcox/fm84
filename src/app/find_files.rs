@@ -1,30 +1,29 @@
-//! Alt+F7: find files by name, content, size and age - and the results fed
-//! to a panel, to work on together.
+//! Alt+F7: find files by name, content, size and age - with results fed to a
+//! panel to work on together.
 
 use super::*;
 
-/// Find files, from the form to the results.
+/// Find files, from form to results.
 pub enum FindFiles {
     /// What to look for.
     Asking(FindForm),
-    /// The search, running or over, and what it has found.
+    /// The search, running or done, and its results.
     Found(Search),
 }
 
-/// The form's fields' labels, in the order they are shown and Tab goes
-/// through them.
+/// The form's field labels, in display and Tab order.
 pub fn find_fields() -> [&'static str; 4] {
     [t!("Name"), t!("Containing"), t!("Size"), t!("Modified")]
 }
-/// The row after the fields, where Space turns regular expressions on.
+/// The row after the fields, where Space toggles regular expressions.
 pub const FIND_REGEX_ROW: usize = 4;
 
-/// What to look for: a name pattern, text the file has to hold, its size
-/// and when it was modified - and whether the text is a regular expression.
+/// What to look for: a name pattern, text the file must contain, its size and
+/// modified time - and whether the text is a regular expression.
 #[derive(Clone)]
 pub struct FindForm {
     pub fields: [TextInput; 4],
-    /// Which row the keys go to: a field, or the regular expression switch.
+    /// Which row has focus: a field, or the regex switch.
     pub focus: usize,
     pub regex: bool,
 }
@@ -47,23 +46,23 @@ impl Default for FindForm {
     }
 }
 
-/// A Find files walk on a thread of its own, and what it has sent so far.
-/// Dropped - the dialog closed - it is told to stop.
+/// A Find files walk on its own thread, and what it has sent. Dropped (the
+/// dialog closed), it is told to stop.
 pub struct Search {
-    /// Where it started, which the results are shown from.
+    /// The starting directory, which results are shown relative to.
     pub start: PathBuf,
-    /// What was looked for, for the title.
+    /// The search terms, for the title.
     pub label: String,
     /// Each match, and whether it is a directory, in the order found.
     pub results: Vec<(PathBuf, bool)>,
     pub cursor: usize,
-    /// The first result showing, kept so the list scrolls only when the
-    /// cursor reaches an edge of it.
+    /// The first visible result, so the list scrolls only when the cursor
+    /// reaches an edge.
     pub scroll: usize,
-    /// The directory being looked through, while the walk goes on.
+    /// The directory being searched, while the walk runs.
     pub looking_in: Option<PathBuf>,
     pub done: bool,
-    /// Directories that could not be read, counted rather than stopping it.
+    /// Unreadable directories, counted instead of stopping the walk.
     pub unreadable: usize,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) updates: Receiver<crate::search::Update>,
@@ -76,7 +75,7 @@ impl Drop for Search {
 }
 
 impl AppState {
-    /// Alt+F7: ask what to look for, offering the last search again.
+    /// Alt+F7: ask what to look for, offering the last search.
     pub fn open_find_files(&mut self) {
         if self.panel_archive(self.active_side).is_some() {
             self.display_error(t!("Find files cannot search inside an archive yet").to_string());
@@ -87,8 +86,8 @@ impl AppState {
         self.dialog = Some(Dialog::FindFiles(Box::new(FindFiles::Asking(form))));
     }
 
-    /// Tab and Down in the Find files form: the next row, or with `forward`
-    /// false the one before, the regular expression switch among them.
+    /// Tab and Down in the Find files form: the next row, or the previous when
+    /// `forward` is false, the regex switch included.
     pub fn find_files_switch_field(&mut self, forward: bool) {
         if let Some(Dialog::FindFiles(find)) = &mut self.dialog
             && let FindFiles::Asking(form) = find.as_mut()
@@ -98,7 +97,7 @@ impl AppState {
         }
     }
 
-    /// Space on the regular expression row.
+    /// Space on the regex row.
     pub fn find_files_toggle_regex(&mut self) {
         if let Some(Dialog::FindFiles(find)) = &mut self.dialog
             && let FindFiles::Asking(form) = find.as_mut()
@@ -107,11 +106,10 @@ impl AppState {
         }
     }
 
-    /// Enter on the Find files form: start the walk, down from the active
-    /// panel's directory, on a thread of its own. An empty name looks at
-    /// every file, and an empty field asks for nothing. One that cannot be
-    /// read - a size, a time, an expression - is said so, and the form
-    /// stays to put it right.
+    /// Enter on the Find files form: start the walk from the active panel's
+    /// directory, on its own thread. An empty name matches every file, and an
+    /// empty field constrains nothing. An unparsable size, time or expression
+    /// is reported, and the form stays to fix it.
     pub fn start_find_files(&mut self) {
         let Some(Dialog::FindFiles(find)) = &self.dialog else {
             return;
@@ -172,7 +170,7 @@ impl AppState {
         }))));
     }
 
-    /// Take in what the Find files walk has sent since the last frame.
+    /// Take in what the Find files walk sent since the last frame.
     pub fn poll_find_files(&mut self) {
         let Some(Dialog::FindFiles(find)) = &mut self.dialog else {
             return;
@@ -182,10 +180,10 @@ impl AppState {
         };
         loop {
             match search.updates.try_recv() {
-                // Stopped, its last few still on their way.
+                // Stopped, its last few results still arriving.
                 Ok(_) if search.done => {}
-                // Stopped at as many as a panel lists, which is all F could
-                // feed it: `*` from / would otherwise hold every path there is.
+                // Stopped at a panel's limit, all F could feed: `*` from /
+                // would otherwise hold every path there is.
                 Ok(crate::search::Update::Found(..)) if search.results.len() >= crate::constants::FLAT_MAX => {
                     search.cancel.store(true, Ordering::Relaxed);
                     search.looking_in = None;
@@ -201,7 +199,7 @@ impl AppState {
                     search.done = true;
                 }
                 Err(TryRecvError::Empty) => break,
-                // Gone without a word, which only happens if it panicked.
+                // Gone without a word, which only happens on a panic.
                 Err(TryRecvError::Disconnected) => {
                     search.looking_in = None;
                     search.done = true;
@@ -212,7 +210,7 @@ impl AppState {
     }
 
     /// Move the Find files cursor `by` results, stopping at either end, and
-    /// scroll the list only as far as it takes to keep it showing.
+    /// scroll only as far as needed to keep it visible.
     pub fn find_files_move(&mut self, by: isize) {
         let page = self.drawn.find_files_page.max(1);
         if let Some(Dialog::FindFiles(find)) = &mut self.dialog
@@ -228,12 +226,11 @@ impl AppState {
         }
     }
 
-    /// F on the results: what has been found so far, in the active panel as
-    /// one list under the directory the search started in - each by its
-    /// path from there, as Ctrl+B lists - to be copied, moved, deleted or
-    /// renamed together. A search still going is stopped. The list is the
-    /// panel's until it goes elsewhere, or Ctrl+B goes back; a reread drops
-    /// what is gone since.
+    /// F on the results: the results so far, in the active panel as one list
+    /// under the search's starting directory - each by relative path, as Ctrl+B
+    /// lists - to copy, move, delete or rename together. A running search
+    /// stops. The list stays until the panel moves or Ctrl+B goes back; a
+    /// reread drops what is gone.
     pub fn feed_find_files(&mut self) {
         let Some(Dialog::FindFiles(find)) = &self.dialog else {
             return;
@@ -262,8 +259,8 @@ impl AppState {
         }
     }
 
-    /// Enter on a result: the active panel goes to the directory it is in,
-    /// with the cursor on it, and the search is put away.
+    /// Enter on a result: the active panel goes to its directory, with the
+    /// cursor on it, and the search closes.
     pub fn find_files_go(&mut self) {
         let Some(Dialog::FindFiles(find)) = &self.dialog else {
             return;
@@ -286,7 +283,7 @@ impl AppState {
 mod tests {
     use super::*;
 
-    /// A search that finds more than a panel lists stops there, and says so.
+    /// A search finding more than a panel lists stops there, and says so.
     #[test]
     fn a_search_stops_at_as_many_as_a_panel_lists() {
         let mut app_state = AppState::new();

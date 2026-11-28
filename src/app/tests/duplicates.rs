@@ -1,5 +1,5 @@
-//! Alt+D: files the same as another, fed to the panel with all but one of
-//! each selected.
+//! Alt+D: duplicate files, fed to the panel with all but one of each
+//! selected.
 
 use super::*;
 use std::ffi::OsString;
@@ -13,15 +13,15 @@ fn duplicates_are_fed_with_all_but_the_first_selected() {
     std::fs::write(dir.join("photo.jpg"), "the same bytes").unwrap();
     std::fs::write(dir.join("sub/copy.jpg"), "the same bytes").unwrap();
     std::fs::write(dir.join("sub/deeper/again.jpg"), "the same bytes").unwrap();
-    // The same size, but not the same.
+    // Same size, different content.
     std::fs::write(dir.join("sub/other.jpg"), "different byte").unwrap();
     std::fs::write(dir.join("alone.txt"), "nothing like it").unwrap();
-    // Empty files are all alike, and are not what is wanted.
+    // Empty files are all alike, and are not wanted.
     std::fs::write(dir.join("empty1"), "").unwrap();
     std::fs::write(dir.join("empty2"), "").unwrap();
     #[cfg(unix)]
     {
-        // A link is not a copy, nor is a second name for the same file.
+        // A link is not a copy, nor is a hard link to the same file.
         std::os::unix::fs::symlink(dir.join("photo.jpg"), dir.join("link.jpg")).unwrap();
         std::fs::hard_link(dir.join("alone.txt"), dir.join("sub/alone-too.txt")).unwrap();
     }
@@ -48,7 +48,7 @@ fn duplicates_are_fed_with_all_but_the_first_selected() {
     assert_eq!(app_state.left.selected, selected);
     assert_eq!(app_state.left.children.iter().filter(|item| !item.is_parent()).count(), 3);
 
-    // Nothing alike: said, and the panel left as it was.
+    // No duplicates: said so, and the panel is left alone.
     std::fs::remove_dir_all(dir.join("sub")).unwrap();
     app_state.left.flat = None;
     app_state.left.selected.clear();
@@ -63,9 +63,9 @@ fn duplicates_are_fed_with_all_but_the_first_selected() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file reached twice - chosen itself in a list of what Find found, and
-/// inside a directory chosen beside it - is one file, not two the same:
-/// nothing is offered for deleting, which would delete the only copy.
+/// A file reached twice - chosen in Find's list and inside a directory
+/// chosen beside it - is one file, not a duplicate: nothing is selected for
+/// deleting, which would delete the only copy.
 #[test]
 fn a_file_reached_twice_is_not_its_own_duplicate() {
     let dir = std::env::temp_dir().join(format!("fm84-duplicates-twice-{}", std::process::id()));

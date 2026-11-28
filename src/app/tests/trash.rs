@@ -1,6 +1,6 @@
-//! Alt+T: the trash as a folder - listed by the names things had, looked
-//! into and copied out of as an archive is, put back and emptied. Against
-//! the stand-in trash the tests have, never the real one.
+//! Alt+T: the trash as a folder - listed by original names, browsed and
+//! copied from like an archive, restored and emptied. Uses the tests' fake
+//! trash, never the real one.
 
 use super::*;
 use crate::archive::trash::{system::throw, trash_folder};
@@ -47,13 +47,12 @@ fn the_trash_is_looked_into_put_back_and_emptied() {
     let folder = trash_folder().unwrap();
     assert_eq!(app_state.left.dir, folder);
     assert!(app_state.panel_in_trash(Side::Left));
-    // By the names they had, two of one name told apart - the latest
-    // keeping it.
+    // By original names; of two with one name, the latest keeps it.
     assert_eq!(names(&app_state), ["a (2).txt", "a.txt", "photos"]);
     let last = app_state.left.children.iter().find(|item| item.name_full == "a.txt").unwrap();
     assert_eq!(last.modified_at, Some(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_100)));
 
-    // A directory that went is gone into, and what is in it copied out.
+    // A trashed directory can be entered and copied from.
     app_state.open_dir(Side::Left, folder.join("photos"), None);
     assert_eq!(names(&app_state), ["sun.jpg"]);
     let out = dir.join("out");
@@ -61,12 +60,12 @@ fn the_trash_is_looked_into_put_back_and_emptied() {
     app_state.start_extract(folder.clone(), vec![(PathBuf::from("photos/sun.jpg"), out.join("sun.jpg"))], crate::app::Clashes::Ask, None);
     finish(&mut app_state);
     assert_eq!(std::fs::read_to_string(out.join("sun.jpg")).unwrap(), "sun");
-    // Only the whole of what went is put back.
+    // Only a whole trashed item is restored.
     app_state.restore_from_trash(vec![(folder.join("photos/sun.jpg"), false)]);
     assert_eq!(app_state.error.take().as_deref(), Some("Only what went to the trash whole can be put back or emptied"));
     assert!(app_state.workers.job.is_none());
 
-    // Put back where it came from.
+    // Restored to where it came from.
     app_state.open_dir(Side::Left, folder.clone(), None);
     app_state.restore_from_trash(vec![(folder.join("a.txt"), false)]);
     finish(&mut app_state);
@@ -74,7 +73,7 @@ fn the_trash_is_looked_into_put_back_and_emptied() {
     assert_eq!(std::fs::read_to_string(home.join("old/a.txt")).unwrap(), "second");
     assert_eq!(names(&app_state), ["a.txt", "photos"]);
 
-    // Its place taken since: asked about, and skipped, it stays.
+    // Its place taken since: asked about, and when skipped it stays.
     std::fs::write(home.join("a.txt"), "in the way").unwrap();
     app_state.restore_from_trash(vec![(folder.join("a.txt"), false)]);
     finish(&mut app_state);
@@ -88,8 +87,8 @@ fn the_trash_is_looked_into_put_back_and_emptied() {
     assert_eq!(std::fs::read_dir(&keep).unwrap().count(), 1);
     assert!(!home.join("old/photos").exists());
 
-    // Something trashed meanwhile, elsewhere: the panel shows it of itself,
-    // as it would a directory changing.
+    // Something trashed elsewhere meanwhile shows up by itself, as in a
+    // changing directory.
     std::fs::write(home.join("late.txt"), "late").unwrap();
     throw(&home.join("late.txt"), &keep, 1_700_000_300);
     let started = Instant::now();
@@ -101,7 +100,7 @@ fn the_trash_is_looked_into_put_back_and_emptied() {
         app_state.poll_listings();
     }
 
-    // The tree in the trash: of what is in it, from its top.
+    // The tree in the trash starts at its top.
     app_state.toggle_tree();
     let tree = app_state.left.tree.as_ref().unwrap();
     assert_eq!(tree.rows[0].path, folder);
@@ -109,7 +108,7 @@ fn the_trash_is_looked_into_put_back_and_emptied() {
     app_state.toggle_tree();
     assert_eq!(app_state.left.dir, folder);
 
-    // Alt+T again: back where the panel was.
+    // Alt+T again: back to where the panel was.
     app_state.toggle_trash();
     assert_eq!(app_state.left.dir, home);
     std::fs::remove_dir_all(&dir).unwrap();

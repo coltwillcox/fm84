@@ -1,10 +1,10 @@
-//! The config file: plain `key = value` lines, read forgivingly and written
+//! The config file: plain `key = value` lines, read leniently and written
 //! whole, beside the session and bookmarks files.
 
 use super::*;
 
-/// The `key = value` lines of a file, skipping blanks, comments and anything
-/// without an equals sign.
+/// A file's `key = value` lines, skipping blanks, comments and lines without
+/// an equals sign.
 pub(super) fn key_values(text: &str) -> impl Iterator<Item = (&str, &str)> {
     text.lines()
         .map(str::trim)
@@ -21,13 +21,12 @@ fn parse_bool(value: &str) -> Option<bool> {
     }
 }
 
-/// Written the way the editor saves: beside the file and renamed over it.
-/// Written straight over, a crash or a full disk partway left it empty, and
-/// every option with it - and two fm84s quitting at once could each catch the
-/// other's half-written session.
+/// Written as the editor saves: beside the file, then renamed over it.
+/// Writing in place, a crash or full disk could leave it empty, losing every
+/// option, and two fm84s quitting at once could read each other's
+/// half-written session.
 pub(super) fn write_config_file(name: &str, contents: &str) -> io::Result<()> {
-    // A test that changes an option must not write over the config of
-    // whoever runs the tests.
+    // A test that changes an option must not overwrite the tester's config.
     if cfg!(test) {
         return Ok(());
     }
@@ -51,8 +50,8 @@ pub fn config_path(name: &str) -> Option<PathBuf> {
 }
 
 impl Options {
-    /// Read the config file. A missing file, or a line that makes no sense,
-    /// leaves that setting at its default rather than refusing to start.
+    /// Read the config file. A missing file or a bad line leaves that setting
+    /// at its default instead of refusing to start.
     pub fn load() -> Self {
         config_path("config").and_then(|path| fs::read_to_string(path).ok()).map(|text| Self::parse(&text)).unwrap_or_default()
     }
@@ -64,7 +63,7 @@ impl Options {
     pub(super) fn parse(text: &str) -> Self {
         let mut options = Self::default();
         for (key, value) in key_values(text) {
-            // A number in the given range, or None for anything else.
+            // A number in the range, or None otherwise.
             let number = |range: std::ops::RangeInclusive<u64>| value.parse::<u64>().ok().filter(|n| range.contains(n));
             let flag = |current: bool| parse_bool(value).unwrap_or(current);
             match key {

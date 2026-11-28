@@ -2,9 +2,9 @@
 
 use super::*;
 
-/// A save asks first when something else has written the file since the
-/// editor read it: O writes over it, R reads it again, Esc goes back. A
-/// save of its own never asks, and a file gone is said to be.
+/// A save asks first when something else wrote the file since it was read: O
+/// overwrites, R reloads, Esc goes back. The editor's own saves never ask, and
+/// a deleted file is reported.
 #[test]
 fn a_save_asks_before_writing_over_changes_made_elsewhere() {
     let path = std::env::temp_dir().join(format!("fm84-disk-changed-{}.txt", std::process::id()));
@@ -28,19 +28,19 @@ fn a_save_asks_before_writing_over_changes_made_elsewhere() {
     ctrl_s(&mut app_state);
     assert!(asked(&app_state));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "written elsewhere\n");
-    // Esc goes back to the edits, and the next save asks again.
+    // Esc returns to editing, and the next save asks again.
     press(&mut app_state, KeyCode::Esc);
     assert!(app_state.dialog.is_none() && app_state.editor_is_modified());
     press(&mut app_state, KeyCode::F(2));
     assert!(asked(&app_state));
-    // O writes over it, and after that a save is its own again.
+    // O overwrites, and later saves are its own again.
     press(&mut app_state, KeyCode::Char('o'));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "ABCone\n");
     press(&mut app_state, KeyCode::Char('D'));
     ctrl_s(&mut app_state);
     assert!(!asked(&app_state));
 
-    // R reads it again, the edits gone.
+    // R reloads, discarding the edits.
     std::fs::write(&path, "theirs\nand more\n").unwrap();
     press(&mut app_state, KeyCode::Char('E'));
     ctrl_s(&mut app_state);
@@ -49,7 +49,7 @@ fn a_save_asks_before_writing_over_changes_made_elsewhere() {
     assert_eq!(state.lines, ["theirs", "and more", ""]);
     assert!(!state.modified);
 
-    // From the question on the way out: once answered, the editor closes.
+    // From the question on quitting: once answered, the editor closes.
     std::fs::write(&path, "again elsewhere\n").unwrap();
     press(&mut app_state, KeyCode::Char('F'));
     press(&mut app_state, KeyCode::Esc);
@@ -59,7 +59,7 @@ fn a_save_asks_before_writing_over_changes_made_elsewhere() {
     assert!(!app_state.is_editing());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "Ftheirs\nand more\n");
 
-    // Gone: said so, with nothing to reload, and O puts it back.
+    // Deleted: said so, nothing to reload, and O writes it back.
     app_state.open_editor(path.clone()).unwrap();
     std::fs::remove_file(&path).unwrap();
     press(&mut app_state, KeyCode::Char('G'));
@@ -72,8 +72,8 @@ fn a_save_asks_before_writing_over_changes_made_elsewhere() {
     std::fs::remove_file(&path).unwrap();
 }
 
-/// Ctrl+R and F4 replace in the editor; Y replaces, Enter does nothing,
-/// and Esc stops, saying how many were done.
+/// Ctrl+R and F4 replace in the editor; Y replaces, Enter does nothing, and Esc
+/// stops, saying how many were done.
 #[test]
 fn replace_is_driven_from_the_keys() {
     let path = std::env::temp_dir().join(format!("fm84-replace-keys-{}.txt", std::process::id()));
@@ -107,8 +107,8 @@ fn replace_is_driven_from_the_keys() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// An editor on `text`, in a file with the name's extension, the options as
-/// they are by default.
+/// An editor on `text`, in a file with the name's extension, with default
+/// options.
 fn editing(name: &str, text: &str) -> (AppState, std::path::PathBuf) {
     let path = std::env::temp_dir().join(format!("fm84-lines-{}-{name}", std::process::id()));
     std::fs::write(&path, text).unwrap();
@@ -130,8 +130,8 @@ fn lines(app_state: &AppState) -> Vec<String> {
     app_state.editor().unwrap().lines.clone()
 }
 
-/// Enter carries the indent on, as far as the cursor, and leaves no line
-/// of nothing but spaces behind it. One Ctrl+Z takes it back.
+/// Enter carries the indent up to the cursor, and leaves no whitespace-only
+/// line. One Ctrl+Z undoes it.
 #[test]
 fn enter_keeps_the_indent() {
     let (mut app_state, path) = editing("indent.rs", "fn main() {\n    let x = 1;\n\tif x {\n}\n");
@@ -139,11 +139,11 @@ fn enter_keeps_the_indent() {
     press(&mut app_state, KeyCode::Enter);
     assert_eq!(lines(&app_state)[2], "    ");
     assert_eq!(app_state.editor().unwrap().cursor_col, 4);
-    // Typing on, and Enter again on the line of only an indent: the one left
-    // behind is emptied, the new one indented.
+    // Typing, then Enter again on an indent-only line: the old one is emptied,
+    // the new one indented.
     press(&mut app_state, KeyCode::Enter);
     assert_eq!(&lines(&app_state)[1..4], ["    let x = 1;", "", "    "]);
-    // Tabs are carried as tabs; in the middle of an indent, only that far.
+    // Tabs carry as tabs; inside an indent, only up to the cursor.
     put(&mut app_state, 4, 6);
     press(&mut app_state, KeyCode::Enter);
     assert_eq!(&lines(&app_state)[4..6], ["\tif x ", "\t{"]);
@@ -155,20 +155,20 @@ fn enter_keeps_the_indent() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Tab on lines selected indents each of them, Shift+Tab brings them back
-/// out - or the cursor's line - and the blank ones are left be.
+/// Tab on selected lines indents each, Shift+Tab outdents them - or the
+/// cursor's line - and blank ones are left alone.
 #[test]
 fn tab_and_shift_tab_indent_the_lines_selected() {
     let (mut app_state, path) = editing("tabs.py", "def f():\nreturn 1\n\nx = 2\ny = 3\n");
-    // Lines 1 to 3, the selection ending at the start of line 4, which is
-    // not taken.
+    // Lines 1 to 3; the selection ends at the start of line 4, which is not
+    // included.
     let state = app_state.editor_mut().unwrap();
     state.selection_anchor = Some((1, 3));
     state.cursor_line = 4;
     state.cursor_col = 0;
     press(&mut app_state, KeyCode::Tab);
     assert_eq!(lines(&app_state), ["def f():", "    return 1", "", "    x = 2", "y = 3", ""]);
-    // Still selected, whole, for another press.
+    // Still wholly selected, for another press.
     assert_eq!(app_state.editor().unwrap().selection(), Some(((1, 0), (3, 9))));
     press(&mut app_state, KeyCode::Tab);
     assert_eq!(lines(&app_state)[1], "        return 1");
@@ -185,7 +185,7 @@ fn tab_and_shift_tab_indent_the_lines_selected() {
     assert_eq!(lines(&app_state)[4], "\ty = 3");
     std::fs::remove_file(path).unwrap();
 
-    // A file indented with tabs is indented with tabs.
+    // A tab-indented file is indented with tabs.
     let (mut app_state, path) = editing("tabs.go", "func f() {\n\treturn\n}\n");
     let state = app_state.editor_mut().unwrap();
     state.selection_anchor = Some((0, 0));
@@ -196,8 +196,8 @@ fn tab_and_shift_tab_indent_the_lines_selected() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Ctrl+/ - as most terminals send it, Ctrl+7 - comments the lines with
-/// the file's own mark, at the shallowest indent, and takes it out again.
+/// Ctrl+/ (Ctrl+7 in most terminals) comments the lines with the file's own
+/// marker at the shallowest indent, and uncomments them.
 #[test]
 fn ctrl_slash_comments_and_uncomments() {
     let (mut app_state, path) = editing("comment.rs", "fn f() {\n    one();\n\n        two();\n}\n");
@@ -209,14 +209,14 @@ fn ctrl_slash_comments_and_uncomments() {
     assert_eq!(&lines(&app_state)[1..4], ["    // one();", "", "    //     two();"]);
     handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL));
     assert_eq!(&lines(&app_state)[1..4], ["    one();", "", "        two();"]);
-    // Some commented and some not: all are made comments.
+    // Some commented and some not: all are commented.
     put(&mut app_state, 1, 4);
     handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL));
     assert_eq!(lines(&app_state)[1], "    // one();");
     assert_eq!(app_state.editor().unwrap().cursor_col, 7, "the cursor stays on the code");
     std::fs::remove_file(path).unwrap();
 
-    // And the mark is the file's own.
+    // With the file's own marker.
     for (name, mark) in [("x.py", "#"), ("x.lua", "--"), ("x.ini", ";"), ("Makefile", "#")] {
         let (mut app_state, path) = editing(name, "a\n");
         handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('7'), KeyModifiers::CONTROL));
@@ -224,16 +224,16 @@ fn ctrl_slash_comments_and_uncomments() {
         std::fs::remove_file(path).unwrap();
     }
 
-    // Space that is not a space or a tab is not indent: what follows it is
-    // no comment, and is commented as it stands.
+    // Whitespace other than space or tab is not indent: the line is commented
+    // as it stands.
     let (mut app_state, path) = editing("nbsp.py", "\u{a0}# a\n");
     handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('7'), KeyModifiers::CONTROL));
     assert_eq!(lines(&app_state)[0], "# \u{a0}# a");
     std::fs::remove_file(path).unwrap();
 }
 
-/// Alt+R in the prompt makes the term a regular expression: found and
-/// replaced as one, $1 and the like taken from each match.
+/// Alt+R in the prompt makes the term a regular expression: found and replaced
+/// as one, $1 and so on taken from each match.
 #[test]
 fn find_and_replace_by_regular_expression() {
     let (mut app_state, path) = editing("regex.txt", "width = 10\nheight = 200\nname = x\n");
@@ -249,7 +249,7 @@ fn find_and_replace_by_regular_expression() {
     typed(&mut app_state, r"\d{3}");
     assert_eq!(app_state.editor().unwrap().selection(), Some(((1, 9), (1, 12))));
 
-    // One that is not an expression is said so, and asked for again.
+    // An invalid expression is reported, and asked for again.
     ctrl(&mut app_state, 'f');
     typed(&mut app_state, "(unclosed");
     assert!(app_state.error.as_deref().is_some_and(|error| error.starts_with("Not a regular expression")));
@@ -257,26 +257,25 @@ fn find_and_replace_by_regular_expression() {
     app_state.error = None;
     press(&mut app_state, KeyCode::Esc);
 
-    // Replace all, the groups put back the other way round.
+    // Replace all, swapping the groups.
     put(&mut app_state, 0, 0);
     ctrl(&mut app_state, 'r');
     typed(&mut app_state, r"^(\w+) = (\d+)$");
     typed(&mut app_state, "$2 is $1");
     press(&mut app_state, KeyCode::Char('a'));
     assert_eq!(lines(&app_state), ["10 is width", "200 is height", "name = x", ""]);
-    // As one step to undo.
+    // As one undo step.
     ctrl(&mut app_state, 'z');
     assert_eq!(lines(&app_state)[0], "width = 10");
-    // Back to text: the same term finds nothing, as a regular expression
-    // would have.
+    // Back to text: the same term finds nothing, as a regex would have.
     ctrl(&mut app_state, 'f');
     handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT));
     typed(&mut app_state, r"\d{3}");
     assert!(app_state.find_note.as_deref().is_some_and(|note| note.starts_with("Not found")));
     std::fs::remove_file(path).unwrap();
 
-    // $0 is the match as the line has it, \B and all: "cat" alone has a
-    // word boundary before it, which "concat" has not.
+    // $0 is the match within its line, \B and all: "cat" alone has a word
+    // boundary before it, "concat" does not.
     let (mut app_state, path) = editing("boundary.txt", "concat cat\n");
     ctrl(&mut app_state, 'r');
     handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT));

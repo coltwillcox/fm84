@@ -1,18 +1,16 @@
-//! Quick search, selecting entries, and the sizes of directories counted
-//! in the background.
+//! Quick search, selection, and background directory sizing.
 
 use super::*;
 
-/// A directory whose size Space asked for, being walked on its own thread.
-/// Not a TransferJob: nothing waits on it, so it has no popup and holds up
-/// nothing. The panels go on working while it counts, and the Size column
-/// shows how far it has got.
+/// A directory Space asked to size, walked on its own thread. Not a
+/// TransferJob: nothing waits on it, so there is no popup and nothing blocks.
+/// The panels keep working, and the Size column shows progress.
 ///
-/// Off the UI thread because walking / or a large tree takes seconds, and
-/// on an unresponsive mount a single read_dir can take forever.
+/// Off the UI thread because walking / or a large tree takes seconds, and on a
+/// dead mount one read_dir can take forever.
 pub struct DirSizing {
     pub path: PathBuf,
-    /// Bytes found so far, for the Size column to show while it counts.
+    /// Bytes found so far, for the Size column.
     pub found: u64,
     pub(super) cancel: Arc<AtomicBool>,
     updates: Receiver<SizeUpdate>,
@@ -24,15 +22,15 @@ enum SizeUpdate {
     Finished(Result<Option<u64>, String>),
 }
 
-/// Whether quick search's `typed`, in lower case, finds `item`: its name
-/// starting with it - its own name, in a flat view or a fed list, where
-/// entries are named by their path below the directory - or that path.
+/// Whether quick search's lower-case `typed` matches `item`: its name starts
+/// with it - its own name, in a flat view or fed list where entries are named
+/// by relative path - or that path does.
 fn quick_matches(item: &Item, typed: &str) -> bool {
     item.leaf().to_lowercase().starts_with(typed) || item.name_full.to_lowercase().starts_with(typed)
 }
 
 impl AppState {
-    // Quick search methods
+    // Quick search.
     pub fn search_add_char(&mut self, c: char) {
         self.search_input.push(c);
         self.jump_to_first_match();
@@ -69,7 +67,7 @@ impl AppState {
         let current = state.selected().unwrap_or(0);
         let len = children.len();
 
-        // Search forward from current+1, wrapping around
+        // Search forward from current+1, wrapping around.
         for offset in 1..=len {
             let i = (current + offset) % len;
             if quick_matches(&children[i], &search_lower) {
@@ -88,7 +86,7 @@ impl AppState {
         let current = state.selected().unwrap_or(0);
         let len = children.len();
 
-        // Search backward from current-1, wrapping around
+        // Search backward from current-1, wrapping around.
         for offset in 1..=len {
             let i = (current + len - offset) % len;
             if quick_matches(&children[i], &search_lower) {
@@ -111,9 +109,9 @@ impl AppState {
         self.dialog = Some(Dialog::Prompt(if select { PromptKind::Select } else { PromptKind::Deselect }, input));
     }
 
-    /// Select, or deselect, every entry in the active panel the pattern
-    /// matches. No directory is sized: a pattern can take dozens at once, and
-    /// Space is there for the one that is wanted.
+    /// Select or deselect every active-panel entry the pattern matches. No
+    /// directory is sized: a pattern can take dozens at once, and Space sizes
+    /// the one wanted.
     pub fn select_by(&mut self, glob: &crate::glob::Glob, select: bool) {
         let panel = self.panel_mut(self.active_side);
         let (children, selected) = (&panel.children, &mut panel.selected);
@@ -126,10 +124,10 @@ impl AppState {
         }
     }
 
-    /// The * key in a panel: every file selected is deselected and every other
-    /// one selected. Directories stay as they are, as + leaves them unless
-    /// asked: inverting a few picked files should not sweep every tree beside
-    /// them into the next delete. Alt+* asks, and inverts them too.
+    /// The * key in a panel: invert the file selection. Directories stay as
+    /// they are, as + leaves them unless asked: inverting a few files should
+    /// not sweep every neighbouring tree into the next delete. Alt+* inverts
+    /// them too.
     pub fn invert_selection(&mut self, with_dirs: bool) {
         let panel = self.panel_mut(self.active_side);
         let (children, selected) = (&panel.children, &mut panel.selected);
@@ -163,14 +161,14 @@ impl AppState {
                         selected_set.insert(item.name_os.clone());
 
                         // Not through a link, for the reason size_all_dirs
-                        // leaves them out.
+                        // skips them.
                         if calculate_size && item.is_dir && !item.is_symlink {
                             to_size = Some(item.path_in(current_dir));
                         }
                     }
                 }
 
-                // Move to next item
+                // Move to the next item.
                 let len = children.len();
                 if len > 0 {
                     state.select(Some((index + 1).min(len - 1)));
@@ -183,8 +181,8 @@ impl AppState {
         }
     }
 
-    /// Work out a directory's size - next, ahead of any waiting, since it was
-    /// asked for on its own - unless that is already under way.
+    /// Size a directory - next, ahead of waiting ones, since it was asked for
+    /// alone - unless already under way.
     pub fn start_dir_size(&mut self, path: PathBuf) {
         if self.workers.dir_sizing.iter().any(|sizing| sizing.path == path) {
             return;
@@ -194,11 +192,11 @@ impl AppState {
         self.start_queued_sizes();
     }
 
-    /// Alt+Shift+Enter, as in Total Commander: the size of every directory in
-    /// the active panel, counted again if it was before. Links to directories
-    /// are left out: one to / or to a slow mount would walk all of it. They
-    /// go in turn, top to bottom, a few at once, and each shows in the Size
-    /// column as it is counted - and in the space map, which this turns on.
+    /// Alt+Shift+Enter, as in Total Commander: size every directory in the
+    /// active panel, recounting earlier ones. Links to directories are skipped:
+    /// one to / or a slow mount would walk all of it. They run top to bottom, a
+    /// few at once, each showing in the Size column as counted - and in the
+    /// space map, which this turns on.
     pub fn size_all_dirs(&mut self) {
         let side = self.active_side;
         self.panel_mut(side).space_map = Some(self.panel(side).dir.clone());
@@ -213,7 +211,7 @@ impl AppState {
         self.start_queued_sizes();
     }
 
-    /// Start what is waiting, as far as there are workers free.
+    /// Start waiting ones, as far as workers are free.
     fn start_queued_sizes(&mut self) {
         while self.workers.dir_sizing.len() < crate::constants::SIZE_WORKERS
             && let Some(path) = self.workers.dir_size_queue.pop_front()
@@ -222,7 +220,7 @@ impl AppState {
         }
     }
 
-    /// Work out a directory's size on a thread of its own.
+    /// Size a directory on its own thread.
     fn spawn_dir_size(&mut self, path: PathBuf) {
         let cancel = Arc::new(AtomicBool::new(false));
         let (sender, updates) = mpsc::channel();
@@ -241,8 +239,8 @@ impl AppState {
         self.workers.dir_sizing.push(DirSizing { path, found: 0, cancel, updates });
     }
 
-    /// Take what the sizing threads have sent since the last frame, keeping
-    /// each size that is finished.
+    /// Take what the sizing threads sent since the last frame, keeping finished
+    /// sizes.
     pub fn poll_dir_sizes(&mut self) {
         let mut finished = Vec::new();
         self.workers.dir_sizing.retain_mut(|sizing| {
@@ -254,7 +252,7 @@ impl AppState {
                         break false;
                     }
                     Err(TryRecvError::Empty) => break true,
-                    // Gone without a word, which only happens if it panicked.
+                    // Gone without a word, which only happens on a panic.
                     Err(TryRecvError::Disconnected) => break false,
                 }
             }
@@ -273,13 +271,12 @@ impl AppState {
             let (left, right) = (self.left.dir.clone(), self.right.dir.clone());
             self.dir_sizes.retain(|path, _| path.parent().is_some_and(|parent| parent == left || parent == right));
         }
-        // Workers freed, for what is waiting.
+        // Workers freed for what is waiting.
         self.start_queued_sizes();
     }
 
-    /// Stop every size still being worked out. Each thread notices between
-    /// entries; one stuck in a read on a dead mount is simply forgotten, and
-    /// whatever it finds is never asked for.
+    /// Stop all sizing. Each thread checks between entries; one stuck on a dead
+    /// mount is abandoned, and its result never read.
     pub fn cancel_dir_sizes(&mut self) {
         self.workers.dir_size_queue.clear();
         for sizing in self.workers.dir_sizing.drain(..) {
@@ -287,10 +284,10 @@ impl AppState {
         }
     }
 
-    /// A panel has left `dir`: stop sizing what is in it, running or waiting,
-    /// which nothing shows any more - unless the other panel does. Left to
-    /// run, Alt+Shift+Enter in / and a step elsewhere walked the whole disk
-    /// out of sight, with Esc in a panel the only way to stop it.
+    /// A panel left `dir`: stop sizing inside it, running or waiting, since
+    /// nothing shows it - unless the other panel does. Otherwise
+    /// Alt+Shift+Enter in / and a step elsewhere walked the whole disk unseen,
+    /// with Esc in a panel the only way to stop it.
     pub(super) fn forget_sizes_in(&mut self, dir: &Path) {
         if self.left.dir == dir || self.right.dir == dir {
             return;
@@ -307,8 +304,8 @@ impl AppState {
         self.start_queued_sizes();
     }
 
-    /// The running total for a directory still being sized - nothing yet,
-    /// for one waiting its turn.
+    /// The running total of a directory being sized - nothing yet for one
+    /// waiting.
     pub fn dir_size_so_far(&self, path: &Path) -> Option<u64> {
         let waiting = || self.workers.dir_size_queue.iter().any(|queued| queued == path).then_some(0);
         self.workers.dir_sizing.iter().find(|sizing| sizing.path == path).map(|sizing| sizing.found).or_else(waiting)

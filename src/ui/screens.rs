@@ -1,4 +1,4 @@
-//! What takes the panels' place: the viewer, the diff and the editor.
+//! What replaces the panels: the viewer, the diff and the editor.
 
 use super::*;
 
@@ -20,27 +20,26 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         let inner_area = border_block.inner(area);
         f.render_widget(border_block, area);
 
-        // Hex rows carry their own offset, so the gutter is not needed there,
-        // and line numbers mean nothing down the side of a picture. F11 can
-        // turn it off for text too.
+        // Hex rows carry their own offset, so they need no gutter, and line
+        // numbers mean nothing beside a picture. F11 can turn it off for text
+        // too.
         let no_gutter = viewer_state.mode != ViewMode::Text || !app_state.options.line_numbers;
-        // What has changed against HEAD, marked in the gutter's last column -
-        // a column of its own with the numbers off.
+        // Changes against HEAD, marked in the gutter's last column - its own
+        // column with the numbers off.
         let marks = app_state.git_marks();
-        // Wide enough for the last line's number - lines, not the rows a
-        // wrapped one is broken into.
+        // Wide enough for the last line's number - lines, not wrapped rows.
         let line_num_width = if no_gutter { u16::from(marks.is_some()) } else { (viewer_state.line_count().to_string().len() as u16).max(3) + 2 };
 
         let chunks = Layout::default().direction(Direction::Horizontal).constraints([Constraint::Length(line_num_width), Constraint::Min(0)]).split(inner_area);
 
         let viewport_height = inner_area.height as usize;
-        // A picture has nothing to map, nor a file refused as binary.
+        // A picture has nothing to map, nor does a file refused as binary.
         let mappable = viewer_state.mode != ViewMode::Image && !viewer_state.from_edit;
         let (text_area, map) = if mappable { make_room(chunks[1], viewer_state.total_lines, viewport_height, &app_state.options) } else { (chunks[1], None) };
         let start = viewer_state.scroll_offset;
         let end = (start + viewport_height).min(viewer_state.total_lines);
-        // Line numbers, unless the gutter is zero-width - it must not be
-        // formatted at all then.
+        // Line numbers, unless the gutter has zero width - then nothing must be
+        // formatted.
         if !no_gutter {
             let num_width = (line_num_width as usize).saturating_sub(1);
             // A wrapped line is numbered on its first row only.
@@ -55,8 +54,8 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
             f.render_widget(line_number_para, chunks[0]);
         }
         if let Some(marks) = marks {
-            // A run of changes down every row of a wrapped line; a line taken
-            // away above or below on the row nearest it.
+            // A change runs down every row of a wrapped line; a removal above
+            // or below marks the nearest row.
             let rows = (start..end).map(|index| {
                 let (line, from, to) = viewer_state.row(index);
                 let last_row = viewer_state.row(index + 1).0 != line || index + 1 >= viewer_state.total_lines;
@@ -69,37 +68,36 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
             draw_changes(f, chunks[0], rows);
         }
 
-        // An image sits in the middle of the viewer when it is smaller than it -
-        // always so for Fit. Centred here rather than padded with spaces, which
-        // a copy would pick up. Clicks map through this same area.
+        // An image smaller than the viewer sits centred - always so for Fit.
+        // Centred here instead of padded with spaces, which a copy would pick
+        // up. Clicks map through this same area.
         let content_area = if viewer_state.mode == ViewMode::Image {
             centered(chunks[1], viewer_state.image_columns, viewer_state.total_lines)
         } else {
             text_area
         };
 
-        // Render content
+        // Render the content.
         if viewer_state.from_edit {
             let binary_msg = Paragraph::new(t!("Binary file detected. Press Esc to return.")).alignment(Alignment::Center).style(style_title());
             f.render_widget(binary_msg, chunks[1]);
         } else {
-            // Both modes render from the same line text, so the selection and
-            // the copy see exactly what is on screen.
+            // Both modes render from the same line text, so selection and copy
+            // see exactly what is on screen.
             let selection = viewer_state.selected_range();
             // Not on a picture, whose characters only happen to be letters.
             let marking = app_state.find_shown && viewer_state.mode != ViewMode::Image;
             let needle = marking.then(|| app_state.find_needle()).flatten();
-            // The line the last row came from, as characters, with its
-            // matches: a wrapped line fills row after row, and a minified one
-            // can be megabytes, so it is laid out once a frame rather than
-            // once for every row it fills.
+            // The line the last row came from, as characters, with its matches:
+            // a wrapped line fills many rows, and a minified one can be
+            // megabytes, so it is laid out once a frame, not once per row.
             let mut held: Option<LaidOut> = None;
             let content_lines: Vec<Line> = (start..end)
                 .map(|index| {
                     // The row's piece of its line - the whole line, unless
-                    // wrapping. Matches and the selection are worked out on
-                    // the whole line and cut down to the piece, so one that
-                    // crosses from one row to the next shows on both.
+                    // wrapping. Matches and selection are computed on the whole
+                    // line and cut to the piece, so one crossing rows shows on
+                    // both.
                     let (line, row_from, row_to) = viewer_state.row(index);
                     if held.as_ref().is_none_or(|(held_line, _, _)| *held_line != line) {
                         let whole = viewer_state.line_text(line);
@@ -118,9 +116,9 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
                         Some(colors) if viewer_state.mode == ViewMode::Image => colored_spans(&text, colors, viewer_state.image_backgrounds.get(line).map(Vec::as_slice)),
                         _ => vec![Span::styled(text, style_file())],
                     };
-                    // Matches come left to right and never overlap, so the
-                    // ones on this row are found by halving rather than by
-                    // going through every one the line has.
+                    // Matches are ordered and never overlap, so this row's are
+                    // found by bisection instead of scanning every match on the
+                    // line.
                     let first = matches.partition_point(|&(_, to)| to <= row_from);
                     for (from, to) in matches[first..].iter().take_while(|&&(from, _)| from < row_to).filter_map(|&(from, to)| on_row(from, to)) {
                         spans = overlay_range(spans, from, to, style_match());
@@ -148,7 +146,7 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
                 offset: viewer_state.scroll_offset,
             };
             bars.extend(vertical_bar(f, area, rows, bar_style));
-            // Wrapped, every row fits across, and there is nowhere to go.
+            // Wrapped, every row fits, so there is nowhere to scroll.
             if !viewer_state.wrapping() {
                 let columns = Extent {
                     content: viewer_state.content_width(),
@@ -158,9 +156,9 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
                 bars.extend(horizontal_bar(f, area, text_area, columns, bar_style));
             }
             if let Some(map) = map {
-                // A wrapped line fills row after row, and a minified one can
-                // be megabytes: it is laid out once for all the rows the map
-                // samples from it, as the text above is.
+                // A wrapped line fills many rows, and a minified one can be
+                // megabytes: it is laid out once for all the rows the map
+                // samples, as above.
                 let mut held: Option<(usize, Vec<char>)> = None;
                 draw_minimap(f, &map, start, |index| {
                     let (line, from, to) = viewer_state.row(index);
@@ -177,19 +175,17 @@ pub(super) fn render_viewer(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         }
 
         // The viewport is the whole pane even when an image is centred in part
-        // of it: fit and fill are worked out from the space available.
+        // of it: fit and fill use the space available.
         (viewport_height, text_area.width as usize, content_area, bars, minimap)
     } else {
         (0, 0, Rect::default(), bars, minimap)
     }
 }
 
-/// Shift+F3: the two files side by side, each headed by its path, with the
-/// mark `diff -y` uses between them - `|` changed, `<` only on the left, `>`
-/// only on the right. Lines that differ are shaded as a selection is. Gives
-/// back the rows shown and the width of each side's text, for scrolling.
-/// Returns the rows and the width each side's text had, and the scroll kept
-/// to them.
+/// Shift+F3: both files side by side, each headed by its path, with `diff -y`'s
+/// marks between: `|` changed, `<` left only, `>` right only. Differing lines
+/// are shaded like a selection. Returns the rows shown, each side's text width,
+/// and the scroll clamped to them.
 pub(super) fn render_diff(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState) -> (usize, usize, usize, Option<crate::minimap::Minimap>) {
     let block = Block::default()
         .title(Line::from(Span::styled(format!(" {} ", t!("Compare")), style_title())).centered())
@@ -200,13 +196,13 @@ pub(super) fn render_diff(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &Ap
     let Screen::Diff(state) = &app_state.screen else {
         return (0, 0, 0, None);
     };
-    // A difference near the end is jumped to with the rows after it, not past
-    // them: the last row stays at the bottom, as scrolling keeps it.
+    // A difference near the end is shown with the rows after it, not scrolled
+    // past them: the last row stays at the bottom, as scrolling keeps it.
     let scroll = state.scroll_offset.min(state.rows.len().saturating_sub((inner.height as usize).saturating_sub(1)));
     f.render_widget(block, area);
 
-    // The map beside both, under the paths' row: the left file down its
-    // left half, the right down its right, and the differences lit.
+    // The map beside both, under the paths row: the left file in its left half,
+    // the right in its right, differences lit.
     let body = Rect {
         y: inner.y + 1,
         height: inner.height.saturating_sub(1),
@@ -226,8 +222,8 @@ pub(super) fn render_diff(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &Ap
     let mut text_width = 0;
     for (area, path, lines, is_left) in [(left_area, &state.left_path, &state.left, true), (right_area, &state.right_path, &state.right, false)] {
         let [header_area, body_area] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
-        // A path cut short gains "..." on top of what it keeps, so it keeps
-        // three columns fewer - or the end of the file's name was clipped.
+        // A shortened path gains "...", so it keeps three columns fewer - or
+        // the end of the file name was clipped.
         let width = header_area.width as usize;
         let header = match crate::utils::limit_path_string(path, width) {
             whole if display_width(&whole) <= width => whole,
@@ -255,7 +251,7 @@ pub(super) fn render_diff(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &Ap
     if let Some(map) = map {
         draw_minimap(f, &map, scroll, |index| {
             let row = &state.rows[index];
-            // Each file half the map's columns.
+            // Each file gets half the map's columns.
             let bands = usize::from(map.area.width / 2);
             let full = |lines: &[String], line: Option<usize>| line.and_then(|line| lines.get(line)).map_or_else(|| vec![0.0; bands], |text| crate::minimap::fullness(text, bands));
             let mut fill = full(&state.left, row.left);
@@ -269,8 +265,8 @@ pub(super) fn render_diff(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &Ap
     (height, text_width, scroll, map)
 }
 
-/// Returns the rows the text had room for, and the scroll down and across
-/// that keep the cursor in view.
+/// Returns how many rows fit, and the vertical and horizontal scroll that keep
+/// the cursor visible.
 pub(super) fn render_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState, drawn: &mut Drawn) -> (usize, Option<(usize, usize)>) {
     let line_numbers = app_state.options.line_numbers;
     let mut bars = Vec::new();
@@ -289,9 +285,8 @@ pub(super) fn render_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         let inner_area = border_block.inner(area);
         f.render_widget(border_block, area);
 
-        // Calculate line number gutter width. With the numbers turned off it is
-        // zero wide, and the click mapping follows, since it reads the content
-        // area as drawn.
+        // The line number gutter's width. With numbers off it is zero, and
+        // click mapping follows, since it reads the content area as drawn.
         let total_lines = editor_state.lines.len();
         let marks = app_state.git_marks();
         let line_num_width = if line_numbers { (total_lines.to_string().len() as u16).max(3) + 2 } else { u16::from(marks.is_some()) };
@@ -304,7 +299,7 @@ pub(super) fn render_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         let end = (start + viewport_height).min(total_lines);
         let num_width = (line_num_width as usize).saturating_sub(1);
 
-        // Render line numbers
+        // Render line numbers.
         let style_current_line = style_title().add_modifier(Modifier::BOLD);
         let numbers: Vec<Line> = (start..end)
             .map(|line_num| {
@@ -320,7 +315,7 @@ pub(super) fn render_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
             draw_changes(f, chunks[0], (start..end).map(|line| marks.get(line).copied().flatten()));
         }
 
-        // Auto-scroll to keep cursor visible (disabled during mouse scrolling)
+        // Auto-scroll to keep the cursor visible (off during mouse scrolling).
         let mut h_offset = editor_state.horizontal_offset;
         if editor_state.auto_scroll {
             // In columns, as skip_columns scrolls: a wide character takes two.
@@ -334,10 +329,10 @@ pub(super) fn render_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
             }
         }
 
-        // Syntax colours first, then the selection over them, then the cursor.
+        // Syntax colours first, then the selection, then the cursor.
         let has_highlighting = !editor_state.highlighted_lines.is_empty();
-        // Only marked: the syntax colours under it stay, for the terminal's
-        // cursor to sit on, unless show_cursor paints the cell for Classic.
+        // Only marked: the syntax colours beneath stay for the terminal cursor,
+        // unless show_cursor paints the cell for Classic.
         let cursor_style = Style::new().add_modifier(EDITOR_CURSOR);
         let selection = editor_state.selection();
         let needle = app_state.find_shown.then(|| crate::find::Needle::with(&app_state.recall.find_term, app_state.recall.find_regex).ok().flatten()).flatten();
@@ -380,9 +375,8 @@ pub(super) fn render_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
             offset: start,
         };
         bars.extend(vertical_bar(f, area, rows, bar_style));
-        // A column more than the widest line, for the cursor at its end; and
-        // never less than what shows, since the editor scrolls right as far
-        // as it is asked to.
+        // One column past the widest line, for the cursor at its end; never
+        // less than what shows, since the editor scrolls right as far as asked.
         let view = text_area.width as usize;
         let columns = Extent {
             content: (editor_state.widest_line() + 1).max(h_offset + view),
@@ -408,10 +402,10 @@ pub(super) fn render_editor(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
     (viewport_height, scrolls)
 }
 
-/// The git gutter's marks, one a row from the top of `gutter`, in its last
-/// column - the space after a line's number, or a column of its own: a bar
-/// beside a line added or changed, and a line on the edge of one where lines
-/// were taken away, as the git marks in the panels are coloured.
+/// The git gutter's marks, one per row from the top of `gutter`, in its last
+/// column (the space after a line number, or its own column): a bar beside
+/// added or changed lines, and an edge line where lines were removed, coloured
+/// like the panels' git marks.
 fn draw_changes(f: &mut ratatui::Frame<'_>, gutter: Rect, rows: impl Iterator<Item = Option<crate::app::Change>>) {
     use crate::app::Change;
     if gutter.width == 0 {
@@ -431,10 +425,9 @@ fn draw_changes(f: &mut ratatui::Frame<'_>, gutter: Rect, rows: impl Iterator<It
     }
 }
 
-/// Alt+U: the active panel's entries as blocks, each as big as the room it
-/// takes - outlined in its own colour, the chosen one in a heavier line and
-/// filled, its name and size inside where they fit. Gives back the blocks
-/// drawn, for the arrows and a click.
+/// Alt+U: the active panel's entries as blocks sized by their space - outlined
+/// in their colour, the chosen one heavier and filled, name and size inside
+/// where they fit. Returns the drawn blocks, for arrows and clicks.
 pub(super) fn render_treemap(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState) -> Vec<(crate::treemap::Tile, Rect)> {
     use crate::treemap::Tile;
     let side = app_state.active_side;
@@ -475,7 +468,7 @@ pub(super) fn render_treemap(f: &mut ratatui::Frame<'_>, area: Rect, app_state: 
         };
         let chosen = matches!(tile, Tile::Entry(index) if Some(index) == cursor);
         let fill = if chosen { Style::default().bg(palette().selected_background) } else { Style::default() };
-        // Too small for an outline: a patch of its colour.
+        // Too small to outline: a patch of colour.
         if rect.width < 3 || rect.height < 2 {
             let patch = if chosen { "█" } else { "▒" };
             for y in rect.top()..rect.bottom() {
@@ -500,7 +493,7 @@ pub(super) fn render_treemap(f: &mut ratatui::Frame<'_>, area: Rect, app_state: 
         if room.height > 0 {
             f.render_widget(Paragraph::new(lines).style(fill), room);
         } else if rect.width > 2 {
-            // Only the outline has room: the name along its top.
+            // Room for the outline only: the name along its top.
             let top = Rect::new(rect.x + 1, rect.y, rect.width - 2, 1);
             f.render_widget(Paragraph::new(Span::styled(tail_of(&name, top.width as usize), Style::default().fg(color).add_modifier(Modifier::BOLD))), top);
         }

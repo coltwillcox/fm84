@@ -1,8 +1,8 @@
-//! Each format, made here by hand as small as it can be, read back.
+//! Each format, built here by hand as small as possible, read back.
 
 use super::*;
 
-/// The file `bytes` make, read for its metadata.
+/// Read the metadata of a file holding `bytes`.
 fn read_bytes(name: &str, bytes: &[u8]) -> Fields {
     let dir = std::env::temp_dir().join(format!("fm84-metadata-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -17,8 +17,8 @@ fn field<'a>(fields: &'a Fields, key: &str) -> Option<&'a str> {
     fields.get(key).map(String::as_str)
 }
 
-/// EXIF as a little-endian TIFF: the make out of line, the model inline,
-/// and the time taken in an Exif IFD of its own.
+/// EXIF as a little-endian TIFF: the make stored out of line, the model
+/// inline, and the date in its own Exif IFD.
 fn exif() -> Vec<u8> {
     let mut tiff = b"II*\0".to_vec();
     tiff.extend(8u32.to_le_bytes());
@@ -70,7 +70,7 @@ fn a_photographs_exif_is_read_from_jpeg_png_and_webp() {
     webp.extend(&tiff);
     assert_eq!(field(&read_bytes("photo.webp", &webp), "exif:model"), Some("R5"));
 
-    // A camera with its clock never set writes zeros, which is no date.
+    // A camera whose clock was never set writes zeros, which is no date.
     assert_eq!(exif_date("0000:00:00 00:00:00"), None);
 }
 
@@ -101,7 +101,7 @@ fn an_mp3s_id3_tags_are_read() {
     assert_eq!((field(&fields, "tag:artist"), field(&fields, "tag:track")), (Some("Artist"), Some("07")));
 }
 
-/// Vorbis comments as both FLAC and Ogg carry them.
+/// Vorbis comments, as both FLAC and Ogg carry them.
 fn comments() -> Vec<u8> {
     let mut out = Vec::new();
     out.extend(4u32.to_le_bytes());
@@ -127,8 +127,8 @@ fn flac_and_ogg_vorbis_comments_are_read() {
     assert_eq!(field(&fields, "tag:title"), Some("Around the World"));
     assert_eq!((field(&fields, "tag:track"), field(&fields, "tag:year")), (Some("07"), Some("1997")));
 
-    // Two pages: the identification packet, then the comments spread over
-    // segments of 255 and the rest.
+    // Two pages: the identification packet, then the comments split into
+    // 255-byte segments and the rest.
     let page = |packet: &[u8]| {
         let mut lacing: Vec<u8> = vec![255; packet.len() / 255];
         lacing.push((packet.len() % 255) as u8);
@@ -153,8 +153,8 @@ fn an_m4as_tags_are_read_with_moov_at_the_end() {
     assert_eq!((field(&fields, "tag:artist"), field(&fields, "tag:track")), (Some("Moby"), Some("04")));
 }
 
-/// An atom's 64-bit size that would carry the walk past the end of numbers
-/// and round to the start again ends it instead.
+/// An atom's 64-bit size that would overflow and wrap the walk to the start
+/// ends it instead.
 #[test]
 fn an_m4a_whose_atom_size_wraps_round_is_given_up_on() {
     let ftyp = [&16u32.to_be_bytes(), b"ftyp".as_slice(), b"M4A \0\0\0\0"].concat();

@@ -1,31 +1,30 @@
-//! The settings that drawing reads everywhere, down in helpers that are never
-//! handed the app state: which palette is showing and whether its background
-//! is painted, how wide a tab is, and which units a size is written in.
-//! `AppState.options` stays the one source of truth; `apply` copies these here
-//! whenever it changes, so a draw never has to thread them through.
+//! Drawing settings read everywhere, by helpers never given the app state: the
+//! palette and whether its background is painted, tab width, and size units.
+//! `AppState.options` stays the source of truth; `apply` copies these here on
+//! every change, so drawing never threads them through.
 
 use crate::options::{Options, SizeUnits, Theme};
 use ratatui::style::Color;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
-/// Every colour the interface uses, one palette per theme.
+/// Every colour the UI uses, one palette per theme.
 #[derive(Clone)]
 pub struct Palette {
-    /// Painted behind everything, unless F11 leaves the terminal's own.
+    /// Painted behind everything, unless F11 keeps the terminal's.
     pub background: Color,
-    /// Behind the line numbers in the viewer and the editor.
+    /// Behind the line numbers in the viewer and editor.
     pub gutter: Color,
-    /// Dark text on a light background. Extension colours, the picture ramp
-    /// and the syntax theme all turn around for it.
+    /// Dark text on a light background. Extension colours, the picture ramp and
+    /// the syntax theme all invert for it.
     pub light: bool,
-    /// The syntect theme the viewer and editor highlight with.
+    /// The syntect theme for viewer and editor highlighting.
     pub syntax_theme: &'static str,
     pub border: Color,
     pub columns: Color,
     pub directory: Color,
     pub directory_dark: Color,
     pub directory_bracket: Color,
-    /// Files with no extension. The rest get a colour hashed from theirs.
+    /// Files without an extension. The rest get a colour hashed from theirs.
     pub file: Color,
     pub rename_background: Color,
     pub selected_background: Color,
@@ -142,8 +141,8 @@ const MILITARY: Palette = Palette {
     selected_marker: rgb(255, 190, 0),             // Amber
 };
 
-// A starship's console: orange, periwinkle, lavender and tan on black, the
-// cursor a deep blue band, red for alerts.
+// A starship console: orange, periwinkle, lavender and tan on black, the cursor
+// a deep blue band, red for alerts.
 const PICARD: Palette = Palette {
     background: rgb(0, 0, 0), // Space
     gutter: rgb(16, 12, 24),  // Near black violet
@@ -164,7 +163,7 @@ const PICARD: Palette = Palette {
 };
 
 // An arcade maze at night: blue walls on black, a yellow hero, and the four
-// ghosts' red, pink, cyan and orange for what is left to tell apart.
+// ghosts' red, pink, cyan and orange for the remaining distinctions.
 const PACMAN: Palette = Palette {
     background: rgb(0, 0, 0), // The maze floor
     gutter: rgb(8, 8, 28),    // Near black blue
@@ -184,7 +183,7 @@ const PACMAN: Palette = Palette {
     selected_marker: rgb(255, 184, 82),            // Ghost orange
 };
 
-// The schemes below take their colours from each one's published palette.
+// The schemes below use each one's published palette.
 
 const DRACULA: Palette = Palette {
     background: rgb(40, 42, 54), // Background
@@ -319,8 +318,8 @@ const CATPPUCCIN_MOCHA: Palette = Palette {
     selected_marker: rgb(249, 226, 175),           // Yellow
 };
 
-// The light schemes select with a pale tint and dark text, since the
-// foreground is shared by both selection backgrounds and the rename one.
+// Light schemes select with a pale tint and dark text, since both selection
+// backgrounds and the rename one share the foreground.
 
 const SOLARIZED_LIGHT: Palette = Palette {
     background: rgb(253, 246, 227), // base3
@@ -421,30 +420,29 @@ pub fn palette_of(theme: Theme) -> &'static Palette {
     }
 }
 
-/// Stored as a position in `Theme::ALL`.
+/// Stored as an index into `Theme::ALL`.
 static THEME: AtomicU8 = AtomicU8::new(0);
 static THEME_BACKGROUND: AtomicBool = AtomicBool::new(true);
 static TAB_WIDTH: AtomicUsize = AtomicUsize::new(4);
 static DECIMAL_SIZES: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
-    /// Whether the cursor is Classic, a cell drawn reversed, for the frame
-    /// being drawn - set from its options as each one starts. Per thread
-    /// rather than shared, as the tests draw frames with different options
-    /// side by side.
+    /// Whether the cursor is Classic (a reversed cell) for the current frame,
+    /// set from its options as each frame starts. Per thread, not shared, since
+    /// tests draw frames with different options in parallel.
     static CLASSIC_CURSOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 thread_local! {
-    /// F11's Turbo: every theme's neon turned up. Per thread, as the cursor
-    /// is, for the tests that draw side by side.
+    /// F11's Turbo: every theme's neon turned up. Per thread like the cursor,
+    /// for parallel tests.
     static TURBO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// F11's corners, rounded or not - per thread as Turbo is.
+    /// F11's corners, rounded or not - per thread like Turbo.
     static ROUNDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The `colors` file as last read, and when, so an edit to it shows within a
-/// second of saving without a read every frame.
+/// The `colors` file as last read, and when, so edits show within a second of
+/// saving without a read every frame.
 struct FileColors {
     rules: Vec<crate::options::ColorRule>,
     modified: Option<std::time::SystemTime>,
@@ -452,13 +450,13 @@ struct FileColors {
 }
 
 thread_local! {
-    /// Per thread, as Turbo is: the tests give each their own rules.
+    /// Per thread like Turbo: each test has its own rules.
     static FILE_COLORS: std::cell::RefCell<FileColors> = const { std::cell::RefCell::new(FileColors { rules: Vec::new(), modified: None, checked: None }) };
 }
 
-/// Read the `colors` file again if it changed since it was last read - at
-/// most once a second. Called as each frame starts. The tests read none,
-/// rather than whatever is in the config of whoever runs them.
+/// Reread the `colors` file if it changed since last read - at most once a
+/// second. Called as each frame starts. Tests read none, instead of the
+/// tester's config.
 pub fn refresh_file_colors() {
     if cfg!(test) {
         return;
@@ -477,20 +475,20 @@ pub fn refresh_file_colors() {
     });
 }
 
-/// The rules files are drawn by, in place of the `colors` file's.
+/// Override the `colors` file's rules for drawing files.
 #[cfg(test)]
 pub fn set_file_colors(rules: Vec<crate::options::ColorRule>) {
     FILE_COLORS.with_borrow_mut(|colors| colors.rules = rules);
 }
 
-/// The colour and the styles to draw a file named `name` in: the first line
-/// of the `colors` file for it, or the colour picked for its extension. A
-/// colour of the user's own is drawn as written, Turbo or not.
+/// The colour and styles for a file named `name`: the first matching `colors`
+/// line, or its extension's hashed colour. A user colour is drawn as written,
+/// Turbo or not.
 pub fn file_style(name: &str, extension: &str) -> (Color, ratatui::style::Modifier) {
     file_style_on(name, extension, light_background())
 }
 
-/// `file_style` on a light background or a dark one.
+/// `file_style` for a light or dark background.
 pub fn file_style_on(name: &str, extension: &str, light: bool) -> (Color, ratatui::style::Modifier) {
     let own = FILE_COLORS.with_borrow(|colors| colors.rules.iter().find(|rule| rule.applies(name)).map(|rule| (if light { rule.light } else { rule.dark }, rule.modifiers)));
     let (color, modifiers) = own.unwrap_or_default();
@@ -498,14 +496,14 @@ pub fn file_style_on(name: &str, extension: &str, light: bool) -> (Color, ratatu
     (color.unwrap_or_else(hashed), modifiers)
 }
 
-/// Whether Turbo is on, for the frame being drawn.
+/// Whether Turbo is on for the current frame.
 pub fn turbo() -> bool {
     TURBO.with(std::cell::Cell::get)
 }
 
-/// A colour turned up: further from grey, and on a dark background as
-/// bright as it will go. On a light one it is only made stronger - brighter
-/// there would be harder to read.
+/// A colour turned up: further from grey, and on a dark background as bright as
+/// possible. On a light one it is only intensified - brighter would be harder
+/// to read.
 fn boosted(color: Color, light: bool) -> Color {
     let Color::Rgb(red, green, blue) = color else { return color };
     let channels = [red, green, blue].map(f64::from);
@@ -517,8 +515,8 @@ fn boosted(color: Color, light: bool) -> Color {
     Color::Rgb(red, green, blue)
 }
 
-/// `palette` with what is drawn in it - text, borders, marks - turned up,
-/// and what is drawn behind it left as it was.
+/// `palette` with its foregrounds (text, borders, marks) turned up and its
+/// backgrounds unchanged.
 fn turned_up(palette: &Palette) -> Palette {
     let up = |color| boosted(color, palette.light);
     Palette {
@@ -540,14 +538,14 @@ pub fn set_classic_cursor(classic: bool) {
     CLASSIC_CURSOR.with(|cell| cell.set(classic));
 }
 
-/// A cursor past the end of what is typed needs a cell of its own only when
-/// it is a cell drawn reversed. The terminal's own sits after the text.
+/// A cursor past the end of the text needs its own cell only when drawn as a
+/// reversed cell. The terminal's own sits after the text.
 pub fn classic_cursor() -> bool {
     CLASSIC_CURSOR.with(std::cell::Cell::get)
 }
 
-/// Take up the options that drawing reads. Called at startup and after every
-/// change in the options dialog.
+/// Apply the options drawing reads. Called at startup and after every change in
+/// the options dialog.
 pub fn apply(options: &Options) {
     let index = Theme::ALL.iter().position(|&theme| theme == options.theme).unwrap_or(0);
     THEME.store(index as u8, Ordering::Relaxed);
@@ -558,8 +556,7 @@ pub fn apply(options: &Options) {
     ROUNDED.with(|cell| cell.set(options.corners == crate::options::Corners::Rounded));
 }
 
-/// The lines every box is drawn in: square corners, or rounded ones as F11
-/// says.
+/// The box-drawing lines: square or rounded corners, as F11 says.
 pub fn border_type() -> ratatui::widgets::BorderType {
     if ROUNDED.with(std::cell::Cell::get) { ratatui::widgets::BorderType::Rounded } else { ratatui::widgets::BorderType::Plain }
 }
@@ -568,7 +565,7 @@ pub fn palette() -> &'static Palette {
     let index = THEME.load(Ordering::Relaxed) as usize;
     let theme = Theme::ALL.get(index).copied().unwrap_or(Theme::Synthwave);
     if turbo() {
-        // Each theme's turned up once, the first time it is asked for.
+        // Each theme is turned up once, on first request.
         static TURNED_UP: std::sync::OnceLock<Vec<Palette>> = std::sync::OnceLock::new();
         let all = TURNED_UP.get_or_init(|| Theme::ALL.iter().map(|&theme| turned_up(palette_of(theme))).collect());
         return &all[index.min(all.len() - 1)];
@@ -576,36 +573,35 @@ pub fn palette() -> &'static Palette {
     palette_of(theme)
 }
 
-/// The colour to paint behind everything, or None to leave the terminal's.
+/// The colour to paint behind everything, or None for the terminal's.
 pub fn background() -> Option<Color> {
     THEME_BACKGROUND.load(Ordering::Relaxed).then(|| palette().background)
 }
 
-/// Whether what is drawn sits on a light background: a light theme, with its
-/// background painted. Left on the terminal's, fm84 cannot know how light that
-/// is, and keeps to the dark-background choices it has always made.
+/// Whether drawing sits on a light background: a light theme with its
+/// background painted. On the terminal's own, fm84 cannot know how light it is,
+/// and keeps its usual dark-background choices.
 pub fn light_background() -> bool {
     background().is_some() && palette().light
 }
 
-/// F11's drive light, lit and waiting on a question: a floppy drive's green
-/// and amber, whatever the theme, darker where the background is light.
+/// F11's drive light, lit and waiting: a floppy drive's green and amber,
+/// whatever the theme, darker on light backgrounds.
 pub fn drive_led_colors() -> (Color, Color) {
     if light_background() { (rgb(0, 140, 60), rgb(190, 110, 0)) } else { (rgb(60, 240, 110), rgb(255, 176, 0)) }
 }
 
 /// Behind the line numbers. With the terminal's background showing it stays
-/// black, as it always was; the theme's own gutter is picked to sit on the
-/// theme's own background, and could clash with anything else.
+/// black, as always; the theme's gutter is chosen for the theme's own
+/// background and could clash with anything else.
 pub fn gutter() -> Color {
     if THEME_BACKGROUND.load(Ordering::Relaxed) { palette().gutter } else { Color::Black }
 }
 
-/// Behind a row of a panel with its space map on, as far as the entry's
-/// share goes: the theme's border colour let a little way into what is
-/// behind the panel - enough to see, little enough that the names on it
-/// read as well as off it. Less on a light background, where it darkens
-/// what dark names sit on.
+/// Behind a panel row with the space map on, as far as its share goes: the
+/// border colour blended a little into the panel's background - visible, yet
+/// light enough that names read as well on it as off it. Less on a light
+/// background, where it darkens what dark names sit on.
 pub fn space_bar() -> Color {
     let background = if THEME_BACKGROUND.load(Ordering::Relaxed) { palette().background } else { Color::Black };
     space_bar_on(background, palette().border, light_background())
@@ -628,12 +624,12 @@ fn space_bar_on(background: Color, border: Color, light: bool) -> Color {
     }
 }
 
-/// How many columns a tab expands to.
+/// The columns a tab expands to.
 pub fn tab_width() -> usize {
     TAB_WIDTH.load(Ordering::Relaxed)
 }
 
-/// Sizes in powers of 1000 rather than 1024.
+/// Sizes in powers of 1000 instead of 1024.
 pub fn decimal_sizes() -> bool {
     DECIMAL_SIZES.load(Ordering::Relaxed)
 }
@@ -671,10 +667,10 @@ mod tests {
             let palette = palette_of(theme);
             let name = theme.label();
             assert_eq!(palette.light, luminance(palette.background) > 0.5, "{name}: light flag");
-            // Text on the background, and the selected row's text on each of
-            // the backgrounds it is drawn on. 3:1 is WCAG's floor for large
-            // text; file names are short, bold when selected, and often
-            // coloured, so this is the least they can have.
+            // Text on the background, and selected text on each background it
+            // appears on. 3:1 is WCAG's floor for large text; file names are
+            // short, bold when selected and often coloured, so this is their
+            // minimum.
             for (what, fg, bg) in [
                 ("file", palette.file, palette.background),
                 ("directory", palette.directory, palette.background),
@@ -693,8 +689,8 @@ mod tests {
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
-    /// A name with the space map's bar behind it reads as it does without:
-    /// 3:1 at least, or nearly all the contrast it has off the bar.
+    /// A name over the space map's bar reads as well as without: at least 3:1,
+    /// or nearly all its contrast off the bar.
     #[test]
     fn names_read_on_a_space_bar() {
         let mut failures = Vec::new();
@@ -713,7 +709,7 @@ mod tests {
 
     #[test]
     fn extension_colours_read_on_every_background() {
-        // Enough extensions to land on every hue the hash can give.
+        // Enough extensions to hit every hue the hash can give.
         let extensions: Vec<String> = (b'a'..=b'z').flat_map(|a| (b'a'..=b'z').map(move |b| format!("{}{}", a as char, b as char))).collect();
         let mut worst = (f64::MAX, String::new());
         for theme in Theme::ALL {

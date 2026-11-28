@@ -3,9 +3,8 @@
 use super::*;
 use crate::archive::fixtures::{Put, scratch, sevenz, tar, zip};
 
-/// Answers a name already taken the same way each time, and every failure
-/// too; remembers what it was asked about, and can stop after so many
-/// steps.
+/// Answers every clash and failure the same way, records what it was asked, and
+/// can stop after a number of steps.
 struct Asking {
     clash: Clash,
     reply: Reply,
@@ -57,8 +56,8 @@ fn write_into(archive: &Path, edits: &Repack, move_after: bool, asking: &mut Ask
     repack(&plan, move_after, asking)
 }
 
-/// Everything in an archive by fm84's own reading of it, sorted: each path
-/// with a file's contents, a link's target, or "/" for a directory.
+/// An archive's contents as fm84 reads them, sorted: each path with a file's
+/// contents, a link's target, or "/" for a directory.
 fn contents(archive: &Path) -> Vec<(String, String)> {
     use crate::archive::{EntryKind, Next};
     let index = crate::archive::index(archive).unwrap();
@@ -92,8 +91,8 @@ fn listed(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
     listed
 }
 
-/// An archive of each format to write into: a directory with a file, an
-/// empty file and one below; and a file beside it.
+/// An archive of each format to write into: a directory with a file, an empty
+/// file and a subdirectory; and a file beside it.
 fn archives(dir: &Path) -> Vec<PathBuf> {
     let made = dir.join("made");
     fs::create_dir_all(made.join("docs/deep")).unwrap();
@@ -116,9 +115,9 @@ fn archives(dir: &Path) -> Vec<PathBuf> {
     archives
 }
 
-/// Into every format: a file in at the top and one into a directory, a
-/// directory taken out with what is in it, a directory and an empty file
-/// made - and the rest just as it was, with no temporary left behind.
+/// Into every format: a file added at the top and one into a directory, a
+/// directory removed with its contents, a directory and an empty file created -
+/// the rest unchanged, and no temporary left behind.
 #[test]
 fn every_format_takes_what_comes_in_and_lets_go_of_what_goes() {
     let dir = scratch("repack-formats");
@@ -154,8 +153,8 @@ fn every_format_takes_what_comes_in_and_lets_go_of_what_goes() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file onto one the archive has is asked about: replaced, kept, or put
-/// in beside it; a directory onto a directory is merged, and not asked.
+/// A file onto an existing one is asked about: replaced, kept, or kept both; a
+/// directory onto a directory merges without asking.
 #[test]
 fn a_name_taken_is_asked_about() {
     let dir = scratch("repack-clash");
@@ -181,7 +180,7 @@ fn a_name_taken_is_asked_about() {
 
         assert_eq!(write_into(archive, &edits, false, &mut Asking::new(Clash::Replace)).unwrap(), Transfer::Done);
         assert_eq!(read("docs/notes.txt").as_deref(), Some("new notes"), "{}", archive.display());
-        // Once each, not twice over.
+        // Once each, not twice.
         assert_eq!(contents(archive).iter().filter(|(path, _)| path == "docs/notes.txt").count(), 1);
         assert_eq!(contents(archive).iter().filter(|(path, _)| path == "docs").count(), 1);
 
@@ -192,8 +191,8 @@ fn a_name_taken_is_asked_about() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file onto a directory, or a directory onto a file, is a failure asked
-/// about; skipped, it is left out with what is in it, and the rest goes in.
+/// A file onto a directory, or vice versa, is a failure asked about; skipped,
+/// it is left out with its contents, and the rest goes in.
 #[test]
 fn a_file_and_a_directory_in_each_others_place_are_left_out() {
     let dir = scratch("repack-kinds");
@@ -218,8 +217,8 @@ fn a_file_and_a_directory_in_each_others_place_are_left_out() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Cancelled partway, the archive is as it was, byte for byte, and nothing
-/// is left beside it.
+/// Cancelled partway, the archive is unchanged byte for byte, and nothing is
+/// left beside it.
 #[test]
 fn a_cancel_leaves_the_archive_as_it_was() {
     let dir = scratch("repack-cancel");
@@ -243,8 +242,8 @@ fn a_cancel_leaves_the_archive_as_it_was() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Moved in, what went in is off the disk, and what was kept out of it -
-/// a file already there, answered Keep - is not.
+/// Moved in, what went in is removed from disk, and what was kept out - an
+/// existing file answered Keep - is not.
 #[test]
 fn a_move_in_takes_off_the_disk_only_what_went_in() {
     let dir = scratch("repack-move");
@@ -266,8 +265,8 @@ fn a_move_in_takes_off_the_disk_only_what_went_in() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What fm84 will not list - a name reaching outside the archive - is not
-/// lost by writing into it: it goes back in as it was.
+/// What fm84 will not list - a name escaping the archive - survives writing
+/// into it unchanged.
 #[test]
 fn entries_left_out_of_the_listing_are_kept() {
     let dir = scratch("repack-hostile");
@@ -292,8 +291,8 @@ fn entries_left_out_of_the_listing_are_kept() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A zip's entries are carried across as stored: one kept uncompressed
-/// stays so, its time with it.
+/// A zip's entries are carried over as stored: an uncompressed one stays so,
+/// with its time.
 #[test]
 fn a_zip_keeps_its_entries_as_stored() {
     let dir = scratch("repack-zip-stored");
@@ -312,8 +311,8 @@ fn a_zip_keeps_its_entries_as_stored() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A 7z of many blocks, as one not packed solid is, is read out of each in
-/// turn, and written solid; one solid has every file before another read.
+/// A non-solid 7z of many blocks is read block by block and written solid; a
+/// solid one has every earlier file read first.
 #[test]
 fn a_7z_is_carried_across_block_by_block() {
     let dir = scratch("repack-7z");
@@ -347,7 +346,7 @@ fn a_7z_is_carried_across_block_by_block() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A link to an archive writes the archive it points at, and stays a link.
+/// A link to an archive writes its target, and stays a link.
 #[cfg(unix)]
 #[test]
 fn through_a_link_the_archive_itself_is_written() {
@@ -366,8 +365,8 @@ fn through_a_link_the_archive_itself_is_written() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A name made that is taken already is refused before anything is
-/// written; a `.tar.zst` made by something else is written into as any is.
+/// A created name that is already taken is refused before writing; a `.tar.zst`
+/// from another tool is written into like any.
 #[test]
 fn a_name_made_that_is_taken_is_refused() {
     let dir = scratch("repack-refused");
@@ -391,8 +390,8 @@ fn a_name_made_that_is_taken_is_refused() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Written into, an encrypted archive stays so: what is kept is read with
-/// its password, and what comes in is encrypted with it.
+/// An encrypted archive stays encrypted when written into: kept entries are
+/// read with its password, and new ones encrypted with it.
 #[test]
 fn an_encrypted_archive_is_written_into_with_its_password() {
     use crate::archive::{forget_password, set_password};
@@ -416,8 +415,8 @@ fn an_encrypted_archive_is_written_into_with_its_password() {
         let index = crate::archive::index(&archive).unwrap();
         assert!(index.entry(index.find(Path::new("new.txt")).unwrap()).encrypted, "{name}");
         forget_password(&archive);
-        // A 7z's names are locked again with it - asked of the file, past
-        // the index kept from reading it with the password.
+        // A 7z's names are encrypted again too - checked in the file, past the
+        // index cached from reading it with the password.
         if format == PackFormat::SevenZ {
             assert!(sevenz_rust2::ArchiveReader::new(File::open(&archive).unwrap(), sevenz_rust2::Password::empty()).is_err());
         }
@@ -425,9 +424,9 @@ fn an_encrypted_archive_is_written_into_with_its_password() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A tar that keeps a file's size in a pax record, as bsdtar does past
-/// 8 GiB, keeps the whole file when written into: the size in its header
-/// is not the one that counts.
+/// A tar keeping a file's size in a pax record, as bsdtar does past 8 GiB,
+/// keeps the whole file when written into: the header's size is not the real
+/// one.
 #[test]
 fn a_pax_size_is_kept() {
     let dir = scratch("repack-pax");
@@ -438,12 +437,12 @@ fn a_pax_size_is_kept() {
     header.set_path("big.txt").unwrap();
     header.set_mode(0o644);
     header.set_entry_type(tar::EntryType::Regular);
-    // What a writer leaves in the header when the size will not fit there.
+    // What a writer leaves in the header when the size does not fit.
     header.set_size(0);
     header.set_cksum();
     builder.append(&header, b"eleven byte".as_slice()).unwrap();
     fs::write(&archive, builder.into_inner().unwrap()).unwrap();
-    // Read as tar reads it - not through the index, which would be kept.
+    // Read as tar reads it, not through the cached index.
     let mut read = tar::Archive::new(File::open(&archive).unwrap());
     let mut entry = read.entries().unwrap().next().unwrap().unwrap();
     assert_eq!((entry.size(), entry.header().entry_size().unwrap()), (11, 0));
@@ -461,10 +460,9 @@ fn a_pax_size_is_kept() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Written into with the wrong password, an encrypted zip - whose entries
-/// are carried across without being opened - is left as it was, rather
-/// than taking new entries under a second password; the wrong one is let
-/// go of.
+/// Written into with the wrong password, an encrypted zip - whose entries are
+/// copied without decrypting - is left unchanged instead of gaining entries
+/// under a second password; the wrong password is forgotten.
 #[test]
 fn a_wrong_password_writes_nothing_into_a_zip() {
     use crate::archive::{forget_password, locked, password, set_password};
@@ -489,10 +487,9 @@ fn a_wrong_password_writes_nothing_into_a_zip() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A tar's hard link names the entry before it that holds its contents.
-/// That entry deleted, or replaced, the contents stay with the link - the
-/// first of them takes them, and the rest name it instead - rather than
-/// going with the name.
+/// A tar hard link names an earlier entry holding its contents. When that entry
+/// is deleted or replaced, the contents stay with the links - the first takes
+/// them, the rest point to it - instead of going with the name.
 #[test]
 fn a_hard_link_keeps_its_contents_when_its_target_goes() {
     let dir = scratch("repack-hard-link");
@@ -525,7 +522,7 @@ fn a_hard_link_keeps_its_contents_when_its_target_goes() {
             }
         };
         assert_eq!(write_into(&archive, &edits, false, &mut Asking::new(Clash::Replace)).unwrap(), Transfer::Done);
-        // Read as tar reads it, each link through to what it names.
+        // Read as tar reads it, each link resolved to its target.
         let out = dir.join(format!("out-{replacing}"));
         fs::create_dir_all(&out).unwrap();
         tar::Archive::new(File::open(&archive).unwrap()).unpack(&out).unwrap();
@@ -536,8 +533,8 @@ fn a_hard_link_keeps_its_contents_when_its_target_goes() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Two of one name copied in at once - from the basket, say - go in once
-/// each: the second asked about, and here put beside the first.
+/// Two of one name added at once - from the basket, say - go in once each: the
+/// second asked about, and here kept beside the first.
 #[test]
 fn two_of_one_name_copied_in_go_in_once_each() {
     let dir = scratch("repack-same-name");

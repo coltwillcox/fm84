@@ -1,30 +1,29 @@
-//! The popups over the panels, and how each is sized and laid out: one width
-//! for all, no taller than the panels.
+//! The popups over the panels, and their sizing and layout: one width for all,
+//! no taller than the panels.
 
 use super::*;
 
-/// The area inside a popup's border that its body is laid out in.
+/// The area inside a popup's border where its body is laid out.
 pub(super) fn popup_inner(area: Rect) -> Rect {
     area.inner(Margin { vertical: 1, horizontal: 2 })
 }
 
-/// Lay a popup's lines out inside its border, centred, with a blank row between
-/// each while they all still fit.
+/// Lay a popup's lines out inside its border, centred, with blank rows between
+/// them while everything fits.
 ///
-/// Placing them with a widget per line and a deeper margin each time costs two
-/// rows per line, and the moment the popup is shorter than that the innermost
-/// widget is handed a zero-height area and silently draws nothing. The line
-/// that goes first is the last one, which is the one saying which key answers
-/// the prompt - so the dialog would ask a question with no way to see the
-/// answer. Here the blank rows go before any content does.
+/// A widget per line with a deeper margin each time costs two rows per line,
+/// and once the popup is shorter than that the innermost widget gets a
+/// zero-height area and silently draws nothing. The first line lost is the
+/// last, the one naming the keys that answer - so the dialog would ask a
+/// question with no visible answer. Here the blank rows go before any content
+/// does.
 ///
-/// A line wider than the popup is wrapped rather than cut off at the border -
-/// an error naming a long path, or the names of a dozen files being copied, at
-/// its spaces; a row of keys between one key and the next. When that comes to
-/// more rows than there is room for, the longest is shortened, so the line
-/// naming the keys still shows.
+/// A line wider than the popup wraps instead of being clipped - an error naming
+/// a long path, or a dozen file names being copied, at spaces; a row of keys,
+/// between keys. If that needs more rows than there is room for, the longest
+/// line is shortened, so the key line still shows.
 ///
-/// Gives back the row each line starts on, or None for one past the bottom.
+/// Returns each line's starting row, or None for one past the bottom.
 fn popup_body(f: &mut ratatui::Frame<'_>, area: Rect, lines: Vec<Line<'static>>) -> Vec<Option<u16>> {
     let inner = popup_inner(area);
     let room = inner.height as usize;
@@ -42,7 +41,7 @@ fn popup_body(f: &mut ratatui::Frame<'_>, area: Rect, lines: Vec<Line<'static>>)
         body.extend(block);
     }
 
-    // Sit the block in the middle of whatever is left over.
+    // Centre the block in the remaining space.
     let padding = room.saturating_sub(body.len()) / 2;
     let mut out = vec![Line::from(""); padding];
     out.extend(body);
@@ -50,10 +49,9 @@ fn popup_body(f: &mut ratatui::Frame<'_>, area: Rect, lines: Vec<Line<'static>>)
     starts.into_iter().map(|start| (padding + start < room).then(|| inner.y + (padding + start) as u16)).collect()
 }
 
-/// The rows a popup line takes at `width`. A line in one style is wrapped
-/// at its spaces; a row of keys, as key_hints makes it, between one key and
-/// the next. Any other built from several - a text field with its cursor -
-/// keeps to its own width already.
+/// The rows a popup line takes at `width`. A single-style line wraps at spaces;
+/// a key row from key_hints, between keys. Anything else built from several
+/// spans - a text field with its cursor - already keeps to its width.
 pub(super) fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     if width == 0 || line.width() <= width {
         return vec![line];
@@ -72,11 +70,10 @@ pub(super) fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>>
         .collect()
 }
 
-/// A row of keys broken into rows of at most `width` columns, between one
-/// key and what it does and the next - at the gaps key_hints leaves, two
-/// spaces or more in no style of their own, which go at a break. A pair too
-/// wide by itself has a row to itself. A line with no such gap is left as
-/// it is.
+/// A key row broken into rows of at most `width` columns, between one
+/// key-and-action pair and the next - at the gaps key_hints leaves (two or more
+/// unstyled spaces), which go at a break. A pair too wide alone gets its own
+/// row. A line without such gaps is left as is.
 fn wrap_at_gaps(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     let is_gap = |span: &Span<'_>| span.style == Style::default() && span.content.len() >= 2 && span.content.chars().all(|c| c == ' ');
     if !line.spans.iter().any(is_gap) {
@@ -125,14 +122,14 @@ fn wrap_at_gaps(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     rows
 }
 
-/// Rows of keys, each broken to `width` as it needs, and centred: what a list
-/// popup puts under its list.
+/// Key rows, each broken to `width` as needed, and centred: what a list popup
+/// shows under its list.
 pub(super) fn hint_rows(hints: &[&str], width: usize) -> Vec<Line<'static>> {
     hints.iter().flat_map(|hint| wrap_line(key_hints(hint).centered(), width)).collect()
 }
 
-/// Text broken into rows of at most `width` columns, at the spaces between
-/// words, and inside a word only when it is wider than a row by itself.
+/// Text broken into rows of at most `width` columns, at spaces, and inside a
+/// word only when it is wider than a row.
 pub(super) fn wrap_text(text: &str, width: usize) -> Vec<String> {
     let mut rows = Vec::new();
     let mut row = String::new();
@@ -162,9 +159,9 @@ pub(super) fn wrap_text(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// Shorten the longest of a popup's lines until they all fit in `room` rows,
-/// marking where it was cut. The others - the question, the keys that answer
-/// it - are a row or two each, and are what has to be seen.
+/// Shorten the longest of a popup's lines until all fit in `room` rows, marking
+/// the cut. The others - the question, the answering keys - are a row or two
+/// each, and must be seen.
 pub(super) fn fit_rows(mut blocks: Vec<Vec<Line<'static>>>, room: usize) -> Vec<Vec<Line<'static>>> {
     let rows: usize = blocks.iter().map(Vec::len).sum();
     if rows <= room {
@@ -180,7 +177,7 @@ pub(super) fn fit_rows(mut blocks: Vec<Vec<Line<'static>>>, room: usize) -> Vec<
         block.truncate(keep);
         if let Some(span) = block.last_mut().and_then(|line| line.spans.last_mut()) {
             let mut text = span.content.to_string();
-            // Room for the mark: the row was full, or near it.
+            // Room for the mark: the row was full, or nearly.
             text.pop();
             text.push('…');
             span.content = text.into();
@@ -203,8 +200,8 @@ pub(super) fn render_error_popup(f: &mut ratatui::Frame<'_>, area: Rect, message
     popup_body(f, popup_area, vec![Line::from(Span::styled(printable_name(message), style_title()))]);
 }
 
-/// R on Alt+G: the revisions there are to open, each kind under its name,
-/// narrowed by what is typed. Each its name, how long ago, and what it says.
+/// R on Alt+G: the revisions to open, grouped by kind, narrowed by typing. Each
+/// with its name, age and message.
 pub(super) fn render_revision_popup(f: &mut ratatui::Frame<'_>, area: Rect, list: &crate::app::RevisionList) {
     use crate::git::RevisionKind;
     let popup_area = popup_rect(60, area);
@@ -218,8 +215,8 @@ pub(super) fn render_revision_popup(f: &mut ratatui::Frame<'_>, area: Rect, list
 
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let width = inner.width as usize;
-    // The field, the hint and a blank row above the list; a blank row and
-    // the keys under it.
+    // The field, hint and a blank row above the list; a blank row and the keys
+    // below.
     let hints = hint_rows(&[t!("Type to narrow    Up/Down - Choose    Enter - Open    Esc - Close")], width);
     let rows = (inner.height as usize).saturating_sub(4 + hints.len());
 
@@ -262,7 +259,7 @@ pub(super) fn render_revision_popup(f: &mut ratatui::Frame<'_>, area: Rect, list
     let first = if rows > 0 && list.index >= rows { list.index + 1 - rows } else { 0 };
     for (number, &at) in list.shown.iter().enumerate().skip(first).take(rows) {
         let revision = &list.all[at];
-        // A kind's name on the first of its rows on screen.
+        // A kind's name on its first visible row.
         let opens_kind = number == first || list.all[list.shown[number - 1]].kind != revision.kind;
         let kind = if opens_kind { kind_name(revision.kind) } else { "" };
         let mark = if revision.current { "• " } else { "  " };
@@ -296,9 +293,9 @@ pub(super) fn render_create_popup(f: &mut ratatui::Frame<'_>, area: Rect, is_dir
     clear(f, popup_area);
     f.render_widget(popup_block, popup_area);
 
-    // Padded out to the full width so the highlight reads as an input field.
-    // Paragraph styles the spans rather than the row, so a bare line would
-    // colour only the characters typed so far.
+    // Padded to full width so the highlight reads as an input field. Paragraph
+    // styles spans, not the row, so a bare line would colour only the typed
+    // characters.
     let typed = input.cursor_spans(style_input(), style_input_cursor());
     let width = popup_inner(popup_area).width as usize;
     let typed_width: usize = typed.iter().map(|span| display_width(&span.content)).sum();
@@ -314,7 +311,7 @@ pub(super) fn render_delete_popup(f: &mut ratatui::Frame<'_>, area: Rect, items:
     let count = items.len();
     let popup_area = popup_rect(30, area);
 
-    // Which kind of delete it is, said plainly: one can be undone and the
+    // Which kind of delete it is, stated plainly: one can be undone and the
     // other cannot.
     let title = match (to_trash, count, count == 1 && items[0].1) {
         (true, 1, true) => t!("Move to trash: directory").to_string(),
@@ -357,8 +354,8 @@ pub(super) fn render_delete_popup(f: &mut ratatui::Frame<'_>, area: Rect, items:
     popup_body(f, popup_area, lines);
 }
 
-/// Alt+G: what is chosen, and what git can do with it - or, once D is
-/// pressed, whether to throw its changes away.
+/// Alt+G: the selection, and git's actions for it - or, after D, whether to
+/// discard its changes.
 pub(super) fn render_git_popup(f: &mut ratatui::Frame<'_>, area: Rect, items: &[(PathBuf, bool)], discarding: bool) {
     let popup_area = popup_rect(30, area);
     let popup_block = Block::default()
@@ -383,8 +380,8 @@ pub(super) fn render_git_popup(f: &mut ratatui::Frame<'_>, area: Rect, items: &[
     popup_body(f, popup_area, lines);
 }
 
-/// A file in the way of one being copied or moved: both of them, size and
-/// date, so which to keep can be weighed, and the answers.
+/// A clash during a copy or move: both files' sizes and dates, to weigh which
+/// to keep, and the answers.
 fn render_job_clash(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState, clash: &crate::app::JobClash) {
     let popup_area = popup_rect(40, area);
     let popup_block = Block::default()
@@ -397,15 +394,15 @@ fn render_job_clash(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState
     f.render_widget(popup_block, popup_area);
 
     let folder = clash.dest.parent().map(|parent| printable_name(&parent.to_string_lossy())).unwrap_or_default();
-    // Size and date, and which of the two is the newer - what Overwrite older
-    // goes by.
-    // Rounded as the panels round them, unless that makes two different
-    // sizes read the same - then to the byte, since telling them apart is
-    // what they are shown for.
+    // Size and date, and which is newer - what Overwrite older uses.
+    //
+    // Rounded as the panels round them, unless that makes two different sizes
+    // look equal - then exact to the byte, since telling them apart is the
+    // point.
     let exact = clash.source_size != clash.dest_size && clash.source_size.map(format_size) == clash.dest_size.map(format_size);
     let width = if exact { 15 } else { 9 };
-    // The labels as wide as the wider of them, and "newer" as wide as it
-    // is in the language shown, so the columns line up either way.
+    // Labels padded to the wider one, and "newer" to its width in the current
+    // language, so the columns align either way.
     let (new_label, existing_label, newer_label) = (t!("New"), t!("Existing"), t!("newer"));
     let label_width = display_width(new_label).max(display_width(existing_label));
     let describe = |label: &str, size: Option<u64>, modified: Option<std::time::SystemTime>, other: Option<std::time::SystemTime>| {
@@ -434,17 +431,16 @@ fn render_job_clash(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState
     popup_body(f, popup_area, lines);
 }
 
-/// A bar of `width` cells filled in proportion to `fraction`. Same two glyphs
-/// as the disk meter, both Neutral width - an Ambiguous-width glyph would
-/// measure double under a CJK locale and push the bar out of the popup.
+/// A bar of `width` cells filled by `fraction`. The disk meter's two glyphs,
+/// both Neutral width - an Ambiguous-width glyph would double under a CJK
+/// locale and push the bar out of the popup.
 fn progress_bar(fraction: f64, width: usize) -> String {
     let filled = ((fraction.clamp(0.0, 1.0) * width as f64).round() as usize).min(width);
     "\u{25aa}".repeat(filled) + &"\u{25ab}".repeat(width - filled)
 }
 
-/// How a copy, move or delete is getting on. Held back for a moment after the
-/// job starts, so the many that finish at once never flash a popup on the way
-/// past.
+/// A copy, move or delete's progress. Held back a moment after the job starts,
+/// so the many that finish at once never flash a popup.
 pub(super) fn render_transfer_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState) {
     let Some(job) = &app_state.workers.job else {
         return;
@@ -510,25 +506,24 @@ pub(super) fn render_transfer_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_
 
     let name = shown_name(&job.current);
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
-    // The rows the scene has: all but the name, the share done, the detail
-    // and a blank row about each.
+    // The scene's rows: all but the name, the share done, the detail and a
+    // blank row around each.
     let scene_rows = (inner.height as usize).saturating_sub(7);
 
-    // The counting pass runs before any bytes move, so there is a moment at the
-    // start with nothing to measure against, and a rename has nothing to count.
+    // The counting pass runs before any bytes move, so at first there is
+    // nothing to measure against, and a rename has nothing to count.
     let bar_width = popup_area.width.saturating_sub(14) as usize;
     let bar = match job.fraction() {
         Some(fraction) => format!("{} {:>3.0}%", progress_bar(fraction, bar_width), fraction * 100.0),
         None => t!("Counting...").to_string(),
     };
 
-    // Once F10 has been pressed the offer stays up for the rest of the job, so
-    // there is always something on screen saying how to get out of one that is
-    // not going to finish.
+    // After one F10 the offer stays up for the rest of the job, so the screen
+    // always shows how to escape a job that will not finish.
     let hint = if app_state.quit_armed { t!("Esc - Cancel    F10 again - Quit") } else { t!("Esc - Cancel") };
 
     // A copy moves bytes and a delete removes entries, so each is counted in
-    // what it actually does rather than forcing both into the same figure.
+    // its own unit instead of forcing both into one figure.
     let detail = match (job.kind, job.total) {
         (TransferKind::Delete, Some(total)) if total > 0 => {
             format!("{}    {hint}", tn!(total, "{done} of {total} entry", "{done} of {total} entries", done = job.done, total))
@@ -543,9 +538,8 @@ pub(super) fn render_transfer_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_
         _ => hint.to_string(),
     };
 
-    // One paragraph rather than a widget per line: stacking margins to place
-    // them costs two rows each, which silently leaves nothing to draw in once
-    // the popup is short.
+    // One paragraph, not a widget per line: stacked margins cost two rows each,
+    // silently leaving nothing to draw in once the popup is short.
     let mut lines = vec![Line::from(""), Line::from(Span::styled(name.to_string(), style_title())), Line::from("")];
     if outrun && scene_rows >= SCENE_ROWS {
         let frame = (elapsed.as_millis() / 100) as u64;
@@ -564,9 +558,8 @@ pub(super) fn render_transfer_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_
     f.render_widget(Paragraph::new(lines).alignment(Alignment::Center), inner);
 }
 
-/// An entry a copy, move or delete could not deal with. Shown at once,
-/// whatever the delay on the progress popup: the job is stopped until it is
-/// answered.
+/// An entry a copy, move or delete could not handle. Shown at once, whatever
+/// the progress popup's delay: the job is stopped until answered.
 fn render_job_problem(f: &mut ratatui::Frame<'_>, area: Rect, kind: TransferKind, problem: &crate::app::JobProblem, quit_armed: bool) {
     let title = match kind {
         TransferKind::Copy => t!("Cannot copy"),
@@ -606,7 +599,7 @@ fn render_job_problem(f: &mut ratatui::Frame<'_>, area: Rect, kind: TransferKind
         Line::from(""),
         key_hints(hint),
     ];
-    // What the trash will not take can still be deleted for good, on purpose.
+    // What the trash refuses can still be deliberately deleted for good.
     if kind == TransferKind::Trash {
         lines.push(key_hints(t!("D - Delete permanently")));
     }
@@ -616,8 +609,8 @@ fn render_job_problem(f: &mut ratatui::Frame<'_>, area: Rect, kind: TransferKind
     f.render_widget(Paragraph::new(lines).alignment(Alignment::Center).wrap(ratatui::widgets::Wrap { trim: true }), popup_area.inner(Margin { vertical: 1, horizontal: 2 }));
 }
 
-/// A filesystem without the room for what a copy or move is about to write,
-/// asked about before anything is. Shown at once: the job waits on it.
+/// Not enough room on a filesystem for what a copy or move is about to write,
+/// asked before writing. Shown at once: the job waits on it.
 fn render_job_room(f: &mut ratatui::Frame<'_>, area: Rect, short: &crate::fs_ops::Shortfall, quit_armed: bool) {
     let title = format!(" {} ", t!("Not enough room"));
     let popup_area = popup_rect(30, area);
@@ -642,11 +635,11 @@ fn render_job_room(f: &mut ratatui::Frame<'_>, area: Rect, short: &crate::fs_ops
     f.render_widget(Paragraph::new(lines).alignment(Alignment::Center).wrap(ratatui::widgets::Wrap { trim: true }), popup_area.inner(Margin { vertical: 1, horizontal: 2 }));
 }
 
-/// A file larger than where it goes takes in one, asked about before
-/// anything is written: split it into pieces that fit, or leave it.
+/// A file too large for its destination's file size limit, asked before
+/// writing: split it into fitting pieces, or skip it.
 fn render_job_too_big(f: &mut ratatui::Frame<'_>, area: Rect, too_big: &crate::app::TooBig, quit_armed: bool) {
     let title = format!(" {} ", t!("Too big for one file"));
-    // Taller than the room question: the path it names often wraps.
+    // Taller than the room question: its path often wraps.
     let popup_area = popup_rect(45, area);
     let popup_block = Block::default()
         .title(Line::from(Span::styled(title, style_title())).centered())
@@ -672,9 +665,9 @@ fn render_job_too_big(f: &mut ratatui::Frame<'_>, area: Rect, too_big: &crate::a
     f.render_widget(Paragraph::new(lines).alignment(Alignment::Center).wrap(ratatui::widgets::Wrap { trim: true }), popup_area.inner(Margin { vertical: 1, horizontal: 2 }));
 }
 
-/// Asks before a save writes over what something else has written since the
-/// editor read the file: the file as it was then and as it is now, and the
-/// answers. A file that has gone is said to have, and cannot be reloaded.
+/// Asks before a save overwrites what another program wrote since the editor
+/// read the file: the file as it was and as it is now, and the answers. A
+/// deleted file is reported as such, and cannot be reloaded.
 pub(super) fn render_disk_changed_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState, opened: Option<crate::app::DiskStamp>, now: Option<crate::app::DiskStamp>) {
     let popup_area = popup_rect(40, area);
     let popup_block = Block::default()
@@ -714,7 +707,7 @@ pub(super) fn render_disk_changed_popup(f: &mut ratatui::Frame<'_>, area: Rect, 
     popup_body(f, popup_area, lines);
 }
 
-/// Alt+F7: where the search starts, the fields, and what goes in them.
+/// Alt+F7: the search's start, the fields, and their contents.
 pub(super) fn render_find_files_form(f: &mut ratatui::Frame<'_>, area: Rect, start: &Path, form: &crate::app::FindForm) {
     let popup_area = popup_rect(45, area);
     let popup_block = Block::default()
@@ -728,11 +721,11 @@ pub(super) fn render_find_files_form(f: &mut ratatui::Frame<'_>, area: Rect, sta
     let width = popup_inner(popup_area).width as usize;
     let labels = crate::app::find_fields();
     let (in_label, regex_label) = (t!("In"), t!("Regex"));
-    // As wide as the widest label, in whichever language, and a gap.
+    // As wide as the widest label in any language, plus a gap.
     let label_width = labels.iter().chain([&in_label, &regex_label]).map(|label| display_width(label)).max().unwrap_or(0) + 2;
     let label = |label: &str| format!("{label}{}", " ".repeat(label_width.saturating_sub(display_width(label))));
-    // The field the keys go to has the cursor in it and a bar behind it; the
-    // other shows what it holds.
+    // The focused field has the cursor and a bar behind it; the others show
+    // their content.
     let field = |name: &str, input: &TextInput, focused: bool| {
         let room = width.saturating_sub(label_width);
         let mut spans = vec![Span::styled(label(name), style_columns())];
@@ -743,8 +736,8 @@ pub(super) fn render_find_files_form(f: &mut ratatui::Frame<'_>, area: Rect, sta
         };
         let typed_width: usize = typed.iter().map(|span| display_width(&span.content)).sum();
         spans.extend(typed);
-        // The bar is the field's alone; the label beside it keeps its colour
-        // on the background it was picked for.
+        // The bar belongs to the field; the label beside it keeps its colour on
+        // its intended background.
         let padding = " ".repeat(room.saturating_sub(typed_width));
         spans.push(if focused { Span::styled(padding, style_input()) } else { Span::raw(padding) });
         Line::from(spans)
@@ -753,7 +746,7 @@ pub(super) fn render_find_files_form(f: &mut ratatui::Frame<'_>, area: Rect, sta
         f,
         popup_area,
         vec![
-            // Padded out like the fields, so the labels line up.
+            // Padded like the fields, so labels align.
             Line::from(Span::styled(
                 format!("{}{:<room$}", label(in_label), tail_of(&start.to_string_lossy(), width.saturating_sub(label_width)), room = width.saturating_sub(label_width)),
                 style_file(),
@@ -776,9 +769,9 @@ pub(super) fn render_find_files_form(f: &mut ratatui::Frame<'_>, area: Rect, sta
     );
 }
 
-/// The Find files results: how the search is getting on, and what it has
-/// found, shown from where it started, with the cursor on one. The number of
-/// results that fit, for PageUp and PageDown.
+/// The Find files results: the search's progress and its results, relative to
+/// its start, with the cursor on one. Returns how many results fit, for PageUp
+/// and PageDown.
 pub(super) fn render_find_files_results(f: &mut ratatui::Frame<'_>, area: Rect, search: &crate::app::Search) -> usize {
     let popup_area = popup_rect(80, area);
     let title = format!(" {} {} ", t!("Find:"), printable_name(&search.label));
@@ -792,7 +785,7 @@ pub(super) fn render_find_files_results(f: &mut ratatui::Frame<'_>, area: Rect, 
 
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let width = inner.width as usize;
-    // A row for how it is going, one blank under it, and one for the keys.
+    // A status row, a blank below it, and one for the keys.
     let hint = if search.done {
         t!("Enter - Go to    F - Feed to panel    Esc - Close")
     } else {
@@ -816,9 +809,9 @@ pub(super) fn render_find_files_results(f: &mut ratatui::Frame<'_>, area: Rect, 
     };
 
     let mut lines = vec![Line::from(Span::styled(status, style_title())), Line::from("")];
-    // The scroll is kept where the cursor last pushed it, unless the list has
-    // since grown taller and could show more - and the cursor is always on
-    // it, however the terminal was resized.
+    // The scroll stays where the cursor last pushed it, unless the list has
+    // since grown and can show more - and the cursor always stays visible,
+    // however the terminal resized.
     let mut first = search.scroll.min(found.saturating_sub(rows)).min(search.cursor);
     if rows > 0 && search.cursor >= first + rows {
         first = search.cursor + 1 - rows;
@@ -826,7 +819,7 @@ pub(super) fn render_find_files_results(f: &mut ratatui::Frame<'_>, area: Rect, 
     for (index, (path, is_dir)) in search.results.iter().enumerate().skip(first).take(rows) {
         let shown = path.strip_prefix(&search.start).unwrap_or(path).to_string_lossy().into_owned();
         let shown = if *is_dir { format!("{shown}{}", std::path::MAIN_SEPARATOR) } else { shown };
-        // Shortened from the front, which keeps the name.
+        // Shortened from the front, keeping the name.
         let text = tail_of(&shown, width);
         let pad = " ".repeat(width.saturating_sub(display_width(&text)));
         let style = match (index == search.cursor, *is_dir) {
@@ -844,9 +837,8 @@ pub(super) fn render_find_files_results(f: &mut ratatui::Frame<'_>, area: Rect, 
     rows
 }
 
-/// Alt+A: a field for each thing to change, the one being typed into barred
-/// as Find files' are. With one entry, the mode as it would come out is
-/// written beside its field.
+/// Alt+A: a field per attribute, the focused one barred as in Find files. With
+/// one entry, the resulting mode is shown beside its field.
 pub(super) fn render_attributes_popup(f: &mut ratatui::Frame<'_>, area: Rect, form: &AttributesForm) -> Vec<(Rect, u16)> {
     let popup_area = popup_rect(50, area);
     let popup_block = Block::default()
@@ -859,7 +851,7 @@ pub(super) fn render_attributes_popup(f: &mut ratatui::Frame<'_>, area: Rect, fo
 
     let width = popup_inner(popup_area).width as usize;
     const LABEL: usize = 10;
-    // Room kept after the mode for what it comes to.
+    // Room kept after the mode for its result.
     const BECOMES: usize = 12;
     let what = match form.items.as_slice() {
         [(path, false)] => t!("File \"{name}\"", name = shown_name(path)),
@@ -899,8 +891,8 @@ pub(super) fn render_attributes_popup(f: &mut ratatui::Frame<'_>, area: Rect, fo
         lines.push(Line::from(Span::styled(t!("Mode as 755 or u+x,go-w; owner and group by name or number"), style_columns())));
     }
     lines.push(key_hints(t!("Tab - Next field    Enter - Apply    Esc - Cancel")));
-    // Each field's row, for a click: the lines are as wide as the body, so
-    // the text starts just after the label.
+    // Each field's row, for clicks: lines span the body, so the text starts
+    // right after the label.
     let inner = popup_inner(popup_area);
     let starts = popup_body(f, popup_area, lines);
     starts[1..=form.fields.len()].iter().flatten().map(|&y| (Rect::new(inner.x, y, inner.width, 1), inner.x + LABEL as u16)).collect()
@@ -916,9 +908,9 @@ fn mode_preview(_mode: u32) -> String {
     String::new()
 }
 
-/// Ctrl+D: the bookmarks, numbered for 1 to 9, the active panel's
-/// directory marked when it is one of them. Each is shortened from the front,
-/// keeping the end of it, which tells them apart.
+/// Ctrl+D: the bookmarks, numbered for 1 to 9, the active panel's directory
+/// marked if listed. Each is shortened from the front, keeping the end that
+/// tells them apart.
 pub(super) fn render_bookmarks_popup(f: &mut ratatui::Frame<'_>, area: Rect, list: &[PathBuf], index: usize, here: &Path) {
     let popup_area = popup_rect(60, area);
     let popup_block = Block::default()
@@ -931,7 +923,7 @@ pub(super) fn render_bookmarks_popup(f: &mut ratatui::Frame<'_>, area: Rect, lis
 
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let width = inner.width as usize;
-    // One blank row and two of keys under the list.
+    // A blank row and two key rows below the list.
     let hints = hint_rows(&[t!("Enter/1-9 - Go    A/Ins - Add here    D/Del - Remove"), t!("Shift+Up/Down - Move    Esc - Close")], width);
     let rows = (inner.height as usize).saturating_sub(1 + hints.len());
 
@@ -957,9 +949,9 @@ pub(super) fn render_bookmarks_popup(f: &mut ratatui::Frame<'_>, area: Rect, lis
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// Alt+Shift+B: the mixtapes, numbered for 1 to 9, each with how much is on
-/// it, the one playing marked. A name being typed is typed where the tape's
-/// name is - or, for a new one, in a row of its own after the highlight.
+/// Alt+Shift+B: the mixtapes, numbered for 1 to 9, each with its size, the
+/// playing one marked. A name being typed appears in place of the tape's name -
+/// or, for a new one, on its own row after the highlight.
 pub(super) fn render_mixtapes_popup(f: &mut ratatui::Frame<'_>, area: Rect, tapes: &crate::options::Mixtapes, list: &crate::app::MixtapeList) {
     let popup_area = popup_rect(60, area);
     let popup_block = Block::default()
@@ -972,9 +964,9 @@ pub(super) fn render_mixtapes_popup(f: &mut ratatui::Frame<'_>, area: Rect, tape
 
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let width = inner.width as usize;
-    // One blank row and two of keys under the list.
-    // Naming one, the keys of the name, and a row kept as the list's keys
-    // would take it, so the list does not jump.
+    // A blank row and two key rows below the list. While naming, the name's
+    // keys, with a row reserved as the list's keys would need, so the list does
+    // not jump.
     let mut hints = if list.naming.is_some() {
         hint_rows(&[t!("Enter - OK    Esc - Cancel")], width)
     } else {
@@ -985,7 +977,7 @@ pub(super) fn render_mixtapes_popup(f: &mut ratatui::Frame<'_>, area: Rect, tape
     }
     let rows = (inner.height as usize).saturating_sub(1 + hints.len());
 
-    // The rows as listed, a new tape being named among them.
+    // The rows as listed, including a new tape being named.
     let new_at = list.naming.as_ref().filter(|naming| !naming.renaming).map(|_| if tapes.tapes.is_empty() { 0 } else { list.index + 1 });
     let mut entries: Vec<Option<usize>> = (0..tapes.tapes.len()).map(Some).collect();
     if let Some(at) = new_at {
@@ -1025,8 +1017,8 @@ pub(super) fn render_mixtapes_popup(f: &mut ratatui::Frame<'_>, area: Rect, tape
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// Alt+M: the user's commands, each with what it runs beside it, numbered as
-/// the bookmarks are - laid out as they are, too.
+/// Alt+M: the user's commands, each with what it runs, numbered and laid out
+/// like the bookmarks.
 pub(super) fn render_user_menu_popup(f: &mut ratatui::Frame<'_>, area: Rect, menu: &crate::app::UserMenu) {
     let popup_area = popup_rect(60, area);
     let popup_block = Block::default()
@@ -1039,7 +1031,7 @@ pub(super) fn render_user_menu_popup(f: &mut ratatui::Frame<'_>, area: Rect, men
 
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let width = inner.width as usize;
-    // One blank row and one of keys under the list.
+    // A blank row and one key row below the list.
     let hints = hint_rows(&[t!("Enter/1-9 - Run    E - Edit the menu    Esc - Close")], width);
     let rows = (inner.height as usize).saturating_sub(1 + hints.len());
 
@@ -1050,7 +1042,7 @@ pub(super) fn render_user_menu_popup(f: &mut ratatui::Frame<'_>, area: Rect, men
             lines.push(Line::from(Span::styled(tail_of(&from_home(file), width), style_dir())));
         }
     }
-    // The labels in a column as wide as the longest, the commands after.
+    // Labels in a column as wide as the longest, commands after.
     let label_width = menu.entries.iter().map(|entry| display_width(&printable_name(&entry.label))).max().unwrap_or(0).min(width / 2);
     let first = if rows > 0 && menu.index >= rows { menu.index + 1 - rows } else { 0 };
     for (number, entry) in menu.entries.iter().enumerate().skip(first).take(rows) {
@@ -1075,8 +1067,8 @@ pub(super) fn render_user_menu_popup(f: &mut ratatui::Frame<'_>, area: Rect, men
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// Alt+O: the programs the file can be opened with, named in a column with
-/// what each runs beside it - laid out as the user menu is.
+/// Alt+O: the programs that can open the file, named in a column with what each
+/// runs - laid out like the user menu.
 pub(super) fn render_open_with_popup(f: &mut ratatui::Frame<'_>, area: Rect, menu: &crate::app::OpenWith) {
     let popup_area = popup_rect(60, area);
     let name = menu.path.file_name().map(|name| printable_name(&name.to_string_lossy())).unwrap_or_default();
@@ -1120,10 +1112,9 @@ pub(super) fn render_open_with_popup(f: &mut ratatui::Frame<'_>, area: Rect, men
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// F2 with a selection: the pattern, find and replace and case, and under
-/// them every old name beside its new one, with what is wrong with any that
-/// cannot be had. The table's rows are kept for Page Up and Page Down.
-/// Returns the rows the table had room for, and its scroll kept to them.
+/// F2 with a selection: the pattern, find and replace and case, and below them
+/// every old name beside its new one, with what blocks any that cannot be done.
+/// Returns how many table rows fit, for paging, and the scroll clamped to them.
 pub(super) fn render_multi_rename_popup(f: &mut ratatui::Frame<'_>, area: Rect, rename: &crate::app::MultiRename) -> (usize, usize) {
     let popup_area = popup_rect(80, area);
     let count = rename.entries.len();
@@ -1210,15 +1201,13 @@ pub(super) fn render_multi_rename_popup(f: &mut ratatui::Frame<'_>, area: Rect, 
     (room, scroll)
 }
 
-/// Alt+S: the plan. Each entry that differs by its path from both
-/// directories, what each side has of it - its size and age - and between
-/// them what is to happen: copied one way or the other, deleted from the
-/// side that has it, or left. The newer side of two files is the brighter.
-/// Returns the rows the list had room for, and its scroll kept to them and to
-/// the cursor.
+/// Alt+S: the plan. Each differing entry by relative path, each side's size and
+/// age, and between them the action: copied either way, deleted from the side
+/// that has it, or left. The newer of two files is brighter. Returns how many
+/// rows fit, and the scroll clamped to them and the cursor.
 pub(super) fn render_sync_popup(f: &mut ratatui::Frame<'_>, area: Rect, plan: &crate::app::SyncPlan, date_format: crate::options::DateFormat) -> (usize, usize) {
     use crate::app::SyncAction;
-    // As wide as the panels: a path and both sides' sizes and ages to fit.
+    // As wide as the panels: a path plus both sides' sizes and ages.
     let panels = screen_layout(area)[2];
     let popup_area = centered(panels, (panels.width as usize).saturating_sub(4).max(1), popup_rect(80, area).height as usize);
     let popup_block = Block::default()
@@ -1256,7 +1245,7 @@ pub(super) fn render_sync_popup(f: &mut ratatui::Frame<'_>, area: Rect, plan: &c
 
     // Each side: its size and age, in the panels' date format.
     let now = std::time::SystemTime::now();
-    // The ages go when the path would be left too little room.
+    // Ages drop when the path would be left too little room.
     let dated = width >= 2 * (9 + 1 + 16) + 7 + 16;
     let side_width = if dated { 9 + 1 + 16 } else { 9 };
     let path_width = width.saturating_sub(2 * side_width + 7);
@@ -1336,7 +1325,7 @@ pub(super) fn render_sync_popup(f: &mut ratatui::Frame<'_>, area: Rect, plan: &c
     (room, scroll)
 }
 
-/// `text` no wider than `room` columns, cut from the end with an ellipsis.
+/// `text` at most `room` columns, cut from the end with an ellipsis.
 pub(super) fn cut_to(text: &str, room: usize) -> String {
     if display_width(text) <= room {
         return text.to_string();
@@ -1355,7 +1344,7 @@ pub(super) fn cut_to(text: &str, room: usize) -> String {
     kept
 }
 
-/// A directory with home as ~, as Ctrl+L reads it back.
+/// A directory with home as ~, as Ctrl+L parses it.
 fn from_home(path: &Path) -> String {
     let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| !home.as_os_str().is_empty());
     match home.as_ref().and_then(|home| path.strip_prefix(home).ok()) {
@@ -1365,9 +1354,8 @@ fn from_home(path: &Path) -> String {
     }
 }
 
-/// Alt+Down: the directories visited, newest first, under the words that
-/// narrow them, the active panel's own marked - laid out as the bookmarks
-/// are.
+/// Alt+Down: visited directories, newest first, under the narrowing words, the
+/// active panel's own marked - laid out like the bookmarks.
 pub(super) fn render_history_popup(f: &mut ratatui::Frame<'_>, area: Rect, list: &crate::app::HistoryList, here: &Path) {
     let popup_area = popup_rect(60, area);
     let popup_block = Block::default()
@@ -1380,8 +1368,7 @@ pub(super) fn render_history_popup(f: &mut ratatui::Frame<'_>, area: Rect, list:
 
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let width = inner.width as usize;
-    // The field and a blank row above the list; a blank row and the keys
-    // under it.
+    // The field and a blank row above the list; a blank row and the keys below.
     let hints = hint_rows(&[t!("Type to narrow    Up/Down - Choose    Enter - Go    Esc - Close")], width);
     let rows = (inner.height as usize).saturating_sub(3 + hints.len());
 
@@ -1412,8 +1399,8 @@ pub(super) fn render_history_popup(f: &mut ratatui::Frame<'_>, area: Rect, list:
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// Ctrl+P: the field, and under it every command it lets through,
-/// each as F1 says it - its keys in F1's colour - the one chosen lit.
+/// Ctrl+P: the field, and below it every matching command as F1 words it - its
+/// keys in F1's colour - the chosen one lit.
 pub(super) fn render_palette_popup(f: &mut ratatui::Frame<'_>, area: Rect, view: &crate::app::PaletteView) {
     let popup_area = popup_rect(60, area);
     let popup_block = Block::default()
@@ -1426,8 +1413,7 @@ pub(super) fn render_palette_popup(f: &mut ratatui::Frame<'_>, area: Rect, view:
 
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let width = inner.width as usize;
-    // The field and a blank row above the list; a blank row and the keys
-    // under it.
+    // The field and a blank row above the list; a blank row and the keys below.
     let hints = hint_rows(&[t!("Type to narrow    Up/Down - Choose    Enter - Run    Esc - Close")], width);
     let rows = (inner.height as usize).saturating_sub(3 + hints.len());
 
@@ -1447,7 +1433,8 @@ pub(super) fn render_palette_popup(f: &mut ratatui::Frame<'_>, area: Rect, view:
     for (number, command) in view.shown().enumerate().skip(first).take(rows) {
         let chosen = number == view.index;
         let lit = |style: Style| if chosen { style.bg(palette().selected_background) } else { style };
-        // As F1 sets a key's line in, so its keys are told apart the same.
+        // Indented as F1 indents a key line, so keys are picked out the same
+        // way.
         let text = format!("   {}", tail_of(command.text, width.saturating_sub(2)));
         let mut spans: Vec<Span> = Vec::new();
         for (run, is_key) in super::help::key_runs(&text) {
@@ -1465,12 +1452,11 @@ pub(super) fn render_palette_popup(f: &mut ratatui::Frame<'_>, area: Rect, view:
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// The branches of the repository a panel is in, the one checked out marked,
-/// to change to another. Gives back each row drawn and the branch on it, for
-/// a click to find.
+/// A panel's repository branches, the checked-out one marked, to switch.
+/// Returns each drawn row and its branch, for clicks.
 pub(super) fn render_branches_popup(f: &mut ratatui::Frame<'_>, area: Rect, list: &BranchList) -> Vec<(Rect, usize)> {
-    // As tall as the list, up to what the bookmarks have: the border, a row
-    // of margin above and below, and the blank row and the keys under it.
+    // As tall as the list, up to the bookmarks' height: the border, a margin
+    // row above and below, and the blank row and keys below.
     let most = popup_rect(60, area);
     let popup_area = centered(most, most.width as usize, list.names.len() + 6);
     let title = format!(" {} {} ", t!("Branches:"), shown_name(&list.dir));
@@ -1484,7 +1470,7 @@ pub(super) fn render_branches_popup(f: &mut ratatui::Frame<'_>, area: Rect, list
 
     let inner = popup_area.inner(Margin { vertical: 1, horizontal: 2 });
     let width = inner.width as usize;
-    // One blank row and one of keys under the list.
+    // A blank row and one key row below the list.
     let hints = hint_rows(&[t!("Enter/Click - Switch    Esc - Close")], width);
     let rows = (inner.height as usize).saturating_sub(1 + hints.len());
     let first = if rows > 0 && list.index >= rows { list.index + 1 - rows } else { 0 };
@@ -1507,16 +1493,12 @@ pub(super) fn render_branches_popup(f: &mut ratatui::Frame<'_>, area: Rect, list
     hits
 }
 
-/// The copy or move dialog: what is going, and a field for where to, opened
-/// on the other panel - the file's path there for a single file, the
-/// directory for anything else. `is_copy` = true for F5 copy, false for F6
-/// move.
-/// What a destination is asked for, each said whole: a sentence put
-/// together from a verb and a preposition reads right in English alone.
+/// How a destination is asked for, each sentence written whole: one built from
+/// a verb and a preposition only reads right in English.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Destination {
     Copy,
-    /// The first of a file's pieces, all of them joined back into it.
+    /// The first of a file's pieces, joining them all back into it.
     Join,
     Move,
     Symlink,
@@ -1549,7 +1531,7 @@ impl Destination {
         }
     }
 
-    /// What goes, and where to: one by its name, more by how many.
+    /// What goes, and where: one by name, several by count.
     fn source(self, count: usize, name: &str, names: &str) -> String {
         use Destination::*;
         match (self, count) {
@@ -1581,8 +1563,8 @@ impl Destination {
     }
 }
 
-/// F5, F6 and Ctrl+Shift+F5: what is chosen, and where it is to go, typed.
-/// `also` is a key the dialog answers beyond Enter and Esc.
+/// F5, F6 and Ctrl+Shift+F5: the selection, and a field for its destination.
+/// `also` is a key the dialog answers besides Enter and Esc.
 pub(super) fn render_destination_popup(f: &mut ratatui::Frame<'_>, area: Rect, sources: &[(PathBuf, bool)], kind: Destination, input: &TextInput, also: Option<&str>) {
     let popup_area = popup_rect(35, area);
     let count = sources.len();
@@ -1602,9 +1584,9 @@ pub(super) fn render_destination_popup(f: &mut ratatui::Frame<'_>, area: Rect, s
     let names: Vec<String> = sources.iter().map(|(source, _)| shown_name(source)).collect();
     let source_msg = kind.source(count, &name, &names.join(", "));
 
-    // The destination, the width of the popup, scrolling to keep the cursor
-    // in view on a path longer than that. Padded out to the full width so the
-    // highlight reads as an input field.
+    // The destination, popup-wide, scrolling to keep the cursor visible on a
+    // longer path. Padded to full width so the highlight reads as an input
+    // field.
     let width = popup_inner(popup_area).width as usize;
     let typed = input.cursor_spans_within(width, style_input(), style_input_cursor());
     let typed_width: usize = typed.iter().map(|span| display_width(&span.content)).sum();
@@ -1623,9 +1605,9 @@ pub(super) fn render_destination_popup(f: &mut ratatui::Frame<'_>, area: Rect, s
     );
 }
 
-/// Alt+P: what is packed and the archive's name, as a copy's destination
-/// is asked for, and under it how hard it is packed, one archive for each,
-/// and whether what went in is then deleted.
+/// Alt+P: what is packed and the archive's name, asked like a copy's
+/// destination, and below it the compression level, one-for-each, and whether
+/// the sources are then deleted.
 pub(super) fn render_pack_popup(f: &mut ratatui::Frame<'_>, area: Rect, form: &crate::app::PackForm) {
     use crate::app::{PACK_AGAIN_ROW, PACK_LEAVE_OUT_ROW, PACK_LEVEL_ROW, PACK_MOVE_ROW, PACK_NAME_ROW, PACK_PASSWORD_ROW, PACK_SEPARATE_ROW};
     use crate::fs_ops::{PackFormat, PackLevel};
@@ -1658,7 +1640,7 @@ pub(super) fn render_pack_popup(f: &mut ratatui::Frame<'_>, area: Rect, form: &c
         Line::from(Span::styled(format!("{:<width$}", tail_of(&form.input.text, width)), style_file()))
     };
 
-    // An option, the row the keys go to drawn as the field is.
+    // An option, its row drawn like a field when focused.
     let row = |text: String, focus: usize, dim: bool| {
         let text = format!("{:<width$}", tail_of(&text, width));
         let style = if form.focus == focus {
@@ -1676,14 +1658,13 @@ pub(super) fn render_pack_popup(f: &mut ratatui::Frame<'_>, area: Rect, form: &c
         PackLevel::Normal => tc!("compression", "Normal"),
         PackLevel::Best => tc!("compression", "Best"),
     };
-    // A plain tar has no level: shown faded, as what it would be. Nor has
-    // a tar a password.
+    // A plain tar has no level: shown faded, as it would be. Nor does a tar
+    // take a password.
     let format = PackFormat::of(std::path::Path::new(&form.input.text));
     let compresses = format.is_none_or(PackFormat::has_levels);
     let lockable = format.is_none_or(|format| matches!(format, PackFormat::Zip | PackFormat::SevenZ));
 
-    // A field under its label, the labels the same width; a password's
-    // characters drawn as dots.
+    // A field under its label, labels equally wide; a password shown as dots.
     let labels = [t!("Leave out"), t!("Password"), t!("Again")];
     let label_width = labels.iter().map(|label| display_width(label)).max().unwrap_or(0) + 2;
     let room = width.saturating_sub(label_width);
@@ -1720,8 +1701,8 @@ pub(super) fn render_pack_popup(f: &mut ratatui::Frame<'_>, area: Rect, form: &c
     );
 }
 
-/// Alt+L: what is locked or opened, the directory it goes in, and the
-/// password - twice to lock - its characters drawn as dots.
+/// Alt+L: what is locked or unlocked, the destination directory, and the
+/// password - twice to lock - shown as dots.
 pub(super) fn render_lock_popup(f: &mut ratatui::Frame<'_>, area: Rect, form: &crate::app::LockForm) {
     use crate::app::{LOCK_AGAIN_ROW, LOCK_INTO_ROW, LOCK_PASSWORD_ROW};
     let popup_area = popup_rect(50, area);
@@ -1771,8 +1752,8 @@ pub(super) fn render_lock_popup(f: &mut ratatui::Frame<'_>, area: Rect, form: &c
     popup_body(f, popup_area, lines);
 }
 
-/// The password an encrypted archive is opened with, asked for as it is
-/// gone into or read; the one before said to be wrong when it was.
+/// An encrypted archive's password, asked when entering or reading it; the
+/// previous one reported wrong when it was.
 pub(super) fn render_password_popup(f: &mut ratatui::Frame<'_>, area: Rect, archive: &std::path::Path, input: &TextInput, wrong: bool) {
     let popup_area = popup_rect(30, area);
     let title = format!(" {} ", t!("Password"));
@@ -1809,8 +1790,8 @@ pub(super) fn render_large_file_popup(f: &mut ratatui::Frame<'_>, area: Rect, la
     clear(f, popup_area);
     f.render_widget(popup_block, popup_area);
 
-    // A picture is named by its dimensions as well: the figure beside them is
-    // what it unpacks to, which says nothing about the size of the file itself.
+    // A picture also shows its dimensions: the figure beside them is its
+    // decoded size, which says nothing of the file's size.
     let size = format_size(large.size);
     let message = match (large.dimensions, large.is_edit) {
         (Some((width, height)), true) => t!("Edit \"{name}\" ({width}x{height}, {size})?", name, width, height, size),
@@ -1844,13 +1825,13 @@ pub(super) fn render_editor_save_popup(f: &mut ratatui::Frame<'_>, area: Rect) {
     popup_body(f, popup_area, vec![Line::from(Span::styled(t!("Save changes before closing?"), style_title())), key_hints(t!("Y - Save    N - Discard    Esc - Cancel"))]);
 }
 
-/// How much of the screen's width every popup takes, as a percentage: one
-/// width for all of them, so going from one to the next does not jump about.
+/// Every popup's share of the screen width, in percent: one width for all, so
+/// moving between them does not jump.
 pub(super) const POPUP_WIDTH: u16 = 60;
 
 /// A popup `percent_y` of the screen's height and POPUP_WIDTH of its width,
-/// centred over the panels and no taller than they are, so the bars above and
-/// below always show. What does not fit wraps, shortens or scrolls inside it.
+/// centred over the panels and no taller, so the bars above and below always
+/// show. Overflow wraps, shortens or scrolls inside it.
 pub(super) fn popup_rect(percent_y: u16, area: Rect) -> Rect {
     let panels = screen_layout(area)[2];
     let width = area.width as usize * POPUP_WIDTH as usize / 100;

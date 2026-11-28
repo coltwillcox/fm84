@@ -1,8 +1,8 @@
 use super::*;
 use crate::archive::fixtures::{Put, scratch, sevenz, tar, zip};
 
-/// Answers every file in the way, and every failure, the same way, counts
-/// the bytes, and can stop after so many files.
+/// Answers every clash and failure the same way, counts bytes, and can stop
+/// after a number of files.
 struct Asking {
     clash: Clash,
     reply: Reply,
@@ -52,8 +52,8 @@ impl Progress for Asking {
     }
 }
 
-/// A directory comes out whole, in both kinds, with its files' contents and
-/// times, and the bar counts every byte.
+/// A directory extracts whole, from both kinds, with contents and times, and
+/// the bar counts every byte.
 #[test]
 fn a_directory_comes_out_whole() {
     let dir = scratch("extract-tree");
@@ -96,8 +96,8 @@ fn a_directory_comes_out_whole() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file in the way is asked about: kept, it stays as it was; replaced, it
-/// takes the archive's.
+/// A file in the way is asked about: kept, it stays; replaced, it takes the
+/// archive's content.
 #[test]
 fn a_file_in_the_way_is_asked_about() {
     let dir = scratch("extract-clash");
@@ -124,8 +124,8 @@ fn a_file_in_the_way_is_asked_about() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A link comes out as a link, in both kinds, pointing where it pointed -
-/// never followed, nothing written through it.
+/// A link extracts as a link, from both kinds, with its target - never
+/// followed or written through.
 #[cfg(unix)]
 #[test]
 fn a_link_comes_out_as_a_link() {
@@ -149,7 +149,7 @@ fn a_link_comes_out_as_a_link() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Cancelled partway, what was out stays and nothing half-written is left.
+/// Cancelled partway: what is out stays, and nothing half-written is left.
 #[test]
 fn a_cancel_stops_between_files() {
     let dir = scratch("extract-cancel");
@@ -167,7 +167,7 @@ fn a_cancel_stops_between_files() {
 }
 
 /// A file that cannot be written is asked about; skipped, the rest still
-/// comes out.
+/// extracts.
 #[test]
 fn a_failure_is_asked_about_and_can_be_skipped() {
     let dir = scratch("extract-fail");
@@ -175,7 +175,7 @@ fn a_failure_is_asked_about_and_can_be_skipped() {
     tar(&archive, &[(b"blocked/inner.txt", Put::File(b"x")), (b"fine.txt", Put::File(b"ok"))]);
     let out = dir.join("out");
     fs::create_dir_all(&out).unwrap();
-    // A file where the directory has to go.
+    // A file where the directory must go.
     fs::write(out.join("blocked"), "in the way").unwrap();
     let mut asking = Asking::new(Clash::Replace, Reply::Skip);
     let items = [(PathBuf::from("blocked"), out.join("blocked")), (PathBuf::from("fine.txt"), out.join("fine.txt"))];

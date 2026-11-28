@@ -1,5 +1,4 @@
-//! The filesystem: listing directories, the mounts they sit on, and the
-//! operations that change them.
+//! The filesystem: listings, mounts, and the operations that change them.
 
 use crate::app::Item;
 use crate::constants::COPY_CHUNK;

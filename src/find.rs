@@ -1,21 +1,20 @@
-//! Finding text in the viewer and the editor. Both hold their text as lines
-//! and place things by (line, character column), so the search works in those
-//! terms and leaves turning a match into a selection, a cursor or a scroll to
-//! each of them.
+//! Text search in the viewer and editor. Both store lines and use (line,
+//! character column) positions, so the search does too, leaving each to turn a
+//! match into a selection, cursor or scroll.
 
-/// What Ctrl+F looks for. Smart case, as in less and vim: a term written all
-/// in lower case matches either case, and one with a capital in it matches
-/// exactly - "readme" finds README, "README" finds only that.
+/// What Ctrl+F looks for. Smart case, as in less and vim: an all-lower-case
+/// term matches either case, one with a capital matches exactly - "readme"
+/// finds README, "README" only that.
 pub struct Needle {
     chars: Vec<char>,
     fold: bool,
-    /// Looked for as a regular expression, smart case too.
+    /// A regular expression, smart case too.
     regex: Option<regex::Regex>,
 }
 
-/// Whether a term has a capital in it, which makes a search exact. In a
-/// regular expression, the letter after a backslash is not one: `\S` and
-/// `\W` are classes.
+/// Whether a term has a capital, which makes a search exact. In a regular
+/// expression, a letter after a backslash does not count: `\S` and `\W` are
+/// classes.
 pub fn has_capital(term: &str, regex: bool) -> bool {
     let mut escaped = false;
     term.chars().any(|c| {
@@ -26,8 +25,8 @@ pub fn has_capital(term: &str, regex: bool) -> bool {
 }
 
 impl Needle {
-    /// `term` as text, or as a regular expression - an error, in its own
-    /// words, for one that is not. None for an empty term.
+    /// `term` as text or a regular expression - or an error, in the regex's
+    /// words, for an invalid one. None for an empty term.
     pub fn with(term: &str, regex: bool) -> Result<Option<Self>, String> {
         if !regex || term.is_empty() {
             return Ok(Self::new(term));
@@ -43,11 +42,10 @@ impl Needle {
         }))
     }
 
-    /// What replaces the match starting `column` characters along `line`:
-    /// `with` as it is, or for a regular expression with `$1`, `${name}`
-    /// and the like filled in from it. Matched again in the line, not in
-    /// the text matched alone: `\B` or `\b` at its edges looks at what is
-    /// either side.
+    /// The replacement for the match starting `column` characters into `line`:
+    /// `with` as is, or for a regular expression with `$1`, `${name}` and so on
+    /// filled in. Matched again within the line, not the match alone, so `\B`
+    /// or `\b` at its edges see the neighbours.
     pub fn expand(&self, line: &str, column: usize, with: &str) -> String {
         let at = line.char_indices().nth(column).map_or(line.len(), |(byte, _)| byte);
         match &self.regex {
@@ -73,18 +71,17 @@ impl Needle {
         Some(Needle { chars, fold, regex: None })
     }
 
-    /// How many characters it is.
+    /// Its length in characters.
     pub fn len(&self) -> usize {
         self.chars.len()
     }
 
-    /// Every match in `line`, as character ranges, left to right and not
-    /// overlapping - so "aa" in "aaaa" is found twice, as an editor would.
+    /// Every match in `line`, as character ranges, left to right without
+    /// overlap - so "aa" in "aaaa" is found twice, as in an editor.
     pub fn find_all(&self, line: &str) -> Vec<(usize, usize)> {
         if let Some(regex) = &self.regex {
-            // Byte offsets as characters, counted on as the matches go. One
-            // that matches nothing at all - `x*` between two letters - is no
-            // match to select or to step to.
+            // Byte offsets as characters, counted as matches go. An empty match -
+            // `x*` between two letters - is nothing to select or step to.
             let (mut chars, mut bytes) = (0, 0);
             let mut at = |byte: usize| {
                 chars += line[bytes..byte].chars().count();
@@ -109,9 +106,9 @@ impl Needle {
     }
 }
 
-/// Lower case one character for one character. A few have a lower case that
-/// is two (İ is i and a combining dot); those are left as they are, so that a
-/// column counted in the folded line is the same column in the real one.
+/// Lower case, one character for one. A few lower to two characters (İ to i
+/// plus a combining dot); those stay as they are, so a column in the folded
+/// line matches the real one.
 pub fn fold_char(c: char) -> char {
     let mut lower = c.to_lowercase();
     match (lower.next(), lower.next()) {
@@ -120,8 +117,7 @@ pub fn fold_char(c: char) -> char {
     }
 }
 
-/// A match, in characters, and whether reaching it went round an end of the
-/// text to get there.
+/// A match, in characters, and whether reaching it wrapped around.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Found {
     pub line: usize,
@@ -130,14 +126,13 @@ pub struct Found {
     pub wrapped: bool,
 }
 
-/// The match nearest `from` in the direction asked for, going round the end of
-/// the text and back to where it started if it has to.
+/// The match nearest `from` in the given direction, wrapping around the text if
+/// needed.
 ///
-/// Forward takes the first match starting at `from` or after it, so searching
-/// from the end of one match finds the one after. Backward takes the last
-/// match starting before `from`, so searching from the start of one finds the
-/// one before. A single match in the whole text is found again either way,
-/// marked as having wrapped.
+/// Forward takes the first match at or after `from`, so searching from a
+/// match's end finds the next. Backward takes the last match before `from`, so
+/// searching from a match's start finds the previous. A sole match is found
+/// again either way, marked as wrapped.
 pub fn search(needle: &Needle, count: usize, line_at: impl Fn(usize) -> String, from: (usize, usize), forward: bool) -> Option<Found> {
     if count == 0 {
         return None;
@@ -151,8 +146,8 @@ pub fn search(needle: &Needle, count: usize, line_at: impl Fn(usize) -> String, 
             ((from_line + count - step) % count, step > from_line)
         };
         let matches = needle.find_all(&line_at(line));
-        // The line the search starts on comes round twice: once for the part
-        // ahead of `from`, and once at the end for the part behind it.
+        // The starting line is visited twice: first the part after `from`,
+        // finally the part before it.
         let wanted = |&&(start, _): &&(usize, usize)| match (step, forward) {
             (0, true) => start >= from_col,
             (0, false) => start < from_col,
@@ -190,8 +185,7 @@ mod tests {
     fn columns_are_characters_not_bytes() {
         let needle = Needle::new("fé").unwrap();
         assert_eq!(needle.find_all("café fé"), [(2, 4), (5, 7)]);
-        // A letter whose lower case is two characters does not shift the
-        // columns after it.
+        // A letter lowering to two characters does not shift later columns.
         let needle = Needle::new("x").unwrap();
         assert_eq!(needle.find_all("İx"), [(1, 2)]);
     }
@@ -248,7 +242,7 @@ mod tests {
         assert_eq!(fold_char('Ä'), 'ä');
         assert_eq!(fold_char('Ж'), 'ж');
         assert_eq!(fold_char('7'), '7');
-        // Its lower case is two characters.
+        // It lowers to two characters.
         assert_eq!(fold_char('İ'), 'İ');
     }
 

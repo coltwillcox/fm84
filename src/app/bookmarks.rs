@@ -3,8 +3,9 @@
 use super::*;
 
 impl AppState {
-    /// Ctrl+D: the bookmarks, read afresh so a hand edit shows, opened on
-    /// the active panel's directory when it is one of them.
+    /// Ctrl+D: the bookmarks, reread so hand edits show, highlighting the
+    /// active
+    /// panel's directory if it is one.
     pub fn open_bookmarks(&mut self) {
         let list = crate::options::load_bookmarks();
         let here = self.panel_dir(self.active_side);
@@ -19,8 +20,9 @@ impl AppState {
         }
     }
 
-    /// Insert or A: keep the active panel's directory, after the one
-    /// highlighted. One already kept is only highlighted.
+    /// Insert or A: bookmark the active panel's directory after the
+    /// highlighted
+    /// one. If already kept, it is only highlighted.
     pub fn add_bookmark(&mut self) {
         let here = self.panel_dir(self.active_side);
         let Some(Dialog::Bookmarks { list, index }) = &mut self.dialog else {
@@ -37,7 +39,7 @@ impl AppState {
         }
     }
 
-    /// Delete or D: forget the one highlighted.
+    /// Delete or D: remove the highlighted one.
     pub fn remove_bookmark(&mut self) {
         let Some(Dialog::Bookmarks { list, index }) = &mut self.dialog else {
             return;
@@ -49,7 +51,7 @@ impl AppState {
         }
     }
 
-    /// Shift+Up and Shift+Down: move the one highlighted up or down the list.
+    /// Shift+Up/Shift+Down: move the highlighted one up or down.
     pub fn shift_bookmark(&mut self, up: bool) {
         let Some(Dialog::Bookmarks { list, index }) = &mut self.dialog else {
             return;
@@ -62,8 +64,9 @@ impl AppState {
         }
     }
 
-    /// Enter: take the active panel to the one highlighted. Gone since it was
-    /// kept, it is said to be, as Ctrl+L says, and the panel stays put.
+    /// Enter: take the active panel to the highlighted one. If it is gone,
+    /// say
+    /// so, as Ctrl+L does, and stay.
     pub fn go_to_bookmark(&mut self) {
         let Some(Dialog::Bookmarks { list, index }) = self.dialog.take() else {
             return;

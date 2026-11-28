@@ -1,71 +1,68 @@
-//! F11's git gutter: beside the line numbers in the viewer and the editor, a
-//! bar on each line added or changed against what HEAD has of the file, and
-//! a mark where lines were taken away; Alt+] and Alt+[ - or Alt+Down and
-//! Alt+Up, where the terminal cannot send the brackets - go from one run of
-//! changes to the next; and the status bar says who last changed the line
-//! the cursor is on. What HEAD has, and who changed what, is read on a
-//! thread when a file is opened, and again when HEAD moves - a commit made
-//! while it is open; the marks are worked out again whenever the text
-//! changes.
+//! F11's git gutter: beside the line numbers in the viewer and editor, a bar on
+//! each line added or changed against HEAD, and a mark where lines were
+//! removed; Alt+] and Alt+[ (or Alt+Down and Alt+Up, where the terminal cannot
+//! send brackets) jump between runs of changes; and the status bar shows who
+//! last changed the cursor's line. HEAD's version and the blame are read on a
+//! thread when a file opens, and again when HEAD moves (a commit made while it
+//! is open); the marks are recomputed whenever the text changes.
 
 use super::*;
 use crate::git::Blamed;
 
-/// What a line is against HEAD.
+/// A line's state against HEAD.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
-    /// Not there in HEAD.
+    /// Not in HEAD.
     Added,
-    /// In HEAD, with other text.
+    /// In HEAD, with different text.
     Changed,
-    /// As HEAD has it, with lines HEAD has taken away just above it.
+    /// As in HEAD, with lines removed just above it.
     RemovedAbove,
-    /// The last line, with lines HEAD has taken away below it.
+    /// The last line, with lines removed below it.
     RemovedBelow,
 }
 
-/// What HEAD has of the file: its lines, and who last changed each.
+/// HEAD's version of the file: its lines, and who last changed each.
 struct Head {
     lines: Vec<String>,
-    /// For each line, an index into `commits`; empty when blame said nothing.
+    /// Per line, an index into `commits`; empty when blame gave nothing.
     blamed: Vec<usize>,
     commits: Vec<Blamed>,
 }
 
-/// What a read of HEAD brings: its version of the file, and what tells when
-/// HEAD moves again - the file git writes to then, and its time now.
+/// A HEAD read's result: its version of the file, and how to tell when HEAD
+/// moves - the file git then writes, and its current time.
 struct Loaded {
     head: Option<Head>,
     moved: Option<(PathBuf, Option<SystemTime>)>,
 }
 
-/// How often the gutter looks whether HEAD has moved.
+/// How often the gutter checks whether HEAD moved.
 const HEAD_CHECK: Duration = Duration::from_secs(1);
 
-/// The gutter of the file open in the viewer or the editor.
+/// The gutter of the file open in the viewer or editor.
 pub struct GitGutter {
     pub path: PathBuf,
-    /// HEAD's version on its way; None once it is here, or nothing is coming.
+    /// HEAD's version on its way; None once arrived, or when none is coming.
     loading: Option<Receiver<Loaded>>,
     head: Option<Head>,
-    /// The file git writes to as HEAD moves, and its time when HEAD's
-    /// version was read: a time since then, and it is read again.
+    /// The file git writes when HEAD moves, and its time when HEAD's version
+    /// was read: a newer time triggers a reread.
     moved: Option<(PathBuf, Option<SystemTime>)>,
-    /// When it was last looked whether HEAD has moved.
+    /// When HEAD was last checked.
     checked: Instant,
-    /// What the text was when the marks were worked out, to tell when it
-    /// has changed since.
+    /// The text's identity when the marks were computed, to detect changes.
     shown: Option<(u64, usize, usize)>,
     /// Each line's mark.
     pub marks: Vec<Option<Change>>,
     /// The first line of each run of marks, top to bottom.
     hunks: Vec<usize>,
-    /// Each line as HEAD has it, for one that is the same there.
+    /// Each line's HEAD counterpart, for unchanged lines.
     to_head: Vec<Option<usize>>,
 }
 
-/// Lines as the viewer and the editor split a file: an empty last one after a
-/// final line break, and always one.
+/// Lines as the viewer and editor split a file: an empty last one after a final
+/// line break, and always at least one.
 pub fn shown_lines(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     if text.ends_with('\n') || lines.is_empty() {
@@ -74,16 +71,15 @@ pub fn shown_lines(text: &str) -> Vec<String> {
     lines
 }
 
-/// HEAD's version of the file at `path`, read on a thread of its own, and
-/// what tells when HEAD moves again - looked at first, so a commit made while
-/// it is read is not missed.
+/// HEAD's version of `path`, read on its own thread, plus how to tell when HEAD
+/// moves - checked first, so a commit made during the read is not missed.
 fn load(path: &Path, limit: u64) -> Receiver<Loaded> {
     let (sender, receiver) = mpsc::channel();
     let path = path.to_path_buf();
     std::thread::spawn(move || {
-        // Through a link, the file it leads to - what is shown, and saved -
-        // in whichever repository that is in: HEAD holds of a link only the
-        // name it points at, which every line would read as changed against.
+        // Through a link, its target - what is shown and saved - in whatever
+        // repository holds it: HEAD stores only a link's target name, against
+        // which every line would look changed.
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         let moved = crate::git::head_log(&path).map(|log| {
             let time = std::fs::metadata(&log).and_then(|metadata| metadata.modified()).ok();
@@ -94,8 +90,8 @@ fn load(path: &Path, limit: u64) -> Receiver<Loaded> {
     receiver
 }
 
-/// HEAD's version of the file at `path`, and who changed what in it. None for
-/// a file not in a repository, not in HEAD, larger than `limit`, or not text.
+/// HEAD's version of `path`, and its blame. None for a file outside a
+/// repository, not in HEAD, larger than `limit`, or not text.
 fn read_head(path: &Path, limit: u64) -> Option<Head> {
     if crate::git::size_at_head(path).ok()? > limit {
         return None;
@@ -105,8 +101,8 @@ fn read_head(path: &Path, limit: u64) -> Option<Head> {
     Some(Head { lines: shown_lines(&text), blamed, commits })
 }
 
-/// Each line of `lines` against `head`: its mark, and the line of HEAD it is
-/// for one HEAD has as it is.
+/// Each line of `lines` against `head`: its mark, and its HEAD line if
+/// unchanged.
 fn marks_against(head: &[String], lines: &[String]) -> (Vec<Option<Change>>, Vec<Option<usize>>) {
     let mut marks = vec![None; lines.len()];
     let mut to_head = vec![None; lines.len()];
@@ -143,9 +139,9 @@ fn hunks_of(marks: &[Option<Change>]) -> Vec<usize> {
     (0..marks.len()).filter(|&at| marks[at].is_some() && (at == 0 || marks[at - 1].is_none())).collect()
 }
 
-/// What tells one text from another cheaply: an editor's count of its edits,
-/// or a viewer's lines, how many and how long the last - which following a
-/// file that grows, the only way the viewer's text changes, moves.
+/// A cheap text identity: an editor's edit count, or a viewer's line count and
+/// last line length - which change as a followed file grows, the only way
+/// viewer text changes.
 fn text_key(app_state: &AppState) -> Option<(PathBuf, (u64, usize, usize))> {
     match &app_state.screen {
         Screen::Editor(state) if state.dir_edit.is_none() => Some((state.file_path.clone(), (state.edits, state.lines.len(), 0))),
@@ -157,10 +153,10 @@ fn text_key(app_state: &AppState) -> Option<(PathBuf, (u64, usize, usize))> {
 }
 
 impl AppState {
-    /// Once a loop: HEAD's version asked for as a file opens, taken in once
-    /// it comes, and the marks worked out again whenever the text changes.
-    /// Nothing is kept once the viewer and the editor are closed: a file
-    /// opened again is read again, as HEAD has it then.
+    /// Each loop: request HEAD's version when a file opens, take it in when it
+    /// arrives, and recompute the marks whenever the text changes. Nothing is
+    /// kept once the viewer and editor close: a reopened file is read afresh,
+    /// as HEAD then has it.
     pub fn poll_git_gutter(&mut self) {
         if !self.options.git_gutter || !matches!(self.screen, Screen::Viewer(_) | Screen::Editor(_)) {
             self.git_gutter = None;
@@ -199,8 +195,8 @@ impl AppState {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        // HEAD moved since it was read - a commit made in a shell beside it:
-        // read again, the marks there are kept until the new ones come.
+        // HEAD moved since the read - a commit from a shell alongside: reread,
+        // keeping the old marks until the new ones arrive.
         if gutter.loading.is_none() && gutter.checked.elapsed() >= HEAD_CHECK {
             gutter.checked = Instant::now();
             if let Some((log, then)) = &gutter.moved
@@ -225,16 +221,16 @@ impl AppState {
         gutter.shown = Some(key);
     }
 
-    /// The gutter of what the viewer or the editor shows, when F11 has one,
-    /// HEAD's version is here and the marks are of the text as it is.
+    /// The gutter of what the viewer or editor shows, when F11 enables it,
+    /// HEAD's version has arrived, and the marks match the current text.
     pub fn git_marks(&self) -> Option<&[Option<Change>]> {
         let (path, key) = text_key(self)?;
         let gutter = self.git_gutter.as_ref().filter(|gutter| gutter.path == path && gutter.shown == Some(key))?;
         Some(&gutter.marks)
     }
 
-    /// The line the gutter's steps and the status bar go by: the editor's
-    /// cursor's, or the viewer's top line.
+    /// The line the gutter's steps and status bar use: the editor's cursor
+    /// line, or the viewer's top line.
     fn gutter_line(&self) -> Option<usize> {
         match &self.screen {
             Screen::Editor(state) => Some(state.cursor_line),
@@ -243,9 +239,9 @@ impl AppState {
         }
     }
 
-    /// Alt+] or Alt+[: to the next run of changes after the line the gutter
-    /// goes by, or the one before it - the editor's cursor to its first line,
-    /// the viewer to show it a few lines down. Said when there is none.
+    /// Alt+] or Alt+[: jump to the next or previous run of changes from the
+    /// gutter's line - the editor's cursor to its first line, the viewer
+    /// showing it a few lines down. Says so when there is none.
     pub fn git_change_step(&mut self, forward: bool) {
         let Some(line) = self.gutter_line().filter(|_| self.git_marks().is_some()) else {
             return;
@@ -281,9 +277,8 @@ impl AppState {
         }
     }
 
-    /// Who last changed the line the gutter goes by, for the status bar: the
-    /// author, how long ago and the commit's subject; or that it is not
-    /// committed yet. None with nothing to say.
+    /// Who last changed the gutter's line, for the status bar: author, age and
+    /// commit subject; or that it is uncommitted. None with nothing to say.
     pub fn git_blame_line(&self) -> Option<String> {
         let line = self.gutter_line()?;
         let marks = self.git_marks()?;
@@ -307,8 +302,8 @@ mod tests {
         shown_lines(text)
     }
 
-    /// A line changed is marked; committed, it is not - whether the file is
-    /// opened again after the commit, or stays open while it is made.
+    /// A changed line is marked; once committed it is not - whether the file is
+    /// reopened after the commit or stays open during it.
     #[test]
     fn a_commit_takes_the_marks_away() {
         let dir = std::env::temp_dir().join(format!("fm84-gutter-commit-{}", std::process::id()));
@@ -334,7 +329,7 @@ mod tests {
 
         let mut app_state = AppState::new();
         app_state.options = Options::default();
-        // Polled until the marks have something on them, or say nothing.
+        // Polled until the marks have content, or say nothing.
         let marked = |app_state: &mut AppState, want: bool| {
             let started = Instant::now();
             loop {
@@ -355,7 +350,7 @@ mod tests {
             app_state.open_editor(file.clone()).ok()?;
             let reopened = marked(&mut app_state, false);
 
-            // Changed again, open, and committed while it is.
+            // Changed again while open, and committed while open.
             std::fs::write(&file, "one\nthree\n").ok()?;
             app_state.close_editor();
             app_state.poll_git_gutter();
@@ -373,9 +368,9 @@ mod tests {
         assert!(!while_open, "committed while open: the marks go");
     }
 
-    /// A file opened through a link is marked against what HEAD has of the
-    /// file it leads to: the link in HEAD is only the name it points at, and
-    /// against that every line would read as changed.
+    /// A file opened through a link is marked against HEAD's version of its
+    /// target: HEAD stores the link only as its target name, against which
+    /// every line would look changed.
     #[cfg(unix)]
     #[test]
     fn a_file_opened_through_a_link_is_marked_against_the_file() {
@@ -436,17 +431,17 @@ mod tests {
         assert_eq!(to_head[2], Some(2));
         assert_eq!(to_head[1], None);
 
-        // Added in the middle, and lines taken away above one kept.
+        // Added in the middle, and lines removed above a kept one.
         let now = lines("one\ntwo\nadded\nthree\nfive\n");
         let (marks, _) = marks_against(&head, &now);
         assert_eq!(marks, [None, None, Some(Change::Added), None, Some(Change::RemovedAbove), None]);
         assert_eq!(hunks_of(&marks), [2, 4]);
 
-        // Taken away at the end: the last line says so.
+        // Removed at the end: the last line says so.
         let (marks, _) = marks_against(&lines("a\nb\nc"), &lines("a"));
         assert_eq!(marks, [Some(Change::RemovedBelow)]);
 
-        // The same: nothing marked.
+        // Identical: nothing marked.
         let (marks, _) = marks_against(&head, &head);
         assert!(marks.iter().all(Option::is_none));
     }

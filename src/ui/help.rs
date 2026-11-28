@@ -2,12 +2,12 @@
 
 use super::*;
 
-/// What F1 lists, under a heading each as F11's options are: the keys, then
-/// what fm84 is. The version, description, licence and address come from
-/// Cargo.toml, so they never fall behind it.
+/// F1's contents, each under a heading as in F11: the keys, then about fm84.
+/// The version, description, licence and URL come from Cargo.toml, so they
+/// never go stale.
 fn help() -> Vec<(&'static str, Vec<String>)> {
-    // The description from Cargo.toml, in the language shown while it is
-    // still the one written here.
+    // Cargo.toml's description, translated while it still matches the text
+    // written here.
     let description = if env!("CARGO_PKG_DESCRIPTION") == "A synthwave dual-pane TUI file manager" {
         t!("A synthwave dual-pane TUI file manager")
     } else {
@@ -119,7 +119,7 @@ fn help() -> Vec<(&'static str, Vec<String>)> {
     ]
 }
 
-/// The logo from the README, between the keys and what fm84 is.
+/// The README logo, between the keys and the about section.
 pub(super) const LOGO: [&str; 6] = [
     "███████╗███╗   ███╗ █████╗ ██╗  ██╗",
     "██╔════╝████╗ ████║██╔══██╗██║  ██║",
@@ -129,28 +129,28 @@ pub(super) const LOGO: [&str; 6] = [
     "╚═╝     ╚═╝     ╚═╝ ╚════╝      ╚═╝",
 ];
 
-/// What a line of F1 is, for how it is drawn.
+/// An F1 line's kind, for drawing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HelpLine {
     Heading,
-    /// Under Keys: the keys in one colour, what they do in another.
+    /// Under Keys: keys in one colour, their actions in another.
     Key,
     Item,
-    /// A row of the logo, centred, in the theme's colours.
+    /// A centred logo row, in theme colours.
     Logo,
-    /// A high score: what it is, then from this byte on, the figure.
+    /// A high score: its name, then from this byte on, the figure.
     Score(usize),
-    /// An achievement, and whether it has been had.
+    /// An achievement, and whether it is earned.
     Achievement(bool),
-    /// INSERT COIN, for a table with nothing on it yet.
+    /// INSERT COIN, for an empty table.
     Coin,
 }
 
-/// How wide a high score's name is drawn, dots and all.
+/// The drawn width of a high score's name, dots included.
 const SCORE_WIDTH: usize = 28;
 
-/// The high scores, as an arcade cabinet lists them: each name in capitals,
-/// dots up to the figure; then the achievements, starred when had.
+/// The high scores, as on an arcade cabinet: names in capitals, dots up to the
+/// figure; then the achievements, starred when earned.
 fn score_lines(scores: &crate::options::Scores) -> Vec<(String, HelpLine)> {
     let mut lines = vec![(t!("High scores").to_string(), HelpLine::Heading), (String::new(), HelpLine::Item)];
     if scores.is_empty() {
@@ -188,10 +188,10 @@ fn score_lines(scores: &crate::options::Scores) -> Vec<(String, HelpLine)> {
     lines
 }
 
-/// F1's lines as they are drawn, and what each is: a heading centred over
-/// each part, with a blank row before every one but the first and one under
-/// it, and the lines under it set in. The logo stands after the keys, a
-/// blank row either side of it, then the high scores, and About last.
+/// F1's lines as drawn, with their kinds: a centred heading over each part, a
+/// blank row before each but the first and one after it, and the lines below
+/// indented. The logo follows the keys with a blank row either side, then the
+/// high scores, and About last.
 pub fn help_lines(scores: &crate::options::Scores) -> Vec<(String, HelpLine)> {
     let mut lines = Vec::new();
     for (index, (heading, items)) in help().into_iter().enumerate() {
@@ -212,10 +212,10 @@ pub fn help_lines(scores: &crate::options::Scores) -> Vec<(String, HelpLine)> {
     lines
 }
 
-/// A line under Keys cut into runs, each true where it is a key. One of the
-/// main lines - set in by three - is a key, a dash and what it does, and
-/// all before the dash is the key; elsewhere the keys are told word by word,
-/// the brackets and the commas around them left out of them.
+/// A Keys line split into runs, each true where it is a key. A main line
+/// (indented by three) is key, dash, action, and everything before the dash is
+/// the key; elsewhere keys are picked out word by word, without the surrounding
+/// brackets and commas.
 pub fn key_runs(text: &str) -> Vec<(String, bool)> {
     let mut runs: Vec<(String, bool)> = Vec::new();
     let mut push = |piece: &str, key: bool| match runs.last_mut() {
@@ -226,8 +226,8 @@ pub fn key_runs(text: &str) -> Vec<(String, bool)> {
     let indent = text.len() - text.trim_start().len();
     push(&text[..indent], false);
     let mut rest = &text[indent..];
-    // What a key does starts as a sentence does, and in Hungarian that can
-    // be with "A", which is no key.
+    // An action starts like a sentence, and in Hungarian that may be "A", which
+    // is no key.
     let mut sentence = false;
     if indent == 3
         && let Some(at) = rest.find(" - ")
@@ -253,28 +253,28 @@ pub fn key_runs(text: &str) -> Vec<(String, bool)> {
     runs
 }
 
-/// Whether something blinking is lit this moment: half a second on, half
-/// off. Kept by the clock, as the frames come at least ten times a second,
-/// rather than by the terminal - many do not blink, and the blink modifiers
-/// are the marks the cursors are found by.
+/// Whether something blinking is lit now: half a second on, half off. Timed by
+/// the clock, since frames come at least ten times a second, not by the
+/// terminal - many do not blink, and the blink modifiers are the markers
+/// cursors are found by.
 pub(super) fn blink_lit() -> bool {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(true, |since| since.as_millis() / 500 % 2 == 0)
 }
 
-/// A row of the logo, centred in `width`: its solid blocks in the colour
-/// directories have, the lines that shade them in the border's.
+/// A logo row centred in `width`: solid blocks in the directory colour, the
+/// shading lines in the border colour.
 fn logo_row(row: &str, width: usize, lit: bool) -> Line<'static> {
     let used = row.chars().count();
     let before = width.saturating_sub(used) / 2;
     let after = width.saturating_sub(used + before);
     let shade = Style::default().fg(palette().border);
-    // Out, its blocks are drawn as their shading is.
+    // Off, its blocks are drawn like their shading.
     let solid = if lit { Style::default().fg(palette().directory).add_modifier(Modifier::BOLD) } else { shade };
     let mut spans = vec![Span::raw(" ".repeat(before))];
     let mut run = String::new();
     let mut run_solid = None;
     for character in row.chars() {
-        // Spaces go with whatever they are beside: they take no colour.
+        // Spaces take no colour: they go with their neighbours.
         let is_solid = match character {
             '█' => Some(true),
             ' ' => run_solid,
@@ -293,16 +293,14 @@ fn logo_row(row: &str, width: usize, lit: bool) -> Line<'static> {
     Line::from(spans)
 }
 
-/// F1: the keys, over the panels and no taller than them. What does not fit
-/// scrolls, from `scroll` lines down, and the corner says which lines show.
-/// Gives back how many lines there is room for, for the keys to scroll by.
-/// Gives back how many rows it had room for, and how many its lines came to.
+/// F1: the keys, over the panels and no taller. What does not fit scrolls, from
+/// `scroll` lines down, and the corner shows which lines are visible. Returns
+/// how many rows fit, and how many the lines need.
 pub(super) fn render_help_popup(f: &mut ratatui::Frame<'_>, area: Rect, scroll: usize, scores: &crate::options::Scores) -> (usize, usize) {
     // A border and a blank row above and below the lines, as wide as every
-    // popup. A line wider than that - at 80 columns, or in a language that
-    // says more - is broken onto more at its spaces, each row after the first
-    // indented a step further, as the lines under a key are, rather than cut
-    // off at the right.
+    // popup. A line wider than that - at 80 columns, or in a wordier language -
+    // wraps at spaces, each continuation indented a step further, like the
+    // lines under a key, instead of being cut off.
     let popup_width = area.width as usize * POPUP_WIDTH as usize / 100;
     let help = wrap_help(help_lines(scores), popup_width.saturating_sub(4));
     let popup_area = centered(screen_layout(area)[2], popup_width.max(1), help.len() + 4);
@@ -323,17 +321,17 @@ pub(super) fn render_help_popup(f: &mut ratatui::Frame<'_>, area: Rect, scroll: 
     clear(f, popup_area);
     f.render_widget(popup_block, popup_area);
 
-    // Characters, not bytes, as format! pads by characters. All padded to
-    // the longest, so the block is centred and its lines start together.
+    // Characters, not bytes, as format! pads by characters. All padded to the
+    // longest, so the block is centred and its lines align.
     let max_len = help.iter().map(|(text, _)| text.chars().count()).max().unwrap_or(0);
     let lines: Vec<Line> = help
         .iter()
         .skip(first)
         .take(room)
         .map(|(text, kind)| match kind {
-            // Turbo has it blinking, as an attract screen's.
+            // Turbo blinks it, like an attract screen.
             HelpLine::Logo => logo_row(text, max_len, !crate::display::turbo() || blink_lit()),
-            // Centred over what it heads, as the logo is.
+            // Centred over its section, like the logo.
             HelpLine::Heading => Line::from(Span::styled(format!("{text:^max_len$}"), style_title().add_modifier(Modifier::BOLD))),
             HelpLine::Item => Line::from(Span::styled(format!("{text:<max_len$}"), style_title())),
             HelpLine::Score(at) => {
@@ -345,7 +343,7 @@ pub(super) fn render_help_popup(f: &mut ratatui::Frame<'_>, area: Rect, scroll: 
                 Line::from(Span::styled(format!("{text:<max_len$}"), style))
             }
             HelpLine::Coin => {
-                // Centred in the block, and blinking, as on the cabinet.
+                // Centred in the block and blinking, as on the cabinet.
                 let used = text.chars().count();
                 let before = max_len.saturating_sub(used) / 2;
                 let shown = if blink_lit() { text.clone() } else { " ".repeat(used) };
@@ -364,9 +362,9 @@ pub(super) fn render_help_popup(f: &mut ratatui::Frame<'_>, area: Rect, scroll: 
     (room, help.len())
 }
 
-/// F1's lines, those wider than `width` broken onto as many rows as they
-/// need. The rows after the first are plain text: a word in the middle of a
-/// sentence is not a key, however it looks.
+/// F1's lines, those wider than `width` wrapped onto as many rows as needed.
+/// Continuation rows are plain text: a word mid-sentence is not a key, whatever
+/// it looks like.
 fn wrap_help(help: Vec<(String, HelpLine)>, width: usize) -> Vec<(String, HelpLine)> {
     let mut rows = Vec::with_capacity(help.len());
     for (text, kind) in help {

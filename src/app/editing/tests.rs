@@ -27,7 +27,7 @@ fn find_selects_each_match_in_turn_and_wraps() {
     let (mut app_state, path) = editor_with("find", "alpha beta\nBETA\ngamma beta\n");
     app_state.drawn.editor_viewport_height = 10;
 
-    // F3 before anything was looked for asks what to look for.
+    // F3 before any search asks what to look for.
     app_state.find(true, false);
     assert!(matches!(app_state.dialog, Some(super::Dialog::Prompt(super::PromptKind::Find, _))));
     app_state.dialog = None;
@@ -57,7 +57,7 @@ fn find_selects_each_match_in_turn_and_wraps() {
     assert_eq!(selected(&app_state), Some(((2, 6), (2, 10))));
     assert_eq!(app_state.find_note.as_deref(), Some("Not found: BETAMAX"));
 
-    // Closing the editor takes the marks with it, and keeps the term.
+    // Closing the editor clears the marks but keeps the term.
     app_state.close_editor();
     assert!(!app_state.find_shown);
     assert_eq!(app_state.recall.find_term, "BETAMAX");
@@ -95,8 +95,8 @@ fn the_viewer_finds_and_goes_to_lines_too() {
 
     answer_prompt(&mut app_state, super::PromptKind::Find, "needle");
     let state = app_state.viewer().unwrap();
-    // Columns as drawn, with the tab opened out, so the selection and the
-    // copy line up with the screen.
+    // Columns as drawn, tabs expanded, so the selection and copy match the
+    // screen.
     let start = crate::display::tab_width() + 4;
     assert_eq!(state.selected_range(), Some(((29, start), (29, start + 6))));
     assert_eq!(state.selected_text().as_deref(), Some("needle"));
@@ -105,7 +105,7 @@ fn the_viewer_finds_and_goes_to_lines_too() {
     answer_prompt(&mut app_state, super::PromptKind::GoToLine, "5");
     assert_eq!(app_state.viewer().unwrap().scroll_offset, 4);
     answer_prompt(&mut app_state, super::PromptKind::GoToLine, "50");
-    // As far down as End goes, which leaves the last screenful showing.
+    // As far down as End goes, leaving the last screenful visible.
     app_state.viewer_end();
     let end = app_state.viewer().unwrap().scroll_offset;
     app_state.viewer_home();
@@ -114,10 +114,9 @@ fn the_viewer_finds_and_goes_to_lines_too() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// A file that starts out as plain ASCII and has a byte that is not UTF-8
-/// further in passes the check on its head. The viewer shows it anyway;
-/// the editor, which would write replacement characters back, says why
-/// it will not.
+/// A file starting as plain ASCII with a non-UTF-8 byte further in passes the
+/// head check. The viewer shows it anyway; the editor, which would write
+/// replacement characters back, refuses and says why.
 #[test]
 fn a_stray_byte_past_the_head_still_views_and_is_refused_for_editing() {
     let path = std::env::temp_dir().join(format!("fm84-latin1-late-{}.txt", std::process::id()));
@@ -137,7 +136,7 @@ fn a_stray_byte_past_the_head_still_views_and_is_refused_for_editing() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Ask to replace `what` with `with`, as Ctrl+R and the two prompts do.
+/// Ask to replace `what` with `with`, as Ctrl+R and its two prompts do.
 fn replace(app_state: &mut AppState, what: &str, with: &str) {
     app_state.open_replace();
     app_state.dialog_input().unwrap().set(what.to_string());
@@ -162,8 +161,8 @@ fn replace_asks_about_each_match_and_stops_where_it_began() {
     assert_eq!(selected(&app_state), Some(((0, 0), (0, 1))));
     assert!(app_state.replace_step(true));
     assert!(app_state.replace_step(false));
-    // The last one; after it, round the end and back to the start, where
-    // the one left alone is not asked about again.
+    // The last one; then it wraps to the start, where the skipped one is not
+    // asked again.
     assert!(!app_state.replace_step(true));
     assert!(!asking(&app_state));
     assert_eq!(text(&app_state), "xy b a\nb xy");
@@ -174,7 +173,7 @@ fn replace_asks_about_each_match_and_stops_where_it_began() {
 #[test]
 fn replace_all_is_one_step_to_undo_and_never_chases_its_own_text() {
     let (mut app_state, path) = editor_with("replace-all", "a a\na");
-    // Started on the last line, it goes round to cover the lines above.
+    // Started on the last line, it wraps to cover the lines above.
     app_state.editor_state_cursor(1, 0);
     replace(&mut app_state, "a", "aa");
     app_state.replace_all();
@@ -187,15 +186,15 @@ fn replace_all_is_one_step_to_undo_and_never_chases_its_own_text() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Started past the last match, with a replacement that holds what it
-/// replaces: once round, every match is done, and it stops - rather than
-/// going round again into the text it put in, for ever.
+/// Started past the last match, with a replacement containing what it replaces:
+/// after one round every match is done and it stops - instead of looping
+/// forever into its own replacements.
 #[test]
 fn replace_stops_after_once_round_even_into_its_own_text() {
     let (mut app_state, path) = editor_with("replace-once-round", "let x;\nlet y; z");
     app_state.editor_state_cursor(1, 8);
     replace(&mut app_state, "let", "/* let");
-    // Stepped, with a limit, so a regression fails rather than hangs.
+    // Stepped, with a limit, so a regression fails instead of hanging.
     let mut steps = 1;
     while app_state.replace_step(true) {
         steps += 1;
@@ -206,9 +205,8 @@ fn replace_stops_after_once_round_even_into_its_own_text() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Replace all highlights once, at the end, and comes out coloured just
-/// as the file would be read afresh - including a change that turns the
-/// rest of the file into a comment.
+/// Replace all highlights once, at the end, and the colours match a fresh read
+/// of the file - including a change that comments out the rest.
 #[test]
 fn replace_all_highlights_as_a_fresh_read_would() {
     let text: String = (0..40).map(|n| format!("let foo_{n} = foo(\"foo\"); // foo\n")).collect::<String>() + "fn tail() {}\n";
@@ -240,23 +238,23 @@ fn replacing_with_nothing_deletes_and_lower_case_matches_any_case() {
 
 #[test]
 fn going_round_moves_the_stopping_point_with_the_text_before_it() {
-    // From the middle of a line, round to its start: what goes in before
-    // the starting point pushes it along, and every match is done once.
+    // From mid-line, wrapping to its start: text inserted before the starting
+    // point shifts it, and every match is done once.
     let (mut app_state, path) = editor_with("replace-shift", "ab ab ab");
     app_state.editor_state_cursor(0, 4);
     replace(&mut app_state, "ab", "abab");
     app_state.replace_all();
     assert_eq!(text(&app_state), "abab abab abab");
     assert_eq!(app_state.find_note.as_deref(), Some("Replaced 3"));
-    // Nothing there: said so, and nothing is asked.
+    // No matches: said so, and nothing is asked.
     replace(&mut app_state, "zzz", "y");
     assert!(!asking(&app_state));
     assert_eq!(app_state.find_note.as_deref(), Some("Not found: zzz"));
     std::fs::remove_file(path).unwrap();
 }
 
-/// W wraps long lines in the viewer: scrolling goes by rows, while
-/// finding, selecting, copying and going to a line go by lines.
+/// W wraps long lines in the viewer: scrolling counts rows, while finding,
+/// selecting, copying and go-to-line count lines.
 #[test]
 fn the_viewer_wraps_long_lines_onto_rows() {
     let path = std::env::temp_dir().join(format!("fm84-wrap-{}.txt", std::process::id()));
@@ -281,11 +279,11 @@ fn the_viewer_wraps_long_lines_onto_rows() {
     let row = state.row_of(1, 38);
     assert!(state.scroll_offset <= row && row < state.scroll_offset + 3, "row {row} off screen from {}", state.scroll_offset);
 
-    // Copied across a break that is only on screen: no newline in it.
+    // Copied across a screen-only break: no newline in it.
     let state = app_state.viewer_mut().unwrap();
     state.selection = Some(((1, 4), (1, 13)));
     assert_eq!(state.selected_text().as_deref(), Some("two three"));
-    // A click on the second row of the long line lands in that line.
+    // A click on the long line's second row lands in that line.
     state.scroll_offset = 0;
     assert_eq!(state.position_at(2, 3), (1, 11));
 
@@ -293,21 +291,21 @@ fn the_viewer_wraps_long_lines_onto_rows() {
     app_state.go_to_line(3);
     assert_eq!(app_state.viewer().unwrap().scroll_offset, 5);
 
-    // X to a hexdump is a row a line again; back to text, wrapped again.
+    // X to a hexdump is one row per line again; back to text, wrapped again.
     app_state.viewer_next_mode();
     assert!(app_state.viewer().unwrap().rows.is_empty());
     app_state.viewer_next_mode();
     assert!(app_state.fit_viewer_wrap());
     assert_eq!(app_state.viewer().unwrap().total_lines, 8);
 
-    // W again: a row a line, with the line that was at the top still there.
+    // W again: one row per line, the top line still at the top.
     app_state.viewer_mut().unwrap().scroll_offset = 3;
     app_state.viewer_toggle_wrap();
     let state = app_state.viewer().unwrap();
     assert!(!state.wrapping() && state.rows.is_empty());
     assert_eq!((state.scroll_offset, state.total_lines), (1, 3));
 
-    // The next file opened takes up W as it was left.
+    // The next opened file keeps W's setting.
     app_state.viewer_toggle_wrap();
     app_state.close_viewer();
     app_state.open_viewer(path.clone()).unwrap();
@@ -354,8 +352,8 @@ fn an_edit_that_changes_nothing_keeps_the_redo_history() {
     app_state.editor_undo();
     assert_eq!(stacks(&app_state), (0, 1));
 
-    // Backspace at the very start, Delete at the very end, and Ctrl+X with
-    // nothing selected: none of them change the text.
+    // Backspace at the very start, Delete at the very end, and Ctrl+X with no
+    // selection: none change the text.
     app_state.editor_mut().unwrap().cursor_col = 0;
     app_state.editor_backspace();
     app_state.editor_cut();
@@ -376,11 +374,10 @@ fn an_edit_that_changes_nothing_keeps_the_redo_history() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// An edit that rewrites several lines without changing how many there are,
-/// such as a paste over a selection as long as itself, or undoing Replace
-/// all, shows every one of them as it now is. The parse could stop at the line
-/// after the first, where the state matched the cache, and the editor went on
-/// drawing the old text of the rest.
+/// An edit rewriting several lines without changing their count - a paste over
+/// an equally long selection, or undoing Replace all - shows all of them
+/// updated. The parse used to stop on the line after the first, where the state
+/// matched the cache, leaving the rest drawn with old text.
 #[test]
 fn every_line_an_edit_rewrites_is_highlighted_again() {
     let text = "let a = 1;\nlet b = 2;\nlet c = 3;\nfn tail() {}\n";
@@ -416,7 +413,7 @@ fn every_line_an_edit_rewrites_is_highlighted_again() {
 }
 
 /// The widths behind the horizontal scroll bar follow every kind of edit, so
-/// they are always what measuring the lines afresh would give.
+/// they always match a fresh measurement.
 #[test]
 fn line_widths_keep_up_with_every_edit() {
     let (mut app_state, path) = editor_with("line-widths", "short\na much longer line\n\tx\n");
@@ -457,8 +454,8 @@ fn line_widths_keep_up_with_every_edit() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Ctrl+/ moves the cursor with the text after the mark, and leaves one in
-/// the indent before it where it was.
+/// Ctrl+/ moves the cursor with the text after the marker, and leaves a cursor
+/// in the indent before it where it was.
 #[test]
 fn commenting_keeps_the_cursor_with_its_text() {
     let (mut app_state, path) = editor_with("comment-cursor", "    foo\n");
@@ -477,14 +474,14 @@ fn commenting_keeps_the_cursor_with_its_text() {
     assert_eq!(app_state.editor().unwrap().lines[0], "    foo");
     assert_eq!(cursor(&app_state), 1);
 
-    // On the text: goes with it, there and back.
+    // On the text: moves with it, there and back.
     at(&mut app_state, 5);
     app_state.editor_toggle_comment();
     assert_eq!(cursor(&app_state), 7, "still on the 'o'");
     app_state.editor_toggle_comment();
     assert_eq!(cursor(&app_state), 5);
 
-    // On the mark itself, taken out: to where it was.
+    // On the marker itself, removed: back to where it was.
     app_state.editor_toggle_comment();
     at(&mut app_state, 5);
     app_state.editor_toggle_comment();
@@ -492,8 +489,8 @@ fn commenting_keeps_the_cursor_with_its_text() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// F4 on a picture says it is binary without decoding it: nothing of it is
-/// kept, and the size shown is the file's.
+/// F4 on a picture calls it binary without decoding it: nothing is kept, and
+/// the size shown is the file's.
 #[test]
 fn a_picture_refused_by_the_editor_is_never_decoded() {
     let path = std::env::temp_dir().join(format!("fm84-edit-picture-{}.png", std::process::id()));
@@ -511,9 +508,9 @@ fn a_picture_refused_by_the_editor_is_never_decoded() {
     std::fs::remove_file(&path).unwrap();
 }
 
-/// Shift+Down on the last line goes nowhere and selects nothing; the
-/// anchor it set is not left behind for Backspace to join a line out from
-/// under, and the next one to cut a selection from lines no longer there.
+/// Shift+Down on the last line goes nowhere and selects nothing; its anchor is
+/// not left for Backspace to join a line from under, or for the next command to
+/// cut a selection of vanished lines.
 #[test]
 fn an_empty_selection_does_not_outlive_an_edit() {
     let (mut app_state, path) = editor_with("empty-selection", "x\n\n");
@@ -526,7 +523,7 @@ fn an_empty_selection_does_not_outlive_an_edit() {
     assert_eq!(app_state.editor().unwrap().lines, ["x"]);
     assert_eq!(selected(&app_state), None);
 
-    // Nor does an indent move the cursor away from one, selecting the indent.
+    // Nor does an indent move the cursor off one, selecting the indent.
     app_state.editor_state_cursor(0, 0);
     app_state.editor_prepare_move(true);
     app_state.editor_cursor_left();

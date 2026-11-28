@@ -25,7 +25,7 @@ fn finish(app_state: &mut AppState) {
     }
 }
 
-/// An archive with a little of everything, beside a panel to copy out to.
+/// An archive with a bit of everything, beside a panel to copy out to.
 fn setup(name: &str) -> (PathBuf, PathBuf, AppState) {
     let dir = scratch(name);
     let archive = dir.join("photos.zip");
@@ -39,16 +39,16 @@ fn setup(name: &str) -> (PathBuf, PathBuf, AppState) {
     (dir, archive, app_state)
 }
 
-/// Enter goes into an archive as into a directory, and into the directories
-/// in it; Backspace comes back out the way it went in, landing on what it
-/// left - the archive itself last.
+/// Enter goes into an archive like a directory, and into its directories;
+/// Backspace retraces the way out, landing on what it left - the archive itself
+/// last.
 #[test]
 fn enter_goes_into_an_archive_and_backspace_comes_out() {
     let (dir, archive, mut app_state) = setup("in-and-out");
 
     press(&mut app_state, KeyCode::Enter);
-    // As written, not only as compared: a separator on the end of a file's
-    // path does not stat, and the next reread climbed out.
+    // As written, not only as compared: a file path with a trailing separator
+    // does not stat, and the next reread climbed out.
     assert_eq!(app_state.left.dir.as_os_str(), archive.as_os_str());
     assert_eq!(app_state.left.archive.as_ref(), Some(&archive));
     assert_eq!(shown(&app_state), ["..", "2024", "readme.txt"]);
@@ -68,8 +68,8 @@ fn enter_goes_into_an_archive_and_backspace_comes_out() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F3 copies a file out to a scratch directory and shows it there; the
-/// panels are left as they were.
+/// F3 extracts a file to a scratch directory and shows it there; the panels are
+/// untouched.
 #[test]
 fn f3_views_a_file_inside_an_archive() {
     let (dir, archive, mut app_state) = setup("view");
@@ -83,16 +83,16 @@ fn f3_views_a_file_inside_an_archive() {
     assert_eq!(state.file_path.file_name().unwrap(), "beach.txt");
     assert!(!state.file_path.starts_with(&dir));
     assert_eq!(app_state.left.dir, archive.join("2024/june"));
-    // Its scratch directory, and the one they are all in if nothing else in
-    // this run has one there too.
+    // Its scratch directory, and their common parent if nothing else in this
+    // run uses it.
     let scratch = state.file_path.parent().unwrap().to_path_buf();
     std::fs::remove_dir_all(&scratch).unwrap();
     let _ = std::fs::remove_dir(scratch.parent().unwrap());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F5 copies out into the other panel, a directory whole; F6, which would
-/// take entries out of the archive, is refused.
+/// F5 extracts to the other panel, a directory whole; F6, which would remove
+/// entries from the archive, is refused.
 #[test]
 fn f5_copies_out_and_f6_is_refused() {
     let (dir, archive, mut app_state) = setup("copy-out");
@@ -113,9 +113,8 @@ fn f5_copies_out_and_f6_is_refused() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What would change an entry where it is - renaming it, editing it, its
-/// attributes, a link to it - says the archive is read-only, and leaves it
-/// as it was.
+/// Changing an entry in place - renaming, editing, attributes, linking to it -
+/// reports the archive is read-only and leaves it unchanged.
 #[test]
 fn what_changes_an_entry_in_place_is_refused() {
     let (dir, archive, mut app_state) = setup("read-only");
@@ -133,11 +132,11 @@ fn what_changes_an_entry_in_place_is_refused() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F5 and F6 into an archive in the other panel put what is chosen in it,
-/// a move taking it off the disk; one already there is asked about. F7
-/// and Shift+F4 make a directory and a file in it, landed on; F8 deletes
-/// from it, asked first whatever F11 says. From inside one archive into
-/// another is refused: what goes in has to be on the disk.
+/// F5 and F6 into an archive in the other panel add the selection, a move
+/// removing it from disk; an existing name is asked about. F7 and Shift+F4
+/// create a directory and a file in it, landed on; F8 deletes from it, always
+/// asking, whatever F11 says. From one archive into another is refused: the
+/// source must be on disk.
 #[test]
 fn the_keys_write_into_an_archive() {
     let (dir, archive, mut app_state) = setup("writing");
@@ -162,7 +161,7 @@ fn the_keys_write_into_an_archive() {
     assert!(out.join("new.txt").exists());
     assert_eq!(names(&app_state), ["..", "june", "new.txt", "notes.txt"]);
 
-    // Again: asked about, and left.
+    // Again: asked about, and kept.
     press(&mut app_state, KeyCode::F(5));
     press(&mut app_state, KeyCode::Enter);
     let started = std::time::Instant::now();
@@ -176,7 +175,7 @@ fn the_keys_write_into_an_archive() {
     assert!(app_state.error.as_deref().unwrap_or_default().ends_with("1 entry skipped"), "{:?}", app_state.error);
     app_state.reset_error();
 
-    // A directory moved in: in the archive, off the disk.
+    // A directory moved in: in the archive, gone from disk.
     on(&mut app_state, "folder");
     press(&mut app_state, KeyCode::F(6));
     press(&mut app_state, KeyCode::Enter);
@@ -185,7 +184,7 @@ fn the_keys_write_into_an_archive() {
     assert!(!out.join("folder").exists());
     assert_eq!(names(&app_state), ["..", "folder", "june", "new.txt", "notes.txt"]);
 
-    // Made inside, and landed on.
+    // Created inside, and landed on.
     app_state.active_side = Side::Left;
     press(&mut app_state, KeyCode::F(7));
     for c in "made".chars() {
@@ -203,7 +202,7 @@ fn the_keys_write_into_an_archive() {
     press(&mut app_state, KeyCode::Enter);
     finish(&mut app_state);
     assert_eq!(names(&app_state), ["..", "blank.txt", "folder", "june", "made", "new.txt", "notes.txt"]);
-    // A name it has is refused before anything is written.
+    // An existing name is refused before writing anything.
     press(&mut app_state, KeyCode::F(7));
     for c in "made".chars() {
         press(&mut app_state, KeyCode::Char(c));
@@ -239,8 +238,8 @@ fn the_keys_write_into_an_archive() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What is not an archive, named like one, says why it cannot be gone into
-/// and the panel stays where it was.
+/// A non-archive named like one says why it cannot be entered, and the panel
+/// stays.
 #[test]
 fn a_damaged_archive_is_not_gone_into() {
     let dir = scratch("damaged");
@@ -255,8 +254,8 @@ fn a_damaged_archive_is_not_gone_into() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// An archive written over while a panel is inside it is read again, and a
-/// directory it no longer has is climbed out of; one deleted is left.
+/// An archive rewritten while a panel is inside it is reread, and a directory
+/// it lost is climbed out of; a deleted one is left.
 #[test]
 fn a_changed_or_deleted_archive_is_followed() {
     let dir = scratch("changed");
@@ -279,8 +278,8 @@ fn a_changed_or_deleted_archive_is_followed() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The preview and the detail lines read an entry from its archive, and
-/// Space sizes a directory there from the index.
+/// The preview and detail lines read an entry from its archive, and Space sizes
+/// a directory there from the index.
 #[test]
 fn preview_detail_and_size_inside_an_archive() {
     let (dir, archive, mut app_state) = setup("preview");
@@ -304,8 +303,8 @@ fn preview_detail_and_size_inside_an_archive() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A path through an archive is somewhere a tab can be, typed into Ctrl+L
-/// or kept as a bookmark: going there goes in.
+/// A path through an archive is a valid place for a tab, typed into Ctrl+L or
+/// bookmarked: going there enters it.
 #[test]
 fn a_path_through_an_archive_is_gone_to() {
     let (dir, archive, mut app_state) = setup("go-to");
@@ -317,9 +316,9 @@ fn a_path_through_an_archive_is_gone_to() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+F9 extracts the whole of the archive under the cursor - or, Ctrl+F9,
-/// of the one the panel is inside - into the other panel; on anything else
-/// it says what it wants.
+/// Alt+F9 extracts the whole archive under the cursor - or, with Ctrl+F9, the
+/// one the panel is inside - into the other panel; on anything else it says
+/// what it needs.
 #[test]
 fn alt_f9_extracts_a_whole_archive() {
     let (dir, archive, mut app_state) = setup("extract-all");
@@ -334,7 +333,7 @@ fn alt_f9_extracts_a_whole_archive() {
     assert_eq!(std::fs::read_to_string(out.join("2024/june/beach.txt")).unwrap(), "sand and sea");
     assert_eq!(std::fs::read_to_string(out.join("readme.txt")).unwrap(), "read me");
 
-    // From inside it, into a directory typed: relative to where the archive is.
+    // From inside it, into a typed directory: relative to the archive's.
     std::fs::create_dir(dir.join("again")).unwrap();
     app_state.open_dir(Side::Left, archive.join("2024"), None);
     handle_key(&mut app_state, KeyEvent::new(KeyCode::F(9), KeyModifiers::CONTROL));
@@ -357,9 +356,9 @@ fn alt_f9_extracts_a_whole_archive() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Shift+F3 compares a file inside an archive with its namesake on the disk,
-/// and with one inside another archive, copying each out first; the diff is
-/// headed with the paths the panels know them by.
+/// Shift+F3 compares a file inside an archive with its namesake on disk, and
+/// with one inside another archive, extracting each first; the diff is headed
+/// with the panels' paths.
 #[test]
 fn shift_f3_compares_files_inside_archives() {
     let (dir, archive, mut app_state) = setup("compare");
@@ -372,14 +371,14 @@ fn shift_f3_compares_files_inside_archives() {
         finish(app_state);
     };
 
-    // Inside on the left, on the disk on the right.
+    // Inside on the left, on disk on the right.
     std::fs::write(dir.join("out/readme.txt"), "read me\nand more\n").unwrap();
     app_state.open_dir(Side::Right, dir.join("out"), Some("readme.txt".as_ref()));
     app_state.open_dir(Side::Left, archive.clone(), Some("readme.txt".as_ref()));
     compare(&mut app_state);
     assert_eq!(sides(&app_state), (archive.join("readme.txt"), dir.join("out/readme.txt"), 1));
 
-    // Inside two archives, one a panel each: two jobs, one after the other.
+    // Inside two archives, one per panel: two jobs in turn.
     app_state.screen = Screen::Panels;
     let other = dir.join("other.tar.gz");
     tar(&other, &[(b"readme.txt", Put::File(b"read me too"))]);
@@ -389,8 +388,7 @@ fn shift_f3_compares_files_inside_archives() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+C copies an entry's path as it runs through its archive, as the
-/// panel shows it.
+/// Ctrl+C copies an entry's path through its archive, as the panel shows it.
 #[test]
 fn ctrl_c_copies_a_path_through_an_archive() {
     let (dir, archive, mut app_state) = setup("paths");
@@ -400,9 +398,8 @@ fn ctrl_c_copies_a_path_through_an_archive() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+P packs what is chosen into an archive in the other panel, named
-/// after it, and lands there on what it made; Tab goes through the formats
-/// by the ending of the name.
+/// Alt+P packs the selection into an archive in the other panel, named after
+/// it, and lands on the result; Tab cycles formats by the name's ending.
 #[test]
 fn alt_p_packs_into_the_other_panel() {
     let dir = scratch("pack-keys");
@@ -451,7 +448,7 @@ fn alt_p_packs_into_the_other_panel() {
     assert!(out.join("photos (2).7z").is_file());
     app_state.options.on_existing = crate::options::OnExisting::Ask;
 
-    // Not a name an archive has, nor into an archive, nor from inside one.
+    // Not a non-archive name, nor into an archive, nor from inside one.
     alt_p(&mut app_state);
     app_state.dialog_input().unwrap().set(out.join("photos.rar").display().to_string());
     press(&mut app_state, KeyCode::Enter);
@@ -469,10 +466,10 @@ fn alt_p_packs_into_the_other_panel() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The pack dialog's options: Down goes to them and Space or the arrows
-/// change them, the level kept for next time. One for each turns the name
-/// to `*` and back; packed so, each gets an archive named after it, two of
-/// one name numbered, and moved, what went in is gone.
+/// The pack dialog's options: Down reaches them and Space or the arrows change
+/// them, the level remembered. One-for-each turns the name to `*` and back;
+/// packed so, each gets its own archive, duplicates numbered, and moved, the
+/// sources are removed.
 #[test]
 fn alt_p_packs_one_for_each_and_moves() {
     use crate::app::{Dialog, PACK_LEVEL_ROW, PACK_MOVE_ROW, PACK_SEPARATE_ROW};
@@ -523,7 +520,7 @@ fn alt_p_packs_one_for_each_and_moves() {
     press(&mut app_state, KeyCode::Down);
     press(&mut app_state, KeyCode::Char(' '));
     assert_eq!(form(&app_state), (PACK_MOVE_ROW, PackLevel::Best, true, true));
-    // Round past the last row to the name.
+    // Past the last row, round to the name.
     for _ in 0..4 {
         press(&mut app_state, KeyCode::Down);
     }
@@ -541,7 +538,7 @@ fn alt_p_packs_one_for_each_and_moves() {
     let left: Vec<_> = std::fs::read_dir(&here).unwrap().collect();
     assert!(left.is_empty(), "{left:?}");
 
-    // Best is offered again; one for each and moving are not.
+    // Best is offered again; one-for-each and move are not.
     alt_p(&mut app_state);
     assert!(app_state.dialog.is_none(), "nothing left to pack");
     app_state.open_dir(Side::Left, out.clone(), Some("photos.tar.gz".as_ref()));
@@ -550,8 +547,7 @@ fn alt_p_packs_one_for_each_and_moves() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Checksums are worked out of files on the disk: inside an archive, Alt+H
-/// says so.
+/// Checksums come from files on disk: inside an archive, Alt+H says so.
 #[test]
 fn alt_h_inside_an_archive_says_to_copy_out_first() {
     let (dir, archive, mut app_state) = setup("checksum-inside");
@@ -562,8 +558,8 @@ fn alt_h_inside_an_archive_says_to_copy_out_first() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Ctrl+B lists every file in an archive at once, by its path from where
-/// the panel is, and F3 opens one from there as from its own directory.
+/// Ctrl+B lists every file in an archive at once, by path from the panel's
+/// place, and F3 opens one from there as from its own directory.
 #[test]
 fn ctrl_b_lists_every_file_in_an_archive() {
     let (dir, archive, mut app_state) = setup("flat");
@@ -602,10 +598,10 @@ fn type_in(app_state: &mut AppState, text: &str) {
     }
 }
 
-/// A 7z with its names encrypted asks for its password as it is gone into,
-/// again when the one given is wrong, and goes in with the right one. A
-/// zip's files ask as they are copied out. The pack dialog makes one with
-/// a password typed the same twice, and only a zip or a 7z.
+/// A 7z with encrypted names asks for its password on entering, again when it
+/// is wrong, and enters with the right one. A zip's files ask when extracted.
+/// The pack dialog makes one with a password typed twice the same, and only as
+/// a zip or 7z.
 #[test]
 fn a_password_is_asked_for_and_given() {
     use crate::app::Dialog;
@@ -637,7 +633,7 @@ fn a_password_is_asked_for_and_given() {
     assert_eq!(app_state.left.dir, here.join("box.7z"));
     assert!(shown(&app_state).contains(&"secret.txt".to_string()));
 
-    // The zip lists its names, and asks as a file is copied out.
+    // The zip lists its names, and asks when a file is extracted.
     app_state.open_dir(Side::Left, here.join("box.zip"), Some("secret.txt".as_ref()));
     press(&mut app_state, KeyCode::F(5));
     press(&mut app_state, KeyCode::Enter);
@@ -649,7 +645,7 @@ fn a_password_is_asked_for_and_given() {
     assert_eq!(app_state.error, None);
     assert_eq!(std::fs::read_to_string(out.join("secret.txt")).unwrap(), "hush");
 
-    // Packed with one: typed the same twice, and into what can hold one.
+    // Packed with one: typed twice the same, into a format that supports it.
     app_state.open_dir(Side::Left, here.clone(), Some("secret.txt".as_ref()));
     let fill = |app_state: &mut AppState, name: &str, password: &str, again: &str| {
         handle_key(app_state, KeyEvent::new(KeyCode::Char('p'), KeyModifiers::ALT));
@@ -662,7 +658,7 @@ fn a_password_is_asked_for_and_given() {
     fill(&mut app_state, "new.7z", "one", "two");
     assert!(app_state.error.as_deref().unwrap_or_default().contains("not the same"), "{:?}", app_state.error);
     app_state.reset_error();
-    // Typed only the second time, it is not left out without a word.
+    // Typed only the second time, it is not silently ignored.
     fill(&mut app_state, "new.7z", "", "one");
     assert!(app_state.error.as_deref().unwrap_or_default().contains("not the same"), "{:?}", app_state.error);
     assert!(app_state.workers.job.is_none());
@@ -673,7 +669,7 @@ fn a_password_is_asked_for_and_given() {
     fill(&mut app_state, "new.7z", "one", "one");
     finish(&mut app_state);
     assert_eq!(app_state.error, None);
-    // Kept for it: gone into without being asked.
+    // Remembered for it: entered without asking.
     app_state.open_dir(Side::Left, out.join("new.7z"), None);
     assert_eq!(asked(&app_state), None);
     assert!(shown(&app_state).contains(&"secret.txt".to_string()));
@@ -681,10 +677,10 @@ fn a_password_is_asked_for_and_given() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What is packed is never the archive it goes into: Overwrite on, both
-/// panels in one directory, a zip packed under its own name is refused -
-/// rather than written over with an archive of nothing, the walk leaving
-/// out the archive being made.
+/// The archive being written is never packed into itself: with Overwrite on and
+/// both panels in one directory, a zip packed under its own name is refused -
+/// instead of overwritten with an empty archive, the walk skipping the archive
+/// being made.
 #[test]
 fn an_archive_is_not_packed_into_itself() {
     let dir = scratch("pack-into-itself");
@@ -704,9 +700,9 @@ fn an_archive_is_not_packed_into_itself() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A 7z with its names encrypted is asked for its password before it is
-/// extracted or written into from outside - not only when gone into -
-/// and the work goes ahead once it is given.
+/// A 7z with encrypted names asks for its password before being extracted or
+/// written into from outside - not only when entered - and the work proceeds
+/// once given.
 #[test]
 fn a_locked_7z_asks_from_outside_too() {
     use crate::app::Dialog;
@@ -723,7 +719,7 @@ fn a_locked_7z_asks_from_outside_too() {
     app_state.open_dir(Side::Left, here.clone(), Some("box.7z".as_ref()));
     let asked = |app_state: &AppState| matches!(app_state.dialog, Some(Dialog::Password(_)));
 
-    // Alt+F9 on it, from the directory it is in.
+    // Alt+F9 on it, from its directory.
     handle_key(&mut app_state, KeyEvent::new(KeyCode::F(9), KeyModifiers::ALT));
     press(&mut app_state, KeyCode::Enter);
     assert!(asked(&app_state), "{:?}", app_state.error);
@@ -733,7 +729,7 @@ fn a_locked_7z_asks_from_outside_too() {
     assert_eq!(app_state.error, None);
     assert_eq!(std::fs::read_to_string(out.join("secret.txt")).unwrap(), "hush");
 
-    // F5 into it, from the other panel, before it was ever gone into.
+    // F5 into it from the other panel, before it was ever entered.
     crate::archive::forget_password(&here.join("box.7z"));
     crate::archive::forget_index(&here.join("box.7z"));
     app_state.open_dir(Side::Right, here.join("box.7z"), None);
@@ -755,8 +751,8 @@ fn a_locked_7z_asks_from_outside_too() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F5 and F8 on the tree inside an archive do what they do there: copied
-/// out of it to the other panel, deleted from it. Its top is left alone.
+/// F5 and F8 on the tree inside an archive work as there: extracting to the
+/// other panel, deleting from it. Its top is left alone.
 #[test]
 fn the_tree_f_keys_inside_an_archive() {
     let dir = scratch("tree-keys");
@@ -783,7 +779,7 @@ fn the_tree_f_keys_inside_an_archive() {
     press(&mut app_state, KeyCode::F(5));
     assert_eq!(app_state.error.take().as_deref(), Some("Not the top of the tree"));
 
-    // keep, after gone: copied out.
+    // keep, after gone: extracted.
     press(&mut app_state, KeyCode::Right);
     press(&mut app_state, KeyCode::Down);
     assert_eq!(app_state.tree_cursor(Side::Left), Some(archive.join("keep")));
@@ -791,7 +787,7 @@ fn the_tree_f_keys_inside_an_archive() {
     finish(&mut app_state);
     assert_eq!(std::fs::read_to_string(dir.join("out/keep/a.txt")).unwrap(), "a");
 
-    // gone: deleted from the archive, asked first.
+    // gone: deleted from the archive, after asking.
     press(&mut app_state, KeyCode::Up);
     assert_eq!(app_state.tree_cursor(Side::Left), Some(archive.join("gone")));
     press(&mut app_state, KeyCode::F(8));
@@ -803,10 +799,10 @@ fn the_tree_f_keys_inside_an_archive() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+L locks into the other panel with a password typed the same twice,
-/// a directory as a `.tar.age`, and lands there; Ctrl+Z takes it back. On
-/// locked files alone it opens them, asking once, and a wrong password is
-/// a question the job can skip.
+/// Alt+L locks into the other panel with a password typed twice the same, a
+/// directory as `.tar.age`, and lands there; Ctrl+Z undoes it. On locked files
+/// alone it unlocks, asking once, and a wrong password reopens the dialog for
+/// another.
 #[test]
 fn alt_l_locks_and_opens_again() {
     let dir = scratch("lock-keys");
@@ -836,7 +832,7 @@ fn alt_l_locks_and_opens_again() {
     assert_eq!(app_state.error.as_deref(), Some("Type the password first"));
     app_state.reset_error();
 
-    // The file and the directory, chosen together.
+    // The file and the directory, selected together.
     app_state.toggle_selection_no_size();
     app_state.panel_mut(Side::Left).state.select(None);
     on(&mut app_state, "photos");
@@ -852,12 +848,12 @@ fn alt_l_locks_and_opens_again() {
     assert!(out.join("photos.tar.age").is_file());
     assert!(here.join("notes.txt").is_file(), "what was locked stays");
 
-    // Ctrl+Z takes both away.
+    // Ctrl+Z removes both.
     handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
     finish(&mut app_state);
     assert!(!out.join("notes.txt.age").exists() && !out.join("photos.tar.age").exists());
 
-    // Locked once more, alone, it is landed on.
+    // Locked again, alone, it is landed on.
     app_state.clear_active_selections();
     on(&mut app_state, "notes.txt");
     alt_l(&mut app_state);
@@ -869,7 +865,7 @@ fn alt_l_locks_and_opens_again() {
     let landed = &app_state.right.children[app_state.right.state.selected().unwrap()];
     assert_eq!(landed.name_full, "notes.txt.age");
 
-    // On it, Alt+L opens it - into the other panel, once, with no Again.
+    // On it, Alt+L unlocks it - into the other panel, once, without Again.
     std::fs::remove_file(here.join("notes.txt")).unwrap();
     app_state.active_side = Side::Right;
     alt_l(&mut app_state);
@@ -879,8 +875,7 @@ fn alt_l_locks_and_opens_again() {
     finish(&mut app_state);
     assert!(!here.join("notes.txt").exists(), "nothing for a wrong one");
 
-    // Not a Retry with the same one: the dialog again, saying so, on what
-    // it did not open, for another.
+    // No Retry with the same password: the dialog again, saying so.
     assert_eq!(app_state.error, None);
     assert!(matches!(&app_state.dialog, Some(Dialog::Lock(form)) if form.unlock && form.wrong && form.default == here && form.sources == [(out.join("notes.txt.age"), false)]));
     type_in(&mut app_state, "pw");
@@ -891,9 +886,8 @@ fn alt_l_locks_and_opens_again() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+L into a directory whose name is not UTF-8: the field shows it as
-/// near as it can, and Enter on it as it opened goes to the directory
-/// itself, not to the name as shown.
+/// Alt+L into a non-UTF-8 directory: Enter on the field as it opened goes
+/// to the directory itself.
 #[cfg(unix)]
 #[test]
 fn alt_l_locks_into_a_directory_not_named_in_utf8() {
@@ -918,9 +912,8 @@ fn alt_l_locks_into_a_directory_not_named_in_utf8() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+P into a directory whose name is not UTF-8: the field shows it as
-/// near as it can, and the archive goes into the directory itself - with
-/// the name as it opened, or another format chosen with Tab.
+/// Alt+P into a non-UTF-8 directory: the archive goes into the directory
+/// itself, also after Tab changes the format.
 #[cfg(unix)]
 #[test]
 fn alt_p_packs_into_a_directory_not_named_in_utf8() {
@@ -948,8 +941,7 @@ fn alt_p_packs_into_a_directory_not_named_in_utf8() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+P on a directory whose name is not UTF-8: the archive is named with
-/// the name's own bytes, in whichever format Tab chooses.
+/// Alt+P on a non-UTF-8 name: the archive keeps the name's bytes.
 #[cfg(unix)]
 #[test]
 fn alt_p_names_the_archive_with_the_names_own_bytes() {
@@ -969,7 +961,7 @@ fn alt_p_names_the_archive_with_the_names_own_bytes() {
         archive.push(ending);
         out.join(archive)
     };
-    // A tar, as a zip or a 7z cannot hold a name that is not UTF-8.
+    // Tars: a zip or 7z cannot hold a non-UTF-8 name.
     for (tabs, ending) in [(2, ".tar.gz"), (3, ".tar.xz")] {
         handle_key(&mut app_state, KeyEvent::new(KeyCode::Char('p'), KeyModifiers::ALT));
         for _ in 0..tabs {
@@ -983,8 +975,8 @@ fn alt_p_names_the_archive_with_the_names_own_bytes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+F9 into a directory whose name is not UTF-8: Enter on the field as
-/// it opened extracts into the directory itself.
+/// Alt+F9 into a non-UTF-8 directory: Enter on the field as it opened
+/// extracts into the directory itself.
 #[cfg(unix)]
 #[test]
 fn alt_f9_extracts_into_a_directory_not_named_in_utf8() {

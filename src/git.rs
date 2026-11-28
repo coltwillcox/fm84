@@ -1,7 +1,6 @@
-//! The git branches a directory's repository has, and changing to another,
-//! and what has changed in it, file by file - by running git itself, which
-//! knows a repository's every layout and rule, rather than reading refs the
-//! way the path bar's label does.
+//! A repository's branches and switching between them, and its changes file by
+//! file - by running git itself, which knows every repository layout and rule,
+//! instead of reading refs as the path bar's label does.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -9,45 +8,44 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// What git says of a file, the weakest first: a directory holding several
-/// shows the strongest of them.
+/// Git's status for a file, weakest first: a directory holding several shows
+/// the strongest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mark {
     Ignored,
     Untracked,
-    /// Changed, and every change added to the index.
+    /// Changed, with every change staged.
     Staged,
-    /// Changed in the working tree since it was last added.
+    /// Changed in the working tree since last staged.
     Modified,
     /// Both sides of a merge changed it.
     Conflict,
 }
 
-/// The marks for a directory's entries, by their paths from it - a name, or
-/// under Ctrl+B a path through the directories below. Kept, and looked up,
-/// in Unicode's composed form: git on macOS gives `é` as one character
-/// while a file made on an older Mac disk holds it as `e` and an accent,
-/// and the two would never meet.
+/// The marks for a directory's entries, by relative path - a name, or under
+/// Ctrl+B a path into subdirectories. Stored and looked up in Unicode's
+/// composed form: git on macOS gives `é` as one character while a file from an
+/// older Mac disk holds `e` plus an accent, and the two would never match.
 #[derive(Debug, Default)]
 pub struct Status {
-    /// What git named itself: a file, or an untracked or ignored directory
-    /// whole.
+    /// What git named itself: a file, or a whole untracked or ignored
+    /// directory.
     named: HashMap<OsString, Mark>,
-    /// For a directory, the strongest of what is changed inside it. Nothing
-    /// that is only ignored: a directory is not ignored for holding some.
+    /// For a directory, the strongest change inside it. Not ignored-only: a
+    /// directory is not ignored for containing ignored files.
     inside: HashMap<OsString, Mark>,
-    /// For a directory git names whole - untracked, or ignored - or one
-    /// inside it: what all of it is. Git says nothing of its entries, only of
-    /// the directory, and so does `--`.
+    /// For a directory git names whole (untracked or ignored), or one inside
+    /// it: the status of all of it. Git reports only the directory, not its
+    /// entries, and so does `--`.
     whole: Option<Mark>,
 }
 
 impl Status {
-    /// The mark for the entry at `name`, if git has one for it. A file in an
-    /// untracked or ignored directory - which git names whole - is as that
-    /// directory is.
+    /// The mark for the entry at `name`, if git has one. A file inside an
+    /// untracked or ignored directory, which git names whole, takes the
+    /// directory's.
     pub fn mark(&self, name: &OsStr, is_dir: bool) -> Option<Mark> {
-        // The way out is not in the directory listed.
+        // The way out is not inside the listed directory.
         if name == ".." {
             return None;
         }
@@ -59,14 +57,14 @@ impl Status {
         if is_dir && let Some(&mark) = self.inside.get(name) {
             return Some(mark);
         }
-        // What git says of the entry itself comes first - an ignored file in
-        // an untracked directory is named as ignored - and only then what it
-        // says of the directory it is all in.
+        // Git's word on the entry itself comes first - an ignored file in an
+        // untracked directory is named as ignored - then its word on the
+        // enclosing directory.
         Path::new(name).ancestors().skip(1).filter(|dir| !dir.as_os_str().is_empty()).find_map(|dir| self.named.get(dir.as_os_str()).copied()).or(self.whole)
     }
 
-    /// Take in a line of `git status --porcelain`, by its path from the
-    /// directory listed.
+    /// Take in a `git status --porcelain` line, by path from the listed
+    /// directory.
     fn add(&mut self, path: PathBuf, mark: Mark) {
         let path = PathBuf::from(composed(path.as_os_str()).into_owned());
         if mark != Mark::Ignored {
@@ -80,13 +78,13 @@ impl Status {
     }
 }
 
-/// What git says has changed under `dir`, from `git status`: every file
-/// modified, staged, untracked or ignored, and what each directory holds.
+/// What changed under `dir`, from `git status`: every file modified, staged,
+/// untracked or ignored, and each directory's summary.
 pub fn status(dir: &Path) -> Result<Status, String> {
-    // Paths come back from the top of the repository; this is where `dir`
-    // sits in it, with a / on the end, or nothing at the top.
+    // Paths come relative to the repository's top; this is `dir`'s place in it,
+    // with a trailing /, or empty at the top.
     let prefix = git_bytes(dir, &["rev-parse", "--show-prefix"])?;
-    // Git for Windows could end it as Windows does.
+    // Git for Windows may end it Windows-style.
     let prefix = prefix.strip_suffix(b"\n").unwrap_or(&prefix);
     let prefix = prefix.strip_suffix(b"\r").unwrap_or(prefix);
     let output = git_bytes(dir, &["status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=normal", "--", "."])?;
@@ -97,9 +95,9 @@ pub fn status(dir: &Path) -> Result<Status, String> {
             continue;
         }
         let (x, y) = (record[0], record[1]);
-        // A rename or copy gives where it came from next, which is not here
-        // any more - one in the index, or one in the work tree, as git sees
-        // a file moved and then added with -N.
+        // A rename or copy is followed by its origin, which no longer exists
+        // here - in the index, or in the work tree, as git sees a file moved
+        // and then added with -N.
         if matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C') {
             records.next();
         }
@@ -110,8 +108,8 @@ pub fn status(dir: &Path) -> Result<Status, String> {
             (_, b' ') => Mark::Staged,
             _ => Mark::Modified,
         };
-        // The directory listed, or one it is inside, named whole: what is
-        // listed is all of it as that one is.
+        // The listed directory, or one containing it, named whole: everything
+        // listed shares that one's status.
         if record[3..].ends_with(b"/") && prefix.starts_with(&record[3..]) {
             status.whole = Some(mark);
             continue;
@@ -128,8 +126,8 @@ pub fn status(dir: &Path) -> Result<Status, String> {
     Ok(status)
 }
 
-/// A name in Unicode's composed form, as it is when it already is - most
-/// are. One that is not valid Unicode is left as it is.
+/// A name in Unicode's composed form, borrowed when already composed - most
+/// are. Invalid Unicode is left as is.
 fn composed(name: &OsStr) -> Cow<'_, OsStr> {
     use unicode_normalization::{UnicodeNormalization, is_nfc};
     match name.to_str() {
@@ -138,7 +136,7 @@ fn composed(name: &OsStr) -> Cow<'_, OsStr> {
     }
 }
 
-/// A path as git writes it - bytes, separated by / - as the system's own.
+/// A path as git writes it (bytes, separated by /) as a native one.
 fn from_git(path: &[u8]) -> PathBuf {
     #[cfg(unix)]
     {
@@ -151,8 +149,8 @@ fn from_git(path: &[u8]) -> PathBuf {
     }
 }
 
-/// The local branches of the repository `dir` is in, in git's order, and
-/// which of them is checked out - None when HEAD is detached.
+/// The local branches of `dir`'s repository, in git's order, and which is
+/// checked out - None when HEAD is detached.
 pub fn branches(dir: &Path) -> Result<(Vec<String>, Option<usize>), String> {
     let output = git(dir, &["for-each-ref", "--format=%(HEAD)%00%(refname:short)", "refs/heads/"])?;
     let mut names = Vec::new();
@@ -169,16 +167,16 @@ pub fn branches(dir: &Path) -> Result<(Vec<String>, Option<usize>), String> {
     Ok((names, current))
 }
 
-/// Check out `branch` in the repository `dir` is in. Git refuses when the
-/// change would lose work - edits to a file the other branch has otherwise -
-/// and what it says then is the error.
+/// Check out `branch` in `dir`'s repository. Git refuses when switching would
+/// lose work - edits to a file the other branch has differently - and its
+/// message is the error.
 pub fn switch(dir: &Path, branch: &str) -> Result<(), String> {
     git(dir, &["switch", "--no-guess", branch]).map(drop)
 }
 
-/// The directory `path` is in, and its name there: git is run from the one,
-/// on the other, so a file anywhere - fed to a panel from all over - is
-/// asked of the repository it is in.
+/// `path`'s directory and its name there: git runs in the one, on the other, so
+/// a file from anywhere (fed to a panel from all over) is asked of its own
+/// repository.
 fn where_and_name(path: &Path) -> Result<(&Path, &OsStr), String> {
     match (path.parent(), path.file_name()) {
         (Some(dir), Some(name)) => Ok((dir, name)),
@@ -186,16 +184,15 @@ fn where_and_name(path: &Path) -> Result<(&Path, &OsStr), String> {
     }
 }
 
-/// `git add` the file or directory at `path`: every change in it, new files
-/// too, to go into the next commit.
+/// `git add` the file or directory at `path`: all its changes, new files too,
+/// for the next commit.
 pub fn stage(path: &Path) -> Result<(), String> {
     let (dir, name) = where_and_name(path)?;
     git_bytes(dir, &[OsStr::new("add"), OsStr::new("--"), name]).map(drop)
 }
 
-/// Take what is staged of `path` back out of the index, leaving the file as
-/// it is. Before the first commit there is no HEAD to take it back to, and
-/// it is taken out of the index altogether.
+/// Unstage `path`, leaving the file as is. Before the first commit there is no
+/// HEAD to reset to, so it is removed from the index entirely.
 pub fn unstage(path: &Path) -> Result<(), String> {
     let (dir, name) = where_and_name(path)?;
     if git_bytes(dir, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok() {
@@ -205,21 +202,20 @@ pub fn unstage(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Throw away the changes to `path` that are not staged: it goes back to
-/// what the index holds, which is HEAD's unless something was staged.
+/// Discard `path`'s unstaged changes: it reverts to the index, which is HEAD's
+/// version unless something was staged.
 pub fn discard(path: &Path) -> Result<(), String> {
     let (dir, name) = where_and_name(path)?;
     git_bytes(dir, &[OsStr::new("restore"), OsStr::new("--worktree"), OsStr::new("--"), name]).map(drop)
 }
 
-/// The file at `path` as the last commit has it.
+/// The file at `path` as of the last commit.
 pub fn at_head(path: &Path) -> Result<Vec<u8>, String> {
     let (dir, name) = where_and_name(path)?;
     git_bytes(dir, &[OsStr::new("show"), head_spec(name).as_os_str()])
 }
 
-/// How big the file at `path` is as the last commit has it, asked before
-/// reading it.
+/// The size of `path` in the last commit, asked before reading it.
 pub fn size_at_head(path: &Path) -> Result<u64, String> {
     let (dir, name) = where_and_name(path)?;
     let output = git_bytes(dir, &[OsStr::new("cat-file"), OsStr::new("-s"), head_spec(name).as_os_str()])?;
@@ -227,28 +223,28 @@ pub fn size_at_head(path: &Path) -> Result<u64, String> {
     said.trim().parse().map_err(|_| said.trim().to_string())
 }
 
-/// `HEAD:./name`, the file in the directory git runs in as HEAD has it.
+/// `HEAD:./name`, the file in git's working directory as HEAD has it.
 fn head_spec(name: &OsStr) -> OsString {
     let mut spec = OsString::from("HEAD:./");
     spec.push(name);
     spec
 }
 
-/// A commit that changed a file, and where the file was then.
+/// A commit that changed a file, and the file's path then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileCommit {
     pub hash: String,
     /// When it was made, in seconds since the epoch.
     pub when: i64,
     pub subject: String,
-    /// The file's path in that commit, from the top of the repository, as
-    /// git writes it: it may have had another name before a rename.
+    /// The file's path in that commit, from the repository's top, as git writes
+    /// it: a rename may have changed it.
     pub path: Vec<u8>,
 }
 
-/// The commits that changed the file at `path`, newest first, followed back
-/// through its renames. A merge is left out: what it holds of the file is
-/// what one of its parents had.
+/// The commits that changed `path`, newest first, followed back through
+/// renames. Merges are left out: their version of the file is one of their
+/// parents'.
 pub fn file_history(path: &Path) -> Result<Vec<FileCommit>, String> {
     let (dir, name) = where_and_name(path)?;
     let output = git_bytes(
@@ -275,8 +271,8 @@ pub fn file_history(path: &Path) -> Result<Vec<FileCommit>, String> {
     Ok(commits)
 }
 
-/// Who last changed a line, as `git blame` says: the commit's author, when
-/// it was made, in seconds since the epoch, and its subject.
+/// Who last changed a line, per `git blame`: the commit's author, its time in
+/// seconds since the epoch, and its subject.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Blamed {
     pub author: String,
@@ -284,18 +280,18 @@ pub struct Blamed {
     pub summary: String,
 }
 
-/// Each line of the file at `path` as HEAD has it, by the commit that last
-/// changed it: an index into the commits given back beside them, each told
-/// once however many lines it changed.
+/// Each line of `path` as HEAD has it, by the commit that last changed it: an
+/// index into the commits returned alongside, each listed once however many
+/// lines it changed.
 pub fn blame(path: &Path) -> Result<(Vec<usize>, Vec<Blamed>), String> {
     let (dir, name) = where_and_name(path)?;
     let output = git_bytes(dir, &[OsStr::new("blame"), OsStr::new("--porcelain"), OsStr::new("HEAD"), OsStr::new("--"), name])?;
     Ok(parse_blame(&output))
 }
 
-/// `git blame --porcelain`: a line of the commit's hash and where the line
-/// is, then - the first time a commit is met - lines of what it is, then
-/// the line itself after a tab.
+/// `git blame --porcelain`: a line with the commit hash and position, then -
+/// the first time a commit appears - its details, then the line itself after a
+/// tab.
 fn parse_blame(output: &[u8]) -> (Vec<usize>, Vec<Blamed>) {
     let mut lines = Vec::new();
     let mut commits: Vec<Blamed> = Vec::new();
@@ -339,13 +335,13 @@ fn parse_blame(output: &[u8]) -> (Vec<usize>, Vec<Blamed>) {
     (lines, commits)
 }
 
-/// The file `commit` is of, as it was in that commit - read in the
-/// repository `dir` is in.
+/// The file `commit` refers to, as it was in that commit - read in `dir`'s
+/// repository.
 pub fn file_at(dir: &Path, commit: &FileCommit) -> Result<Vec<u8>, String> {
     git_bytes(dir, &[OsStr::new("cat-file"), OsStr::new("blob"), blob_spec(commit).as_os_str()])
 }
 
-/// How big the file `commit` is of was in it, asked before reading it.
+/// That file's size in `commit`, asked before reading it.
 pub fn file_size_at(dir: &Path, commit: &FileCommit) -> Result<u64, String> {
     let output = git_bytes(dir, &[OsStr::new("cat-file"), OsStr::new("-s"), blob_spec(commit).as_os_str()])?;
     let said = String::from_utf8_lossy(&output);
@@ -367,16 +363,16 @@ fn blob_spec(commit: &FileCommit) -> OsString {
     spec
 }
 
-/// When each commit that changed anything under `dir` in the last `weeks`
-/// weeks was made, in seconds since the epoch, newest first.
+/// The time of each commit touching anything under `dir` in the last `weeks`
+/// weeks, in seconds since the epoch, newest first.
 pub fn commit_times(dir: &Path, weeks: usize) -> Result<Vec<i64>, String> {
     let since = format!("--since={weeks}.weeks.ago");
     let output = git(dir, &["log", since.as_str(), "--format=%ct", "--", "."])?;
     Ok(output.lines().filter_map(|line| line.trim().parse().ok()).collect())
 }
 
-/// The commit `revision` names - a branch, a tag, `HEAD~3`, `stash@{0}` -
-/// in the repository `dir` is in.
+/// The commit `revision` names - a branch, tag, `HEAD~3`, `stash@{0}` - in
+/// `dir`'s repository.
 pub fn resolve(dir: &Path, revision: &str) -> Result<String, String> {
     let named = format!("{revision}^{{commit}}");
     match git(dir, &["rev-parse", "--verify", "--quiet", "--end-of-options", named.as_str()]) {
@@ -385,14 +381,14 @@ pub fn resolve(dir: &Path, revision: &str) -> Result<String, String> {
     }
 }
 
-/// Everything in `commit`'s tree, directories too, as `git ls-tree` lists
-/// it: NUL-separated, each with its size, and from the top whatever `dir`
-/// is in the repository.
+/// Everything in `commit`'s tree, directories included, as `git ls-tree` lists
+/// it: NUL-separated, with sizes, from the top whatever `dir`'s place in the
+/// repository.
 pub fn tree(dir: &Path, commit: &str) -> Result<Vec<u8>, String> {
     git_bytes(dir, &["ls-tree", "-r", "-t", "-l", "-z", "--full-tree", commit])
 }
 
-/// What a revision on R's list is.
+/// A revision's kind on R's list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RevisionKind {
     Branch,
@@ -402,27 +398,27 @@ pub enum RevisionKind {
     Commit,
 }
 
-/// A revision R can open: its name, when its commit was made, what that
-/// commit - or the tag, or the stash - says it is.
+/// A revision R can open: its name, its commit's time, and what the commit (or
+/// tag, or stash) says it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Revision {
     pub kind: RevisionKind,
     pub name: String,
     pub when: Option<i64>,
     pub subject: String,
-    /// The branch checked out.
+    /// The checked-out branch.
     pub current: bool,
 }
 
-/// Tags listed at most, the newest first: a repository with thousands of
-/// them would bury everything else.
+/// The most tags listed, newest first: a repository with thousands would bury
+/// everything else.
 const TAGS: usize = 100;
-/// The last commits listed.
+/// The recent commits listed.
 const COMMITS: usize = 50;
 
-/// Everything R lists for the repository `dir` is in: the local branches,
-/// those of the remotes, the tags, the stashes and the last commits - in
-/// that order, each kind as git sorts it but the tags, newest first.
+/// Everything R lists for `dir`'s repository: local branches, remote ones,
+/// tags, stashes and recent commits - in that order, each kind as git sorts it,
+/// except tags, newest first.
 pub fn revisions(dir: &Path) -> Result<Vec<Revision>, String> {
     let line = |text: &str| -> Vec<String> { text.split('\0').map(str::to_string).collect() };
     let refs = git(
@@ -435,7 +431,7 @@ pub fn revisions(dir: &Path) -> Result<Vec<Revision>, String> {
         let kind = if full.starts_with("refs/heads/") {
             RevisionKind::Branch
         } else if full.starts_with("refs/remotes/") {
-            // origin/HEAD is only another name for one of the others.
+            // origin/HEAD is only an alias for one of the others.
             if full.ends_with("/HEAD") {
                 continue;
             }
@@ -451,7 +447,7 @@ pub fn revisions(dir: &Path) -> Result<Vec<Revision>, String> {
             current: head == "*",
         });
     }
-    // Newest tag first, and only so many.
+    // Newest tags first, and only so many.
     let (mut tags, mut rest): (Vec<Revision>, Vec<Revision>) = found.into_iter().partition(|revision| revision.kind == RevisionKind::Tag);
     tags.sort_by_key(|tag| std::cmp::Reverse(tag.when));
     tags.truncate(TAGS);
@@ -468,7 +464,7 @@ pub fn revisions(dir: &Path) -> Result<Vec<Revision>, String> {
             });
         }
     }
-    // A repository with no commit yet has none to list.
+    // A repository without commits has none to list.
     let count = format!("-n{COMMITS}");
     let commits = git(dir, &["log", count.as_str(), "--format=%h%x00%ct%x00%s"]).unwrap_or_default();
     for fields in commits.lines().map(line) {
@@ -482,7 +478,7 @@ pub fn revisions(dir: &Path) -> Result<Vec<Revision>, String> {
             });
         }
     }
-    // Stable, so each kind keeps the order it was put in.
+    // Stable, so each kind keeps its order.
     rest.sort_by_key(|revision| revision.kind);
     Ok(rest)
 }
@@ -493,8 +489,8 @@ pub fn commit_time(dir: &Path, commit: &str) -> Option<std::time::SystemTime> {
     Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
 }
 
-/// git writing the contents of `object` - a file as a commit has it - to
-/// the pipe of the process given back.
+/// git writing `object`'s contents (a file as a commit has it) to the pipe of
+/// the returned process.
 pub fn blob(dir: &Path, object: &str) -> std::io::Result<std::process::Child> {
     Command::new("git")
         .arg("-C")
@@ -508,7 +504,7 @@ pub fn blob(dir: &Path, object: &str) -> std::io::Result<std::process::Child> {
         .spawn()
 }
 
-/// The top of the repository `dir` is in, and where `dir` is below it.
+/// The top of `dir`'s repository, and `dir`'s place below it.
 pub fn top_and_prefix(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     let top = git(dir, &["rev-parse", "--show-toplevel"])?;
     let top = PathBuf::from(top.trim_end_matches(['\n', '\r']));
@@ -517,9 +513,9 @@ pub fn top_and_prefix(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     Ok((top, prefix))
 }
 
-/// The file git writes to each time HEAD moves - a commit, a checkout, a
-/// reset - in the repository the file at `path` is in: its HEAD's log, or
-/// HEAD itself where no log is kept. Its time says when HEAD last changed.
+/// The file git writes whenever HEAD moves - commit, checkout, reset - in the
+/// repository of the file at `path`: HEAD's log, or HEAD itself where no log is
+/// kept. Its time says when HEAD last changed.
 pub fn head_log(path: &Path) -> Option<PathBuf> {
     let (dir, _) = where_and_name(path).ok()?;
     let git_dir = PathBuf::from(git(dir, &["rev-parse", "--absolute-git-dir"]).ok()?.trim_end_matches(['\n', '\r']));
@@ -527,26 +523,25 @@ pub fn head_log(path: &Path) -> Option<PathBuf> {
     Some(if log.is_file() { log } else { git_dir.join("HEAD") })
 }
 
-/// Run git in `dir`, giving back what it wrote, or what it said went wrong.
-/// Nothing it could ask for is answered: a prompt would wait for good on a
-/// terminal fm84 is drawing on.
+/// Run git in `dir`, returning its output or its error message. Nothing it
+/// might ask is answered: a prompt would block forever on fm84's terminal.
 fn git(dir: &Path, arguments: &[&str]) -> Result<String, String> {
     git_bytes(dir, arguments).map(|output| String::from_utf8_lossy(&output).into_owned())
 }
 
-/// As `git`, what it wrote as bytes: a file name need not be UTF-8.
+/// As `git`, with output as bytes: a file name need not be UTF-8.
 fn git_bytes<S: AsRef<OsStr>>(dir: &Path, arguments: &[S]) -> Result<Vec<u8>, String> {
     let output = Command::new("git")
         .arg("-C")
         .arg(dir)
         .args(arguments)
         .env("GIT_TERMINAL_PROMPT", "0")
-        // A name is the file of that name: `*` or `[ab].rs` matching others
-        // instead, or `:(top)` read as git's own, would stage or throw away
-        // the changes of files no one chose.
+        // A name means the file of that name: `*` or `[ab].rs` matching others,
+        // or `:(top)` read as git syntax, would stage or discard changes to
+        // files nobody chose.
         .env("GIT_LITERAL_PATHSPECS", "1")
-        // Locks nothing: a status that refreshed the index could get in the
-        // way of a commit being made in the shell beside it.
+        // Takes no locks: a status refreshing the index could interfere with a
+        // commit being made in a shell alongside.
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null())
         .output()
@@ -554,10 +549,10 @@ fn git_bytes<S: AsRef<OsStr>>(dir: &Path, arguments: &[S]) -> Result<Vec<u8>, St
     if output.status.success() {
         return Ok(output.stdout);
     }
-    // Git's message as one line, as the error popup wraps it: its line
-    // breaks, and the tabs it indents file names by, made single spaces. The
-    // "error:" it opens with goes, since the popup says as much, and nothing
-    // that would reach the terminal is left in.
+    // Git's message as one line, as the error popup wraps it: line breaks and
+    // the tabs indenting file names become single spaces. The leading "error:"
+    // goes, as the popup says that, and nothing that would reach the terminal
+    // remains.
     let said = String::from_utf8_lossy(&output.stderr).split_whitespace().collect::<Vec<_>>().join(" ");
     let said = said.strip_prefix("error: ").or_else(|| said.strip_prefix("fatal: ")).unwrap_or(&said);
     let message: String = said.chars().map(|c| if c.is_control() { '.' } else { c }).collect();
@@ -568,9 +563,8 @@ fn git_bytes<S: AsRef<OsStr>>(dir: &Path, arguments: &[S]) -> Result<Vec<u8>, St
 mod tests {
     use super::*;
 
-    /// A repository of its own, with git told who is committing so a machine
-    /// with no identity set can still make one. None when there is no git to
-    /// run, which leaves nothing to test.
+    /// A fresh repository, with a committer identity set so a machine without
+    /// one can still commit. None without git, leaving nothing to test.
     fn repository(name: &str) -> Option<std::path::PathBuf> {
         let dir = std::env::temp_dir().join(format!("fm84-git-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -609,14 +603,14 @@ mod tests {
         assert_eq!(branches(&dir).unwrap().1, Some(0));
         assert_eq!(crate::fs_ops::git_branch(&dir).as_deref(), Some("feature/tabs"));
 
-        // A branch that is not there is refused, in git's words.
+        // A missing branch is refused, in git's words.
         let refused = switch(&dir, "nowhere").unwrap_err();
         assert!(refused.contains("nowhere"), "{refused}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Each kind of change, by the path from where it is asked - a
-    /// directory below the top included - and what directories hold.
+    /// Each kind of change, by path from where asked - a subdirectory included -
+    /// and what directories hold.
     #[test]
     fn what_has_changed_file_by_file() {
         let Some(dir) = repository("status") else {
@@ -645,26 +639,26 @@ mod tests {
         assert_eq!(mark("new.txt", false), Some(Mark::Untracked));
         assert_eq!(mark("build", true), Some(Mark::Ignored));
         assert_eq!(mark("fresh", true), Some(Mark::Untracked));
-        // The strongest of what is inside: one modified beside one staged.
+        // The strongest inside: one modified beside one staged.
         assert_eq!(mark("src", true), Some(Mark::Modified));
         assert_eq!(mark(".git", true), None);
         // Under Ctrl+B, by paths: each its own, and inside an untracked
-        // directory as the directory is.
+        // directory as the directory.
         let sep = std::path::MAIN_SEPARATOR;
         assert_eq!(mark(&format!("src{sep}main.rs"), false), Some(Mark::Staged));
         assert_eq!(mark(&format!("src{sep}deep{sep}lib.rs"), false), Some(Mark::Modified));
         assert_eq!(mark(&format!("fresh{sep}a.txt"), false), Some(Mark::Untracked));
         assert_eq!(mark(&format!("src{sep}deep{sep}other.rs"), false), None);
 
-        // From a directory below the top, by paths from there.
+        // From a subdirectory, by paths from there.
         let below = super::status(&dir.join("src")).unwrap();
         assert_eq!(below.mark(OsStr::new("main.rs"), false), Some(Mark::Staged));
         assert_eq!(below.mark(OsStr::new("deep"), true), Some(Mark::Modified));
         assert_eq!(below.mark(OsStr::new("file.txt"), false), None);
 
-        // Inside an untracked or an ignored directory, and one below that:
-        // all of it as the directory is, but the way out.
-        // Git does not see a directory with nothing in it.
+        // Inside an untracked or ignored directory, and one below that: all of
+        // it as the directory, except the way out. Git does not see empty
+        // directories.
         std::fs::create_dir_all(dir.join("fresh/deeper")).unwrap();
         std::fs::write(dir.join("fresh/deeper/b.txt"), "").unwrap();
         std::fs::write(dir.join("fresh/x.log"), "").unwrap();
@@ -680,9 +674,9 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A file moved and added with -N is a rename in the work tree, which
-    /// git follows with where it came from: that is not a record of its own,
-    /// to mark whatever its letters past the third happen to name.
+    /// A file moved and added with -N is a work-tree rename, which git follows
+    /// with its origin: that is not a record of its own, to be marked by
+    /// whatever its letters past the third happen to say.
     #[test]
     fn a_rename_in_the_work_tree_marks_only_where_it_went() {
         let Some(dir) = repository("worktree-rename") else {
@@ -702,7 +696,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// An accented name matches whichever way either side spells it.
+    /// An accented name matches however either side spells it.
     #[test]
     fn an_accent_matches_composed_or_not() {
         let (composed, decomposed) = ("caf\u{e9}.txt", "cafe\u{301}.txt");
@@ -719,15 +713,15 @@ mod tests {
     fn outside_a_repository_is_an_error() {
         let dir = std::env::temp_dir().join(format!("fm84-git-none-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // Unless the temporary directory is itself in a repository.
+        // Unless the temp directory is itself in a repository.
         if crate::fs_ops::git_branch(&dir).is_none() {
             assert!(branches(&dir).is_err());
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A file changed, staged, unstaged and its changes thrown away; and
-    /// what the last commit holds of it, from a directory below the top.
+    /// A file changed, staged, unstaged and discarded; and its last-commit
+    /// version, from a subdirectory.
     #[test]
     fn a_file_is_staged_unstaged_and_its_changes_discarded() {
         let Some(dir) = repository("stage") else {
@@ -746,22 +740,22 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "main\n");
         assert_eq!(mark(&dir, "file.txt"), None);
 
-        // A new file in a directory: staged, and taken out again.
+        // A new file in a directory: staged, and unstaged again.
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         let new = dir.join("sub").join("new.txt");
         std::fs::write(&new, "new\n").unwrap();
         stage(&new).unwrap();
         assert_eq!(mark(&dir.join("sub"), "new.txt"), Some(Mark::Staged));
-        // Not in HEAD, which git says.
+        // Not in HEAD, as git says.
         assert!(at_head(&new).is_err());
         unstage(&new).unwrap();
         assert_eq!(mark(&dir.join("sub"), "new.txt"), Some(Mark::Untracked));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Blame's porcelain read: each line by its commit, a commit's author,
-    /// time and subject from the first of its lines, and the same commit met
-    /// again further down - where git does not say them again - the same one.
+    /// Blame's porcelain parsed: each line by commit, a commit's author, time
+    /// and subject from its first line, and the same commit met again later
+    /// (where git omits the details) recognised as the same.
     #[test]
     fn blame_is_read_line_by_line() {
         let a = "a".repeat(40);
@@ -787,9 +781,8 @@ mod tests {
         );
     }
 
-    /// A name is the file of that name, never a pattern: staging or throwing
-    /// away the changes of a file called `*` touches it alone, not every
-    /// file beside it.
+    /// A name is that file, never a pattern: staging or discarding a file named
+    /// `*` touches only it, not every file beside it.
     #[test]
     fn a_name_like_a_pattern_is_only_itself() {
         let Some(dir) = repository("pattern") else {
@@ -824,8 +817,8 @@ mod tests {
         assert_eq!(file_now, "file changed\n", "file.txt's changes kept");
     }
 
-    /// Before the first commit there is no HEAD to unstage back to: what is
-    /// staged comes out of the index all the same.
+    /// Before the first commit there is no HEAD to unstage to: staged changes
+    /// still leave the index.
     #[test]
     fn a_file_is_unstaged_before_the_first_commit() {
         let dir = std::env::temp_dir().join(format!("fm84-git-unborn-{}", std::process::id()));
@@ -842,8 +835,8 @@ mod tests {
         assert_eq!(status(&dir).unwrap().mark(OsStr::new("first.txt"), false), Some(Mark::Untracked));
         std::fs::remove_dir_all(&dir).unwrap();
     }
-    /// A file's commits, newest first and back through a rename, and the
-    /// file as each of them had it - asked from a directory below the top.
+    /// A file's commits, newest first and back through a rename, and its
+    /// version at each - asked from a subdirectory.
     #[test]
     fn a_files_history_follows_it_through_a_rename() {
         let Some(dir) = repository("history") else {
@@ -874,7 +867,7 @@ mod tests {
         let below = dir.join("sub");
         assert_eq!(file_at(&below, &history[1]).unwrap(), b"second\n");
         assert_eq!(file_at(&below, &history[2]).unwrap(), b"main\n");
-        // A file git has never seen has no history to step through.
+        // A file git never saw has no history to step through.
         std::fs::write(below.join("new.txt"), "new\n").unwrap();
         assert!(file_history(&below.join("new.txt")).unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();

@@ -1,43 +1,43 @@
-//! Deleting for good, with feeling, when F11 says so: the rows of what is
-//! going burst into pixels for a moment before the delete takes them away.
-//! Never for the trash, which is the safe way, and quietly so.
+//! Deleting for good, with flair, when F11 enables it: the rows burst into
+//! pixels for a moment before the delete removes them. Never for the trash,
+//! the safe and quiet way.
 
 use super::*;
 
-/// How long the rows take to burst.
+/// How long the burst takes.
 pub const EXPLOSION: Duration = Duration::from_millis(600);
 
-/// Rows bursting, and the delete waiting on them.
+/// Rows bursting, with the delete waiting on them.
 pub struct Explosion {
     pub side: Side,
-    /// The rows, by the names the panel lists them under.
+    /// The rows, by their panel names.
     pub names: HashSet<OsString>,
     pub started: Instant,
     items: Vec<(PathBuf, bool)>,
 }
 
 impl Explosion {
-    /// How far the burst has got, from 0 to 1.
+    /// The burst's progress, from 0 to 1.
     pub fn progress(&self) -> f64 {
         (self.started.elapsed().as_secs_f64() / EXPLOSION.as_secs_f64()).min(1.0)
     }
 }
 
 impl AppState {
-    /// A delete for good of `items`: the rows of those the active panel shows
-    /// burst first, and the delete starts once they have.
+    /// A permanent delete of `items`: the visible rows burst first, then the
+    /// delete starts.
     pub fn explode_then_delete(&mut self, items: Vec<(PathBuf, bool)>) {
         let side = self.active_side;
         let panel = self.panel(side);
         let names: HashSet<OsString> = panel.children.iter().filter(|item| items.iter().any(|(path, _)| *path == item.path_in(&panel.dir))).map(|item| item.name_os.clone()).collect();
-        // Nothing on screen to burst: straight on with the delete.
+        // Nothing on screen to burst: delete at once.
         if names.is_empty() {
             return self.start_delete(items);
         }
         self.explosion = Some(Explosion { side, names, started: Instant::now(), items });
     }
 
-    /// Once the rows have burst, the delete they were bursting for.
+    /// Once the rows have burst, start their delete.
     pub fn poll_explosion(&mut self) {
         if self.explosion.as_ref().is_some_and(|explosion| explosion.started.elapsed() >= EXPLOSION)
             && let Some(explosion) = self.explosion.take()
@@ -47,14 +47,14 @@ impl AppState {
     }
 }
 
-/// A row's cell of `width`, `progress` of the way through bursting: solid
-/// at first, then breaking into pixels that thin out to nothing. `seed`
-/// keeps each cell and row its own pattern, `frame` moves it along.
+/// A row's cell of `width` at `progress` through the burst: solid at first,
+/// then breaking into pixels that thin to nothing. `seed` gives each cell and
+/// row its own pattern; `frame` animates it.
 pub fn blast(width: usize, progress: f64, seed: u64, frame: u64) -> Vec<(char, u8)> {
     const PIXELS: [char; 6] = ['█', '▓', '▒', '░', '*', '·'];
     (0..width as u64)
         .map(|x| {
-            // A cheap hash, as good as a random number for this.
+            // A cheap hash, random enough for this.
             let mut hash = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ x.wrapping_mul(0xBF58_476D_1CE4_E5B9) ^ frame.wrapping_mul(0x94D0_49BB_1331_11EB);
             hash ^= hash >> 31;
             hash = hash.wrapping_mul(0xD6E8_FEB8_6659_FD93);
@@ -63,7 +63,7 @@ pub fn blast(width: usize, progress: f64, seed: u64, frame: u64) -> Vec<(char, u
             if chance > 1.0 - progress * 0.95 {
                 return (' ', 0);
             }
-            // The further on, the finer the pixels.
+            // The further along, the finer the pixels.
             let fine = ((progress + chance * 0.3) * PIXELS.len() as f64) as usize;
             (PIXELS[fine.min(PIXELS.len() - 1)], (hash >> 40) as u8 % 3)
         })
@@ -113,7 +113,7 @@ mod tests {
         }
         assert!(!dir.join("doomed.txt").exists());
 
-        // Not on screen: nothing to burst, and straight on.
+        // Not on screen: nothing to burst, delete at once.
         std::fs::write(dir.join("elsewhere.txt"), "x").unwrap();
         app_state.open_dir(Side::Left, std::env::temp_dir(), None);
         app_state.explode_then_delete(vec![(dir.join("elsewhere.txt"), false)]);

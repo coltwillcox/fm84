@@ -1,24 +1,22 @@
-//! What git says of each entry in a panel: modified, staged, untracked,
-//! ignored or in conflict. Asked on a thread of its own once the listing is
-//! in, so a repository slow to answer never holds the panel up - the marks
-//! come in when git does.
+//! Git's status for each panel entry: modified, staged, untracked, ignored or
+//! conflicted. Asked on its own thread after listing, so a slow repository
+//! never holds up the panel - marks arrive when git answers.
 
 use super::*;
 
-/// One panel's marks, and those on their way.
+/// One panel's marks, and those pending.
 #[derive(Default)]
 pub struct PanelGit {
     /// The directory they are for.
     pub dir: PathBuf,
     pub status: Option<crate::git::Status>,
-    /// The one git running for the panel, and the directory it was asked
-    /// about. Never more than one: in a large repository a status can take
-    /// seconds, and a directory that keeps changing - a build writing into
-    /// it - would otherwise have a new one started at every reread, while
-    /// the ones before it still ran.
+    /// The one git run for the panel, and its directory. Never more than one:
+    /// in a large repository a status can take seconds, and a directory that
+    /// keeps changing - a build writing into it - would start a new one every
+    /// reread while older ones still ran.
     running: Option<(PathBuf, Receiver<Option<crate::git::Status>>)>,
-    /// Asked for again while one was running: once it is done, one more,
-    /// for however many rereads came meanwhile.
+    /// Asked again while one ran: once it finishes, one more run, however many
+    /// rereads came meanwhile.
     queued: bool,
 }
 
@@ -27,11 +25,10 @@ impl AppState {
         self.panel(side).git.status.as_ref()
     }
 
-    /// Ask git again about `dir`, which the panel has just listed: in a
-    /// repository, and not inside an archive, where git has nothing to say -
-    /// and only while F11 has the marks on.
-    /// The marks there are kept until the new ones come, so a reread does not
-    /// flicker; another directory's go at once.
+    /// Ask git again about `dir`, just listed: in a repository, not in an
+    /// archive, and only while F11 has marks on. The old marks stay until the
+    /// new ones come, so a reread does not flicker; another directory's go at
+    /// once.
     pub(super) fn request_git_marks(&mut self, side: Side, dir: &Path, in_repository: bool) {
         let wanted = in_repository && self.options.git_marks;
         let git = &mut self.panel_mut(side).git;
@@ -40,7 +37,7 @@ impl AppState {
             git.dir = dir.to_path_buf();
         }
         if !wanted {
-            // What is running is let go: it would only bring marks back.
+            // Drop what is running: it would only bring marks back.
             git.status = None;
             git.running = None;
             git.queued = false;
@@ -53,8 +50,7 @@ impl AppState {
         }
     }
 
-    /// Take in whichever marks have come since the last frame, and start
-    /// the git waiting for its turn.
+    /// Take any marks that came since the last frame, and start a queued run.
     pub fn poll_git_marks(&mut self) {
         for side in Side::BOTH {
             let git = &mut self.panel_mut(side).git;
@@ -66,7 +62,7 @@ impl AppState {
                 Err(TryRecvError::Empty) => continue,
                 Err(TryRecvError::Disconnected) => None,
             };
-            // About a directory the panel has since left, it is no use.
+            // About a directory the panel has since left: useless.
             if *asked == git.dir {
                 git.status = status;
             }
@@ -79,7 +75,7 @@ impl AppState {
 }
 
 impl PanelGit {
-    /// Git, on a thread of its own, about the panel's directory.
+    /// Git, on its own thread, about the panel's directory.
     fn start(&mut self) {
         let (sender, answer) = mpsc::channel();
         let dir = self.dir.clone();
@@ -94,7 +90,7 @@ impl PanelGit {
 mod tests {
     use super::*;
 
-    /// Rereads while git runs wait for it, and come to one more run.
+    /// Rereads while git runs wait for it, and add up to one more run.
     #[test]
     fn one_git_at_a_time_and_one_more_for_what_came_meanwhile() {
         let dir = std::env::temp_dir().join(format!("fm84-git-throttle-{}", std::process::id()));
@@ -110,7 +106,7 @@ mod tests {
             app_state.request_git_marks(Side::Left, &dir, true);
         }
         assert!(app_state.left.git.running.is_some() && app_state.left.git.queued);
-        // The queued one runs once the first is in, and then nothing more.
+        // The queued run starts once the first is in, and nothing more.
         let wait = |app_state: &mut AppState| {
             let start = Instant::now();
             while app_state.left.git.running.is_some() && start.elapsed() < Duration::from_secs(10) {
@@ -127,7 +123,7 @@ mod tests {
         wait(&mut app_state);
         assert!(app_state.left.git.status.is_some() && !app_state.left.git.queued);
 
-        // An answer about a directory the panel has left is not taken.
+        // An answer about a directory the panel left is ignored.
         app_state.request_git_marks(Side::Left, &dir, true);
         std::fs::create_dir_all(&other).unwrap();
         app_state.request_git_marks(Side::Left, &other, true);

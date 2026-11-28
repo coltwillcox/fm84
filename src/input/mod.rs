@@ -1,5 +1,5 @@
-//! Keys, pastes and the mouse, each to whatever is on top: a running job, an
-//! error, the dialog that is open, then the screen.
+//! Keys, pastes and the mouse, each routed to what is on top: a running job, an
+//! error, the open dialog, then the screen.
 
 use crate::app::{AfterSave, Answer, AppState, Clashes, Dialog, FindFiles, PromptKind, Saved, Screen, Side, TextInput, TransferKind, read_only};
 use crate::fs_ops::{check_destinations, create_directory, create_file, create_hard_link, create_symlink, is_plain_name, is_same_entry, path_exists, rename_path, transfer_targets, typed_path};
@@ -24,13 +24,13 @@ mod tests;
 
 pub(crate) use self::launch::{detach, open_with_default};
 
-/// The mouse, as the terminal would send it, for the drawing's tests.
+/// A mouse event as the terminal would send it, for drawing tests.
 #[cfg(test)]
 pub(crate) fn handle_mouse_for_tests(app_state: &mut AppState, event: MouseEvent) -> bool {
     mouse_to(app_state, event)
 }
 
-/// A key, as the terminal would send it, for the drawing's tests.
+/// A key as the terminal would send it, for drawing tests.
 #[cfg(test)]
 pub(crate) fn handle_key_for_tests(app_state: &mut AppState, key: KeyEvent) -> bool {
     handle_key(app_state, key)
@@ -45,15 +45,15 @@ pub fn handle_input(app_state: &mut AppState) -> Result<bool> {
     if setup_from_post(app_state, &event) {
         return Ok(true);
     }
-    // Whatever wakes fm84 from the night drive, or skips the POST screen,
-    // does only that.
+    // Whatever wakes fm84 from the night drive, or skips the POST screen, does
+    // only that.
     if matches!(event, Event::Key(_) | Event::Paste(_) | Event::Mouse(_)) && app_state.wake() {
         return Ok(true);
     }
     match event {
-        // Windows reports a press and a release for every key. Acting on the
-        // release too would run each action twice, and toggles would cancel
-        // themselves out. Repeat is kept so held keys still work.
+        // Windows reports a press and a release for every key. Acting on
+        // releases too would run each action twice, and toggles would cancel
+        // out. Repeats are kept so held keys still work.
         Event::Key(key) if key.kind != KeyEventKind::Release => return Ok(handle_key(app_state, key)),
         Event::Paste(text) => handle_paste(app_state, &text),
         Event::Mouse(mouse_event) => return Ok(mouse_to(app_state, mouse_event)),
@@ -62,8 +62,8 @@ pub fn handle_input(app_state: &mut AppState) -> Result<bool> {
     Ok(true)
 }
 
-/// Del on the POST screen goes to F11, as to SETUP. True when it did; any
-/// other key skips the screen, as it wakes from the night drive.
+/// Del on the POST screen opens F11, as SETUP. True if it did; any other key
+/// skips the screen, as it wakes the night drive.
 fn setup_from_post(app_state: &mut AppState, event: &Event) -> bool {
     let del = matches!(event, Event::Key(key) if key.code == KeyCode::Delete && key.kind != KeyEventKind::Release);
     if !del || app_state.post.take().is_none() {
@@ -73,8 +73,8 @@ fn setup_from_post(app_state: &mut AppState, event: &Event) -> bool {
     true
 }
 
-/// A key from Alt+W's phone, as if typed. Never one that quits: the phone
-/// has no F10.
+/// A key from Alt+W's phone, as if typed. Never one that quits: the phone has
+/// no F10.
 pub fn handle_remote_key(app_state: &mut AppState, key: KeyEvent) {
     if app_state.wake() {
         return;
@@ -82,24 +82,23 @@ pub fn handle_remote_key(app_state: &mut AppState, key: KeyEvent) {
     handle_key(app_state, key);
 }
 
-/// A key, to whatever is on top: a running job, then an error, then the
-/// dialog that is open, then the screen. Each answers only its own keys, so
-/// nothing a key is not meant for can act on it. False to quit.
+/// Route a key to what is on top: a running job, then an error, then the open
+/// dialog, then the screen. Each handles only its own keys, so nothing can act
+/// on a key not meant for it. False to quit.
 fn handle_key(app_state: &mut AppState, key: KeyEvent) -> bool {
-    // What the last search came to stays up until the next key.
+    // The last search's result stays up until the next key.
     app_state.find_note = None;
-    // Rows bursting are on their way out, the delete about to start: no key
-    // gets in before it.
+    // Bursting rows are on their way out, the delete about to start: no key
+    // gets in first.
     if app_state.explosion.is_some() {
         return true;
     }
 
-    // A character carrying Ctrl or Alt is a chord, not text. Only the chords
-    // bound are acted on, and the rest are dropped instead of falling through
-    // as typed characters - they would otherwise land in the file being
-    // edited, in a filename, or on a yes/no prompt. AltGr reports as Ctrl+Alt
-    // on Windows and does produce text (@, EUR, ...), so a chord is a lone
-    // Ctrl or a lone Alt.
+    // A character with Ctrl or Alt is a chord, not text. Only bound chords act,
+    // the rest are dropped instead of falling through as typed characters -
+    // they would land in the edited file, a filename, or a yes/no prompt. AltGr
+    // reports as Ctrl+Alt on Windows and does produce text (@, EUR, ...), so a
+    // chord is a lone Ctrl or a lone Alt.
     if let KeyCode::Char(c) = key.code
         && key.modifiers.contains(KeyModifiers::CONTROL) != key.modifiers.contains(KeyModifiers::ALT)
     {
@@ -110,17 +109,16 @@ fn handle_key(app_state: &mut AppState, key: KeyEvent) -> bool {
     if app_state.workers.job.is_some() {
         return job_key(app_state, key);
     }
-    // F10 means the same over everything else - Alt+F10, the tree, aside.
+    // F10 means the same over everything else - except Alt+F10, the tree.
     if key.code == KeyCode::F(10) && !key.modifiers.contains(KeyModifiers::ALT) {
         app_state.stay_put = key.modifiers.contains(KeyModifiers::SHIFT);
         return !request_quit(app_state);
     }
     if app_state.error.is_some() {
         // An error covers whatever is behind it - a panel, the viewer, the
-        // editor with a save that failed, the options with one that did.
-        // Esc or Enter puts it away and nothing else gets past it: Space or a
-        // letter would otherwise select or search in a panel that cannot be
-        // seen.
+        // editor after a failed save, the options after a failed write. Esc or
+        // Enter dismisses it and nothing else gets past: Space or a letter
+        // would otherwise select or search in a hidden panel.
         if matches!(key.code, KeyCode::Esc | KeyCode::Enter) {
             app_state.reset_error();
         }
@@ -141,62 +139,61 @@ fn handle_key(app_state: &mut AppState, key: KeyEvent) -> bool {
 
 /// Ctrl or Alt with a character.
 fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
-    // Not behind a dialog or an error: whatever is covered could not show
-    // what the key did. Nor in a panel during a job, about to be reread.
+    // Not behind a dialog or error: the covered view could not show the key's
+    // effect. Nor in a panel during a job, about to be reread.
     let clear = app_state.dialog.is_none() && app_state.error.is_none();
     let in_editor = clear && app_state.is_editing();
     let in_viewer = clear && app_state.is_viewing();
-    // Not in a panel showing its tree, where the files behind it cannot be
-    // seen to be acted on.
+    // Not in a panel showing its tree, whose files are hidden.
     let in_panel = clear && app_state.workers.job.is_none() && matches!(app_state.screen, Screen::Panels) && !app_state.panel_busy(app_state.active_side) && app_state.panel(app_state.active_side).tree.is_none();
 
-    // Alt+* inverts the directories as well as the files. Ctrl is an alias
-    // for the terminals that can report it; most send Ctrl+* as a bare * or
-    // not at all, while Alt arrives anywhere.
-    // Alt+R in Find or Replace: the term a regular expression, or text.
+    // Alt+* inverts directories as well as files. Ctrl is an alias for
+    // terminals that can report it; most send Ctrl+* as a bare * or not at all,
+    // while Alt works everywhere.
+    //
+    // Alt+R in Find or Replace toggles the term between regex and text.
     let finding = matches!(app_state.dialog, Some(Dialog::Prompt(PromptKind::Find | PromptKind::Replace, _))) && app_state.error.is_none();
     if c == '*' && in_panel {
         app_state.invert_selection(true);
     } else if finding && modifiers.contains(KeyModifiers::ALT) && matches!(c, 'r' | 'R') {
         app_state.recall.find_regex = !app_state.recall.find_regex;
     } else if modifiers.contains(KeyModifiers::ALT) && (in_editor || in_viewer) && matches!(c, '[' | ']') {
-        // The git gutter's changes, from one run of them to the next.
+        // The git gutter's changes, from one run to the next.
         app_state.git_change_step(c == ']');
     } else if modifiers.contains(KeyModifiers::ALT) {
-        // Alt+1 to Alt+8 go to that tab, and Alt+9 to the last, however
-        // many there are - as browsers have it.
+        // Alt+1 to Alt+8 go to that tab, and Alt+9 to the last however many
+        // there are - as in browsers.
         if in_panel && let Some(digit) = c.to_digit(10).filter(|&digit| digit > 0) {
             let side = app_state.active_side;
             let count = app_state.panel(side).tabs.list.len();
             let index = if digit == 9 { count - 1 } else { digit as usize - 1 };
             app_state.select_tab(side, index);
         }
-        // Alt+A changes the attributes of what is chosen, as in Total
-        // Commander.
+        // Alt+A changes the selection's attributes, as in Total Commander.
         if in_panel && c == 'a' {
             let items = chosen_items(app_state);
             if !items.is_empty() && !app_state.refuse_in_archive(app_state.active_side) {
                 app_state.open_attributes(items);
             }
         }
-        // Alt+C copies the names of what Ctrl+C would copy the paths of.
+        // Alt+C copies the names of what Ctrl+C copies the paths of.
         if in_panel && c == 'c' {
             copy_names(app_state, false);
         }
-        // Alt+H works out checksums, or checks a checksum file.
+        // Alt+H computes checksums, or verifies a checksum file.
         if in_panel && c == 'h' {
             open_checksums(app_state);
         }
-        // Alt+P packs what is chosen into an archive.
+        // Alt+P packs the selection into an archive.
         if in_panel && c == 'p' {
             open_pack(app_state);
         }
-        // Alt+Q shares what is chosen with a phone, by a code to scan.
+        // Alt+Q shares the selection with a phone, via a QR code.
         if in_panel && c == 'q' {
             let items = chosen_items(app_state);
             app_state.open_share(items);
         }
-        // Alt+Shift+Q takes files a phone sends, into the panel's directory.
+        // Alt+Shift+Q receives files from a phone into the panel's directory.
         if in_panel && c == 'Q' {
             app_state.open_receive();
         }
@@ -204,16 +201,16 @@ fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
         if in_panel && c == 'w' {
             app_state.open_remote();
         }
-        // Alt+L locks what is chosen with a password, or opens it again.
+        // Alt+L locks the selection with a password, or unlocks it.
         if in_panel && c == 'l' {
             open_lock(app_state);
         }
-        // Alt+V shares the clipboard with a phone, by a code to scan.
+        // Alt+V shares the clipboard with a phone, via a QR code.
         if in_panel && c == 'v' {
             app_state.open_phone_clipboard();
         }
-        // Alt+N sends what is chosen to another fm84 on the network; Alt+Shift+N
-        // listens for one to send here.
+        // Alt+N sends the selection to another fm84 on the network; Alt+Shift+N
+        // listens for one sending here.
         if in_panel && c == 'n' {
             let items = chosen_items(app_state);
             app_state.open_null_modem_send(items);
@@ -221,9 +218,8 @@ fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
         if in_panel && c == 'N' {
             app_state.open_null_modem_listen();
         }
-        // Alt+B puts what is chosen on the mixtape playing, or takes it off
-        // the tape on show; Alt+Shift+B lists the tapes, or puts the one on
-        // show away.
+        // Alt+B adds the selection to the playing mixtape, or removes it from
+        // the shown tape; Alt+Shift+B lists the tapes, or hides the shown one.
         if in_panel && c == 'b' {
             let items = chosen_items(app_state);
             app_state.basket_toggle(items);
@@ -233,32 +229,32 @@ fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
         } else if c == 'B' && modifiers.contains(KeyModifiers::ALT) && app_state.error.is_none() && matches!(&app_state.dialog, Some(Dialog::Mixtapes(list)) if list.naming.is_none()) {
             app_state.dialog = None;
         }
-        // Alt+T, the system's trash, gone into as an archive is.
+        // Alt+T: the system trash, entered like an archive.
         if in_panel && c == 't' {
             app_state.toggle_trash();
         }
-        // Alt+Shift+G, a ghost hunt: what nobody has opened in years.
+        // Alt+Shift+G: a ghost hunt for files untouched in years.
         if in_panel && c == 'G' {
             app_state.hunt_ghosts();
         }
-        // Alt+R, the directory summed up.
+        // Alt+R: the directory's dossier.
         if in_panel && c == 'r' {
             app_state.open_dossier();
         }
-        // Alt+G, git: stage, unstage, discard, or compare with HEAD.
+        // Alt+G: git - stage, unstage, discard, or compare with HEAD.
         if in_panel && c == 'g' {
             let items = chosen_items(app_state);
             app_state.open_git(items);
         }
-        // Alt+D, the files the same as another.
+        // Alt+D: duplicate files.
         if in_panel && c == 'd' {
             app_state.find_duplicates();
         }
-        // Alt+U, the space map as a screen: what takes the room, at a glance.
+        // Alt+U: the space map as a screen, showing what takes the space.
         if in_panel && c == 'u' {
             app_state.open_treemap();
         }
-        // Alt+J, a directory gone to before, by a few letters of it.
+        // Alt+J: jump to a visited directory by a few of its letters.
         if in_panel && c == 'j' {
             app_state.open_jumps();
         }
@@ -266,15 +262,15 @@ fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
         if in_panel && c == 'i' {
             app_state.same_dir_in_other_panel();
         }
-        // Alt+M, the user's own commands, as F2 is in Midnight Commander.
+        // Alt+M: the user's own commands, like F2 in Midnight Commander.
         if in_panel && c == 'm' {
             app_state.open_user_menu();
         }
-        // Alt+S, synchronize the panels' directories.
+        // Alt+S: synchronize the panels' directories.
         if in_panel && c == 's' {
             app_state.open_sync();
         }
-        // Alt+O, the programs the entry under the cursor can be opened with.
+        // Alt+O: the programs that can open the entry under the cursor.
         if in_panel && c == 'o' {
             open_cursor_with(app_state);
         }
@@ -282,27 +278,26 @@ fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
         match c {
             'f' if in_editor || in_viewer => app_state.open_prompt(PromptKind::Find),
             'g' if in_editor || in_viewer => app_state.open_prompt(PromptKind::GoToLine),
-            // Replace, in the editor; elsewhere Ctrl+R rereads the panels.
+            // Replace in the editor; elsewhere Ctrl+R rereads the panels.
             'r' if in_editor => app_state.open_replace(),
             's' if in_editor => {
                 save_then(app_state, AfterSave::Stay);
             }
             'a' if in_editor => app_state.editor_select_all(),
-            // Ctrl+Z undoes; Ctrl+Shift+Z and Ctrl+Y put it back.
+            // Ctrl+Z undoes; Ctrl+Shift+Z and Ctrl+Y redo.
             'z' if in_editor && !modifiers.contains(KeyModifiers::SHIFT) => app_state.editor_undo(),
             'z' | 'Z' if in_editor => app_state.editor_redo(),
             'y' | 'Y' if in_editor => app_state.editor_redo(),
             'c' if in_editor => app_state.editor_copy(),
             'c' if app_state.is_viewing() => app_state.viewer_copy(),
             'c' if in_panel => copy_names(app_state, true),
-            // Ctrl+Z in a panel takes back the last rename, copy, move or
-            // move to the trash.
+            // Ctrl+Z in a panel undoes the last rename, copy, move or trash.
             'z' if in_panel => app_state.undo_last(),
-            // Ctrl+E, the directory's names as text in the editor.
+            // Ctrl+E: the directory's names as text in the editor.
             'e' if in_panel => app_state.open_dir_edit(),
             'x' if in_editor => app_state.editor_cut(),
-            // Ctrl+/ comments the lines, or uncomments them. Most terminals
-            // send it as Ctrl+_, which reads as Ctrl+7.
+            // Ctrl+/ toggles line comments. Most terminals send it as Ctrl+_,
+            // which reads as Ctrl+7.
             '/' | '_' | '7' if in_editor => app_state.editor_toggle_comment(),
             'v' if in_editor => app_state.editor_paste(),
             // Ctrl+R rereads both panels from disk.
@@ -310,20 +305,21 @@ fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
                 app_state.reload_panel(Side::Left, None);
                 app_state.reload_panel(Side::Right, None);
             }
-            // Ctrl+L, as a browser's address bar.
+            // Ctrl+L, like a browser's address bar.
             'l' if in_panel => app_state.open_go_to(),
             // Ctrl+S, Total Commander's quick filter.
             's' if in_panel => app_state.open_filter_prompt(),
             // Ctrl+B, Total Commander's branch view.
             'b' if in_panel => app_state.toggle_flat(),
-            // Ctrl+O opens what is under the cursor as the system would, as
-            // Shift+Enter does where the terminal can send it.
+            // Ctrl+O opens the entry under the cursor as the system would, like
+            // Shift+Enter where the terminal can send it.
             'o' if in_panel => open_cursor_externally(app_state),
             // Ctrl+P, the command palette; Ctrl+Shift+P too, as in editors,
             // where the terminal passes it on - kitty, WezTerm and Windows
-            // Terminal keep it for themselves.
+            // Terminal keep it.
             'p' | 'P' if in_panel => app_state.open_palette(),
-            // Ctrl+D, Total Commander's directory hotlist; again closes it.
+            // Ctrl+D, Total Commander's directory hotlist; pressed again it
+            // closes.
             'd' if in_panel => app_state.open_bookmarks(),
             'd' if app_state.error.is_none() && matches!(app_state.dialog, Some(Dialog::Bookmarks { .. })) => app_state.dialog = None,
             // Ctrl+U swaps the panels, as in Midnight Commander.
@@ -346,9 +342,8 @@ fn job_key(app_state: &mut AppState, key: KeyEvent) -> bool {
     };
     let clash = job.clash.is_some();
     match key.code {
-        // A file in the way, waiting on whether to write over it. Enter is
-        // not one of the answers: a key pressed out of habit should not be
-        // the one that writes over a file.
+        // A clash, waiting on whether to overwrite. Enter is not an answer: a
+        // habitual key press should not be the one that overwrites a file.
         KeyCode::Char('y') | KeyCode::Char('Y') if clash => job.answer(Answer::Overwrite),
         KeyCode::Char('n') | KeyCode::Char('N') if clash => job.answer(Answer::Skip),
         KeyCode::Char('a') | KeyCode::Char('A') if clash => job.answer(Answer::OverwriteAll),
@@ -356,40 +351,39 @@ fn job_key(app_state: &mut AppState, key: KeyEvent) -> bool {
         KeyCode::Char('o') | KeyCode::Char('O') if clash => job.answer(Answer::OverwriteOlder),
         KeyCode::Char('k') | KeyCode::Char('K') if clash => job.answer(Answer::KeepBoth),
         KeyCode::Char('b') | KeyCode::Char('B') if clash => job.answer(Answer::KeepBothAll),
-        // Not the room for what is about to be written: look again, once
-        // some has been made, or go on anyway. Enter is not one of the
-        // answers here either.
+        // Not enough room for what is about to be written: check again once
+        // space is freed, or continue anyway. Enter is not an answer here
+        // either.
         KeyCode::Char('r') | KeyCode::Char('R') if job.room.is_some() => job.answer(Answer::Retry),
         KeyCode::Char('c') | KeyCode::Char('C') if job.room.is_some() => job.answer(Answer::GoOn),
-        // Too big for where it goes in one file: in pieces, or not at all.
+        // Too big for its destination in one file: split, or skip.
         KeyCode::Char('p') | KeyCode::Char('P') if job.too_big.is_some() => job.answer(Answer::Split),
         KeyCode::Char('s') | KeyCode::Char('S') if job.too_big.is_some() => job.answer(Answer::Skip),
-        // An entry that failed, waiting on what to do about it.
+        // A failed entry, waiting on what to do.
         KeyCode::Char('r') | KeyCode::Char('R') if job.problem.is_some() => job.answer(Answer::Retry),
         KeyCode::Char('s') | KeyCode::Char('S') if job.problem.is_some() => job.answer(Answer::Skip),
         KeyCode::Char('a') | KeyCode::Char('A') if job.problem.is_some() => job.answer(Answer::SkipAll),
-        // Offered only for what the trash would not take.
+        // Offered only for what the trash refused.
         KeyCode::Char('d') | KeyCode::Char('D') if job.problem.is_some() && job.kind == TransferKind::Trash => job.answer(Answer::Delete),
         KeyCode::Esc => app_state.cancel_transfer(),
-        // The second F10 leaves, abandoning the job where it stands. Asked
-        // for twice because it is the way out of a transfer stuck in a write
-        // to a disk that has stopped answering, where a cancel is never
-        // noticed - and because what is part way through writing is left
-        // behind. The first press only offers it: the job runs on untouched,
-        // and Esc is still the way to stop it.
+        // The second F10 quits, abandoning the job mid-way. Required twice
+        // because it is the way out of a transfer stuck writing to a dead disk,
+        // where a cancel is never noticed - and because partial writes are left
+        // behind. The first press only offers it: the job continues, and Esc
+        // still stops it.
         KeyCode::F(10) if app_state.quit_armed => {
             app_state.stay_put = key.modifiers.contains(KeyModifiers::SHIFT);
             return false;
         }
         KeyCode::F(10) => app_state.quit_armed = true,
-        // Nothing else means anything while a job runs: it would act on
-        // panels about to be reread.
+        // Nothing else means anything while a job runs: it would act on panels
+        // about to be reread.
         _ => {}
     }
     true
 }
 
-/// A key for the dialog that is open. False to quit.
+/// A key for the open dialog. False to quit.
 fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
     let code = key.code;
     let yes = matches!(code, KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('Y'));
@@ -431,7 +425,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Left => app_state.options_change(false),
             // E on the Info row: the commands that fill it.
             KeyCode::Char('e' | 'E') if crate::options::OPTION_ROWS[app_state.options_cursor] == crate::options::OptionRow::ColumnInfo => app_state.edit_columns(),
-            // E on the Theme row: the colours files are drawn in.
+            // E on the Theme row: the file colours.
             KeyCode::Char('e' | 'E') if crate::options::OPTION_ROWS[app_state.options_cursor] == crate::options::OptionRow::Theme => app_state.edit_colors(),
             _ => {}
         },
@@ -448,7 +442,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             _ => edit_text(app_state, code),
         },
         Some(Dialog::Delete { .. }) if yes => handle_delete_confirm(app_state),
-        // Y and N type into the destination; only Enter and Esc answer it.
+        // Y and N type into the destination; only Enter and Esc answer.
         Some(Dialog::Transfer { .. }) => match code {
             KeyCode::Enter => handle_transfer_confirm(app_state),
             KeyCode::Esc => app_state.dialog = None,
@@ -467,7 +461,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
         Some(Dialog::Checksums(_)) => checksums_key(app_state, code),
         Some(Dialog::DirEdit(_)) => dir_edit_key(app_state, code),
         Some(Dialog::Dossier(_)) => dossier_key(app_state, code),
-        // Put away, the receiving stops.
+        // Closed, receiving stops.
         Some(Dialog::Receive(_)) => match code {
             KeyCode::Esc => app_state.close_receive(),
             KeyCode::Tab | KeyCode::BackTab => {
@@ -478,7 +472,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             }
             _ => {}
         },
-        // Put away, the remote goes on; S stops it.
+        // Closed, the remote keeps running; S stops it.
         Some(Dialog::Remote) => match code {
             KeyCode::Esc => app_state.dialog = None,
             KeyCode::Char('s' | 'S') => app_state.stop_remote(),
@@ -490,7 +484,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             }
             _ => {}
         },
-        // Put away, the clipboard is no longer shared.
+        // Closed, the clipboard is no longer shared.
         Some(Dialog::PhoneClipboard(_)) => match code {
             KeyCode::Esc => app_state.close_phone_clipboard(),
             KeyCode::Tab | KeyCode::BackTab => {
@@ -501,7 +495,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             }
             _ => {}
         },
-        // Put away, the listening stops. Y and N answer a sender asking.
+        // Closed, listening stops. Y and N answer an asking sender.
         Some(Dialog::NullModemListen(view)) => {
             let asking = view.asking.is_some();
             match code {
@@ -519,11 +513,10 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Enter => app_state.send_null_modem(),
             _ => {}
         },
-        // Put away, the share stops.
+        // Closed, the share stops.
         Some(Dialog::Share(_)) => match code {
             KeyCode::Esc => app_state.dialog = None,
-            // Another of the machine's addresses, for a phone on another of
-            // its networks.
+            // Another machine address, for a phone on another of its networks.
             KeyCode::Tab | KeyCode::BackTab => {
                 let forward = code == KeyCode::Tab;
                 if let Some(Dialog::Share(view)) = &mut app_state.dialog {
@@ -543,7 +536,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Esc => app_state.dialog = None,
             _ => {}
         },
-        // Typing narrows the list; the arrows go up and down it.
+        // Typing narrows the list; arrows move through it.
         Some(Dialog::Revision(_)) => match code {
             KeyCode::Enter => app_state.open_revision(),
             KeyCode::Esc => app_state.dialog = None,
@@ -557,7 +550,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             }
             _ => edit_text(app_state, code),
         },
-        // Up and Down go between the name and the options; on an option,
+        // Up and Down move between the name and the options; on an option,
         // Space and the arrows change it, and on the name they type.
         Some(Dialog::Pack(form)) => match code {
             KeyCode::Enter => handle_pack_confirm(app_state),
@@ -570,7 +563,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Left => change_pack_option(app_state, false),
             _ => {}
         },
-        // Every row is a field: Up, Down and Tab go between them.
+        // Every row is a field: Up, Down and Tab move between them.
         Some(Dialog::Lock(_)) => match code {
             KeyCode::Enter => handle_lock_confirm(app_state),
             KeyCode::Esc => app_state.dialog = None,
@@ -592,15 +585,14 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
         Some(Dialog::Delete { .. } | Dialog::LargeFile(_)) if no => app_state.dialog = None,
         Some(&Dialog::SaveChanges { then_quit }) => match code {
             KeyCode::Char('y') | KeyCode::Char('Y') => {
-                // Save and close - unless the save fails, in which case
-                // closing would throw the edits away. The editor stays, with
-                // the error over it, and a quit that asked first goes ahead
-                // only once the edits are safe.
+                // Save and close - unless the save fails, when closing would
+                // discard the edits. The editor stays, error over it, and a
+                // quit that asked first proceeds only once the edits are safe.
                 app_state.dialog = None;
                 return save_then(app_state, if then_quit { AfterSave::Quit } else { AfterSave::Close });
             }
             KeyCode::Char('n') | KeyCode::Char('N') => {
-                // Discard and close, and leave if that is what F10 asked.
+                // Discard and close, and quit if F10 asked.
                 app_state.dialog = None;
                 app_state.close_editor();
                 return !then_quit;
@@ -609,8 +601,8 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Esc => app_state.dialog = None,
             _ => {}
         },
-        // A match asked about, while replacing. Enter is not an answer: a key
-        // pressed out of habit should not be the one that changes the text.
+        // A match asked about while replacing. Enter is not an answer: a
+        // habitual key press should not be the one that changes the text.
         Some(Dialog::Replacing { replaced, .. }) => {
             let replaced = *replaced;
             match code {
@@ -625,8 +617,8 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
                 _ => {}
             }
         }
-        // Changed on disk since the editor read it: write over it anyway,
-        // read it again, or go back to the edits.
+        // Changed on disk since the editor read it: overwrite anyway, reload,
+        // or return to the edits.
         Some(&Dialog::DiskChanged { then, now, .. }) => match code {
             KeyCode::Char('o') | KeyCode::Char('O') => {
                 app_state.dialog = None;
@@ -710,7 +702,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Insert | KeyCode::Char('n' | 'N') => app_state.name_mixtape(false),
             KeyCode::F(2) | KeyCode::Char('r' | 'R') => app_state.name_mixtape(true),
             KeyCode::Delete | KeyCode::Char('d' | 'D') => app_state.remove_mixtape(),
-            // 1 to 9 show that one straight away.
+            // 1 to 9 show that one at once.
             KeyCode::Char(c @ '1'..='9') => {
                 let wanted = c as usize - '1' as usize;
                 if wanted < app_state.tapes.tapes.len() {
@@ -729,7 +721,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Home => app_state.move_user_menu_cursor(isize::MIN),
             KeyCode::End => app_state.move_user_menu_cursor(isize::MAX),
             KeyCode::Char('e') | KeyCode::Char('E') => app_state.edit_user_menu(),
-            // 1 to 9 run that one straight away.
+            // 1 to 9 run that one at once.
             KeyCode::Char(c @ '1'..='9') => {
                 let wanted = c as usize - '1' as usize;
                 if let Some(Dialog::UserMenu(menu)) = &mut app_state.dialog
@@ -782,9 +774,9 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             }
             _ => {}
         },
-        // Typing narrows the list, the arrows go up and down it, and Enter
-        // presses the key of the one chosen - as if typed, so it does just
-        // what the key does.
+        // Typing narrows the list, arrows move through it, and Enter presses
+        // the chosen command's key - as if typed, so it does exactly what the
+        // key does.
         Some(Dialog::Palette(_)) => match code {
             KeyCode::Esc => app_state.dialog = None,
             KeyCode::Enter => {
@@ -802,7 +794,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             }
             _ => edit_text(app_state, code),
         },
-        // Typing narrows the list; the arrows go up and down it.
+        // Typing narrows the list; arrows move through it.
         Some(Dialog::History(_)) => {
             let page = 10;
             match code {
@@ -837,8 +829,8 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Left | KeyCode::Up => app_state.move_drive_picker(false),
             _ => {}
         },
-        // Find files: first what to look for, then what was found. Esc closes
-        // either, which stops a search still running.
+        // Find files: first the query, then the results. Esc closes either,
+        // stopping a running search.
         Some(Dialog::FindFiles(find)) if finding == Some(true) => {
             let on_regex = matches!(find.as_ref(), FindFiles::Asking(form) if form.focus == crate::app::FIND_REGEX_ROW);
             match code {
@@ -866,8 +858,8 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
                 _ => {}
             }
         }
-        // Find or go to line, at the foot of the viewer or editor, or a
-        // pattern to select by, at the foot of the panels.
+        // Find or go-to-line at the foot of the viewer or editor, or a
+        // selection pattern at the foot of the panels.
         Some(&Dialog::Prompt(kind, _)) => match code {
             KeyCode::Esc if kind == PromptKind::Filter => app_state.cancel_filter_prompt(),
             KeyCode::Esc => app_state.dialog = None,
@@ -884,8 +876,8 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
     true
 }
 
-/// The keys that edit a line being typed into a dialog: a character,
-/// Backspace and Delete, and moving along it.
+/// The keys that edit a dialog's text line: characters, Backspace and Delete,
+/// and cursor movement.
 fn edit_text(app_state: &mut AppState, code: KeyCode) {
     let Some(input) = app_state.dialog_input() else {
         return;
@@ -902,8 +894,8 @@ fn edit_text(app_state: &mut AppState, code: KeyCode) {
     }
 }
 
-/// Bracketed paste: the terminal hands over the system clipboard as one
-/// event instead of a burst of keystrokes.
+/// Bracketed paste: the terminal delivers the system clipboard as one event
+/// instead of a burst of keystrokes.
 fn handle_paste(app_state: &mut AppState, text: &str) {
     // Nothing behind an error takes it.
     if app_state.error.is_some() {
@@ -922,7 +914,7 @@ fn handle_paste(app_state: &mut AppState, text: &str) {
     }
 }
 
-/// Scroll F1's list by `lines`, no further than its last line coming into
+/// Scroll F1's list by `lines`, no further than bringing its last line into
 /// view at the bottom.
 fn scroll_help(app_state: &mut AppState, lines: isize) {
     let rows = app_state.drawn.help_rows.unwrap_or_else(|| crate::ui::help_lines(&app_state.scores).len());
@@ -930,15 +922,14 @@ fn scroll_help(app_state: &mut AppState, lines: isize) {
     app_state.help_scroll = app_state.help_scroll.saturating_add_signed(lines).min(last);
 }
 
-/// Save the file in the editor, then go on to `then`. When something else
-/// has written the file since it was read, nothing is saved yet: the question
-/// goes up instead, and its answer carries on to `then`. A save that fails
-/// leaves the editor open, edits and all, with the error over it. False to
-/// quit.
+/// Save the editor's file, then continue to `then`. If something else wrote the
+/// file since it was read, nothing is saved yet: the question appears instead,
+/// and its answer continues to `then`. A failed save leaves the editor open,
+/// edits intact, with the error over it. False to quit.
 fn save_then(app_state: &mut AppState, then: AfterSave) -> bool {
     match app_state.editor_save() {
         Ok(Saved::Done) => after_save(app_state, then),
-        // The plan is up; Enter on it closes the editor, Esc goes back to it.
+        // The plan is up; Enter on it closes the editor, Esc returns to it.
         Ok(Saved::Planned) => true,
         Ok(Saved::ChangedOnDisk { opened, now }) => {
             app_state.dialog = Some(Dialog::DiskChanged { then, opened, now });
@@ -951,7 +942,7 @@ fn save_then(app_state: &mut AppState, then: AfterSave) -> bool {
     }
 }
 
-/// What a save goes on to once the file is written. False to quit.
+/// What follows a save once the file is written. False to quit.
 fn after_save(app_state: &mut AppState, then: AfterSave) -> bool {
     match then {
         AfterSave::Stay => true,
@@ -966,9 +957,9 @@ fn after_save(app_state: &mut AppState, then: AfterSave) -> bool {
     }
 }
 
-/// F10: true to leave now. Unsaved edits in the editor are asked about
-/// first, whatever else is on screen - a find prompt or an error over the
-/// editor included - and the answer to that question finishes the quit.
+/// F10: true to quit now. Unsaved editor edits are asked about first, whatever
+/// else is on screen - a find prompt or an error over the editor included - and
+/// that answer completes the quit.
 fn request_quit(app_state: &mut AppState) -> bool {
     if !app_state.editor_is_modified() {
         return true;

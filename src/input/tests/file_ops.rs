@@ -2,9 +2,9 @@
 
 use super::*;
 
-/// Shift+F3 compares the file under the cursor with its namesake in the
-/// other panel, or two selected in one; each side is the panel its file is
-/// in. Files that are the same, or not text, are only spoken of.
+/// Shift+F3 compares the cursor's file with its namesake in the other panel, or
+/// two selected in one; each side shows its own panel's file. Identical or
+/// non-text files only get a note.
 #[test]
 fn compare_files_from_the_keys() {
     let dir = std::env::temp_dir().join(format!("fm84-compare-files-{}", std::process::id()));
@@ -32,7 +32,7 @@ fn compare_files_from_the_keys() {
     let Screen::Diff(state) = &app_state.screen else { unreachable!() };
     assert_eq!(state.hunks.len(), 2);
 
-    // Drawn side by side, with the marks between, and its own keys.
+    // Drawn side by side, marks between, with its own keys.
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
     let screen: String = terminal.backend().buffer().content().iter().map(|cell| cell.symbol()).collect();
@@ -45,7 +45,7 @@ fn compare_files_from_the_keys() {
     press(&mut app_state, KeyCode::Esc);
     assert!(matches!(app_state.screen, Screen::Panels));
 
-    // = does the same, for a terminal that cannot send Shift+F3.
+    // = does the same, for terminals that cannot send Shift+F3.
     press(&mut app_state, KeyCode::Char('='));
     assert_eq!(sides(&app_state), (one.join("a.txt"), two.join("a.txt")));
     press(&mut app_state, KeyCode::Esc);
@@ -57,7 +57,7 @@ fn compare_files_from_the_keys() {
     assert_eq!(sides(&app_state), (one.join("a.txt"), two.join("a.txt")));
     press(&mut app_state, KeyCode::Esc);
 
-    // No namesake: the other panel's cursor, here a file the same.
+    // No namesake: the other panel's cursor, here an identical file.
     app_state.open_dir(Side::Right, two.clone(), Some("copy.txt".as_ref()));
     compare(&mut app_state);
     assert!(matches!(app_state.screen, Screen::Panels));
@@ -79,9 +79,9 @@ fn compare_files_from_the_keys() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Ctrl+Shift+F5 links the entry under the cursor into the other panel,
-/// under its own name or one typed; several selected get one each, and one
-/// already there is named while the rest are still made.
+/// Ctrl+Shift+F5 links the cursor's entry into the other panel, under its own
+/// name or a typed one; several selected get one each, and an existing one is
+/// reported while the rest are still made.
 #[cfg(unix)]
 #[test]
 fn symlinks_from_the_keys() {
@@ -108,7 +108,7 @@ fn symlinks_from_the_keys() {
     let cursor = app_state.right.state.selected().map(|index| app_state.right.children[index].name_os.clone());
     assert_eq!(cursor.as_deref(), Some("a.txt".as_ref()), "the other panel lands on the new link");
 
-    // Again: refused, nothing written over.
+    // Again: refused, nothing overwritten.
     link(&mut app_state);
     press(&mut app_state, KeyCode::Enter);
     assert!(app_state.error.as_deref().is_some_and(|error| error.starts_with("Cannot link") && error.contains("already exists")));
@@ -120,14 +120,14 @@ fn symlinks_from_the_keys() {
     press(&mut app_state, KeyCode::Enter);
     assert_eq!(std::fs::read_link(src.join("alias")).unwrap(), src.join("a.txt"));
 
-    // A lone directory is named, not gone into.
+    // A lone directory is named, not entered.
     app_state.open_dir(Side::Left, src.clone(), Some("sub".as_ref()));
     link(&mut app_state);
     assert_eq!(typed(&mut app_state), dst.join("sub").to_string_lossy());
     press(&mut app_state, KeyCode::Enter);
     assert_eq!(std::fs::read_link(dst.join("sub")).unwrap(), src.join("sub"));
 
-    // Several: into the directory, one already there passed over.
+    // Several: into the directory, an existing one skipped.
     app_state.left.selected.insert("a.txt".into());
     app_state.left.selected.insert("b.txt".into());
     link(&mut app_state);
@@ -136,7 +136,7 @@ fn symlinks_from_the_keys() {
     assert!(app_state.error.as_deref().is_some_and(|error| error.starts_with("Could not link 1 of 2")));
     assert_eq!(std::fs::read_link(dst.join("b.txt")).unwrap(), src.join("b.txt"));
 
-    // Esc leaves it be.
+    // Esc leaves it alone.
     app_state.error = None;
     app_state.left.selected.clear();
     app_state.open_dir(Side::Left, src.clone(), Some("b.txt".as_ref()));
@@ -156,9 +156,9 @@ fn symlinks_from_the_keys() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Tab turns Alt+F5's symbolic link into a hard link: another name for the
-/// same file, which outlives the original. A directory is refused and named,
-/// and the files beside it are still linked.
+/// Tab turns Alt+F5's symlink into a hard link: another name for the same file,
+/// which outlives the original. A directory is refused and named, and files
+/// beside it are still linked.
 #[cfg(unix)]
 #[test]
 fn tab_makes_a_hard_link_instead() {
@@ -190,14 +190,14 @@ fn tab_makes_a_hard_link_instead() {
     std::fs::remove_file(src.join("a.txt")).unwrap();
     assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "a.txt");
 
-    // Tab again goes back to a symbolic link, and each dialog starts as one.
+    // Tab again returns to a symlink, and each dialog starts as one.
     link(&mut app_state);
     press(&mut app_state, KeyCode::Tab);
     press(&mut app_state, KeyCode::Tab);
     assert!(!hard(&app_state));
     press(&mut app_state, KeyCode::Esc);
 
-    // A directory among files: passed over and named.
+    // A directory among files: skipped and named.
     app_state.reload_panel(Side::Left, None);
     app_state.left.selected.insert("b.txt".into());
     app_state.left.selected.insert("sub".into());
@@ -208,22 +208,22 @@ fn tab_makes_a_hard_link_instead() {
     assert_eq!(inode(&dst.join("b.txt")), inode(&src.join("b.txt")));
     assert!(!crate::fs_ops::path_exists(&dst.join("sub")));
 
-    // Of a relative symlink: the file it points at, not a second symlink
-    // that would point at nothing from where it is.
+    // Of a relative symlink: its target, not a second symlink that would point
+    // at nothing from its location.
     std::fs::create_dir_all(src.join("sub")).unwrap();
     std::os::unix::fs::symlink("../b.txt", src.join("sub/to-b")).unwrap();
     crate::fs_ops::create_hard_link(&src.join("sub/to-b"), &dst.join("to-b"), false).unwrap();
     assert!(!std::fs::symlink_metadata(dst.join("to-b")).unwrap().file_type().is_symlink());
     assert_eq!(inode(&dst.join("to-b")), inode(&src.join("b.txt")));
-    // One that points at nothing is refused.
+    // A dangling one is refused.
     std::os::unix::fs::symlink("gone", src.join("dangling")).unwrap();
     assert!(crate::fs_ops::create_hard_link(&src.join("dangling"), &dst.join("dangling"), false).is_err());
     assert!(!crate::fs_ops::path_exists(&dst.join("dangling")));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Alt+A opens on what the entries have in common; what is typed over it
-/// is applied to each, and what cannot be read leaves the form open.
+/// Alt+A opens on what the entries share; what is typed over it applies to
+/// each, and unparsable input keeps the form open.
 #[cfg(unix)]
 #[test]
 fn attributes_change_from_the_keys() {
@@ -257,7 +257,7 @@ fn attributes_change_from_the_keys() {
     assert!(app_state.dialog.is_none() && app_state.error.is_none());
     assert_eq!(mode("a.txt"), 0o744);
 
-    // Two that differ: the mode opens empty, and stays as it is.
+    // Two differing: the mode opens empty, and stays unchanged.
     app_state.left.selected.insert("a.txt".into());
     app_state.left.selected.insert("b.txt".into());
     alt_a(&mut app_state);
@@ -271,8 +271,8 @@ fn attributes_change_from_the_keys() {
     }
     assert_eq!((mode("a.txt"), mode("b.txt")), (0o744, 0o600));
 
-    // A click on a field takes the keys there, the cursor where it
-    // landed; one on the rest of the popup does nothing.
+    // A click on a field focuses it, the cursor where it landed; one elsewhere
+    // in the popup does nothing.
     alt_a(&mut app_state);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
@@ -297,20 +297,20 @@ fn attributes_change_from_the_keys() {
     let (modified_row, _) = app_state.drawn.attribute_rows[3];
     click(&mut app_state, modified_row.right() - 1, modified_row.y);
     assert_eq!(focus(&app_state), (3, "2001-02-03 04:05:06".len()));
-    // Above the first field: the line naming what is changed, or a blank
-    // row, whichever the popup's width leaves there.
+    // Above the first field: the line naming what is changed, or a blank row,
+    // whichever the popup's width leaves.
     let (mode_row, _) = app_state.drawn.attribute_rows[0];
     click(&mut app_state, mode_row.x, mode_row.y - 1);
     assert_eq!(focus(&app_state).0, 3);
     press(&mut app_state, KeyCode::Esc);
 
-    // Not a mode: said so, and the form is still there to fix.
+    // Not a mode: said so, and the form stays to fix it.
     alt_a(&mut app_state);
     retype(&mut app_state, "u+q");
     press(&mut app_state, KeyCode::Enter);
     assert!(app_state.error.is_some() && matches!(app_state.dialog, Some(Dialog::Attributes(_))));
     press(&mut app_state, KeyCode::Esc);
-    // Drawn, then put away.
+    // Drawn, then closed.
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
     press(&mut app_state, KeyCode::Esc);
@@ -328,15 +328,14 @@ fn a_typed_path_starts_from_the_panel_or_from_home() {
     assert_eq!(crate::input::typed_path("sub/x", base), base.join("sub/x"));
     assert_eq!(crate::input::typed_path("~", base), home);
     assert_eq!(crate::input::typed_path("~/x", base), home.join("x"));
-    // Only a `~` that stands for home: one starting a name is the name.
+    // Only a `~` meaning home: one starting a name is part of the name.
     assert_eq!(crate::input::typed_path("~x", base), base.join("~x"));
 }
 
-/// F5 and F6 go where the field says. A single file opens on its path in
-/// the other panel, anything else on the other panel's directory, and
-/// either goes there when it is left as it opened. A name edited in
-/// renames it on the way, and a bare one puts it beside the original. Y
-/// and N are typed, not taken for an answer.
+/// F5 and F6 go where the field says. A single file opens on its path in the
+/// other panel, anything else on the other panel's directory, and either goes
+/// there when left unchanged. An edited name renames on the way, and a bare one
+/// goes beside the original. Y and N are typed, not taken as answers.
 #[test]
 fn copy_and_move_go_where_the_destination_says() {
     let dir = std::env::temp_dir().join(format!("fm84-dest-{}", std::process::id()));
@@ -376,8 +375,7 @@ fn copy_and_move_go_where_the_destination_says() {
     finish(&mut app_state);
     assert_eq!(std::fs::read_to_string(right.join("a.txt")).unwrap(), "a");
 
-    // Again, onto the copy now there: the job stops to ask about it, and
-    // Esc leaves it as it was.
+    // Again, onto the existing copy: the job stops to ask, and Esc leaves it.
     on_a(&mut app_state);
     press(&mut app_state, KeyCode::F(5));
     press(&mut app_state, KeyCode::Enter);
@@ -393,8 +391,8 @@ fn copy_and_move_go_where_the_destination_says() {
     assert_eq!(std::fs::read_to_string(right.join("a.txt")).unwrap(), "a");
     app_state.reset_error();
 
-    // Again, and K keeps both: the question offers it, and the copy goes in
-    // beside the one there.
+    // Again, and K keeps both: the question offers it, and the copy goes beside
+    // the existing one.
     std::fs::write(right.join("a.txt"), "theirs").unwrap();
     on_a(&mut app_state);
     press(&mut app_state, KeyCode::F(5));
@@ -405,7 +403,7 @@ fn copy_and_move_go_where_the_destination_says() {
         std::thread::sleep(std::time::Duration::from_millis(5));
         app_state.poll_transfer();
     }
-    // Drawn once the job has run long enough to be worth showing.
+    // Drawn once the job has run long enough to be shown.
     app_state.workers.job.as_mut().unwrap().started -= std::time::Duration::from_secs(5);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
@@ -440,7 +438,7 @@ fn copy_and_move_go_where_the_destination_says() {
     press(&mut app_state, KeyCode::Esc);
     assert!(app_state.dialog.is_none() && app_state.workers.job.is_none());
 
-    // A bare name is beside the original.
+    // A bare name goes beside the original.
     on_a(&mut app_state);
     press(&mut app_state, KeyCode::F(5));
     type_in(&mut app_state, "dup.txt");
@@ -454,8 +452,8 @@ fn copy_and_move_go_where_the_destination_says() {
     finish(&mut app_state);
     assert!(!left.join("a.txt").exists() && left.join("moved.txt").exists());
 
-    // A directory in the way of a file is refused, not copied into, when
-    // the field is left as it opened.
+    // A directory in a file's way is refused, not copied into, when the field
+    // is left unchanged.
     std::fs::create_dir(right.join("z.txt")).unwrap();
     app_state.open_dir(Side::Left, left.clone(), Some("z.txt".as_ref()));
     press(&mut app_state, KeyCode::F(5));
@@ -464,8 +462,8 @@ fn copy_and_move_go_where_the_destination_says() {
     assert!(!right.join("z.txt").join("z.txt").exists());
     app_state.reset_error();
 
-    // A directory, and several entries, open on the other panel's
-    // directory alone.
+    // A directory, or several entries, open on the other panel's directory
+    // alone.
     let opened_on_directory = |app_state: &mut AppState| {
         let text = app_state.dialog_input().unwrap().text.clone();
         std::path::Path::new(&text) == right && text.ends_with(std::path::MAIN_SEPARATOR)
@@ -487,8 +485,8 @@ fn copy_and_move_go_where_the_destination_says() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The other panel on its way to a directory slow to read: F5 offers the
-/// one it is going to, not the one it is leaving.
+/// The other panel loading a slow directory: F5 offers the one it is going to,
+/// not the one it is leaving.
 #[test]
 fn a_copy_goes_where_the_other_panel_is_going() {
     let dir = std::env::temp_dir().join(format!("fm84-copy-pending-{}", std::process::id()));
@@ -508,8 +506,8 @@ fn a_copy_goes_where_the_other_panel_is_going() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Tab on the pack dialog: whatever case the ending is in, and whatever
-/// comes before it, even a character whose lower case is shorter.
+/// Tab on the pack dialog: whatever the ending's case and whatever precedes it,
+/// even a character whose lower case is shorter.
 #[test]
 fn the_pack_format_goes_round_by_its_ending() {
     use super::super::file_ops::next_pack_format;
@@ -517,21 +515,21 @@ fn the_pack_format_goes_round_by_its_ending() {
     assert_eq!(next_pack_format("a.TAR.GZ"), "a.tar.xz");
     assert_eq!(next_pack_format("a.tar"), "a.zip");
     assert_eq!(next_pack_format("plain"), "plain.zip");
-    // The short endings, which name the same formats: on to the next one.
+    // The short endings, naming the same formats: on to the next.
     assert_eq!(next_pack_format("a.tgz"), "a.tar.xz");
     assert_eq!(next_pack_format("a.TXZ"), "a.tar.bz2");
     assert_eq!(next_pack_format("a.tbz2"), "a.tar.zst");
     assert_eq!(next_pack_format("a.tbz"), "a.tar.zst");
     assert_eq!(next_pack_format("a.tzst"), "a.tar");
-    // The Kelvin sign is three bytes, and its lower case one.
+    // The Kelvin sign is three bytes; its lower case is one.
     assert_eq!(next_pack_format("\u{212A}.zip"), "\u{212A}.7z");
     assert_eq!(next_pack_format("x\u{212A}"), "x\u{212A}.zip");
 }
 
-/// Alt+H works out a file's SHA-256 and shows it; C copies the checksum
-/// alone, Tab goes on to SHA-512 - drawn whole, however long - and W writes
-/// it beside the file and lands there. On a selection it writes SHA256SUMS,
-/// and on that, checks it - saying what fails.
+/// Alt+H computes a file's SHA-256 and shows it; C copies just the checksum,
+/// Tab moves on to SHA-512 - drawn whole, however long - and W writes it beside
+/// the file and lands there. On a selection it writes SHA256SUMS, and on that
+/// file, verifies it, reporting failures.
 #[test]
 fn alt_h_works_out_writes_and_checks_checksums() {
     use crate::app::ChecksumView;
@@ -566,8 +564,8 @@ fn alt_h_works_out_writes_and_checks_checksums() {
     press(&mut app_state, KeyCode::Char('c'));
     assert_eq!(app_state.clipboard, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 
-    // All worked out already: Tab changes what is shown in place, with no
-    // job and the same popup, and Shift+Tab or Left goes back.
+    // All computed already: Tab switches the display in place, without a job,
+    // in the same popup, and Shift+Tab or Left goes back.
     press(&mut app_state, KeyCode::Tab);
     assert!(app_state.workers.job.is_none());
     press(&mut app_state, KeyCode::BackTab);
@@ -589,17 +587,17 @@ fn alt_h_works_out_writes_and_checks_checksums() {
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
     crate::ui::render_ui(&mut terminal, &mut app_state);
     let screen: String = terminal.backend().buffer().content().iter().map(|cell| cell.symbol()).collect();
-    // Wrapped at the popup's width - 60% of 100 columns, less its border
-    // and margin - and drawn whole, a piece to a row.
+    // Wrapped at the popup's width - 60% of 100 columns, minus border and
+    // margin - and drawn whole, a piece per row.
     for piece in sha512.as_bytes().chunks(56) {
         assert!(screen.contains(std::str::from_utf8(piece).unwrap()), "{} not drawn", std::str::from_utf8(piece).unwrap());
     }
     for part in [" SHA-256 ", " SHA-512 ", " MD5 ", "Enter - Write", "Tab - Algorithm", "Esc - Close"] {
         assert!(screen.contains(part), "{part} not drawn");
     }
-    // One size whatever is shown: as wide as every popup, as tall as the
-    // larger ones - the same with SHA-512's long rows as with MD5's short
-    // ones, and with one file as with several.
+    // A fixed size whatever is shown: as wide as every popup, as tall as the
+    // larger ones - the same for SHA-512's long rows as MD5's short ones, and
+    // for one file as for several.
     fn popup_box(app_state: &mut AppState) -> (u16, u16, u16, u16) {
         let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
         crate::ui::render_ui(&mut terminal, app_state);
@@ -623,7 +621,7 @@ fn alt_h_works_out_writes_and_checks_checksums() {
     assert_eq!(std::fs::read_to_string(dir.join("notes.txt.sha512")).unwrap(), format!("{sha512}  notes.txt\n"));
     assert_eq!(app_state.left.children[app_state.left.state.selected().unwrap()].name_full, "notes.txt.sha512");
 
-    // Several, a directory's files among them: SHA256SUMS, checked after.
+    // Several, including a directory's files: SHA256SUMS, verified after.
     app_state.left.selected.extend(["notes.txt", "photos"].map(std::ffi::OsString::from));
     alt_h(&mut app_state);
     finish(&mut app_state);
@@ -640,7 +638,7 @@ fn alt_h_works_out_writes_and_checks_checksums() {
     finish(&mut app_state);
     assert_eq!(report(&app_state).report.summary(), "1 OK, 1 FAILED");
     assert_eq!(report(&app_state).report.lines()[0], "FAILED   photos/a.jpg");
-    // A check has nothing to write: Enter only closes it.
+    // A verification has nothing to write: Enter only closes it.
     let before: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
     press(&mut app_state, KeyCode::Enter);
     assert!(app_state.dialog.is_none());
@@ -648,9 +646,9 @@ fn alt_h_works_out_writes_and_checks_checksums() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+M's commands run in the shell on what is chosen, every name reaching
-/// them whole - spaces, quotes, a dollar sign - in the panel's directory.
-/// One that names an entry is refused with nothing to name.
+/// Alt+M's commands run in the shell on the selection, every name arriving
+/// intact - spaces, quotes, a dollar sign - in the panel's directory. One
+/// naming an entry is refused when there is none.
 #[cfg(unix)]
 #[test]
 fn user_menu_commands_get_every_name_whole() {
@@ -703,7 +701,7 @@ fn user_menu_commands_get_every_name_whole() {
     assert_eq!(chosen, expected);
     assert_eq!(last, format!("{}|{}|{}|{}", awkward[0], here.display(), other.display(), here.display()));
 
-    // 1 to 9 run one straight away.
+    // 1 to 9 run one at once.
     app_state.dialog = Some(menu(&format!("touch {{file}}.done && mv {{file}}.done '{}'", out.display())));
     run(&mut app_state, KeyCode::Char('1'));
     assert!(out.exists() && !here.join(format!("{}.done", awkward[0])).exists());
@@ -716,10 +714,10 @@ fn user_menu_commands_get_every_name_whole() {
     assert!(app_state.user_command.is_none());
     assert!(app_state.error.as_deref().is_some_and(|error| error.contains("Nothing chosen")));
     app_state.error = None;
-    // A command that names none runs anywhere.
+    // A command naming none runs anywhere.
     app_state.dialog = Some(menu("true"));
     run(&mut app_state, KeyCode::Enter);
-    // {} is the shell's, as find -exec has it, and stands for no file.
+    // {} is the shell's, as in find -exec, and stands for no file.
     app_state.dialog = Some(menu(&format!("printf '%s' {{}} > '{}'", out.display())));
     run(&mut app_state, KeyCode::Enter);
     assert_eq!(std::fs::read_to_string(&out).unwrap(), "{}");
@@ -758,8 +756,8 @@ fn alt_o_opens_a_file_with_the_program_picked() {
         terminal,
     };
 
-    // In the terminal: handed to the main loop, which waits only on a failure.
-    // The file goes on the end of a command that does not say where.
+    // In the terminal: handed to the main loop, which waits only on failure.
+    // The file is appended to a command that does not place it.
     app_state.dialog = Some(chooser(vec![shell(format!("printf '%s' > '{}'", out.display()), true)]));
     press(&mut app_state, KeyCode::Enter);
     let mut command = app_state.user_command.take().expect("nothing to run");
@@ -767,7 +765,7 @@ fn alt_o_opens_a_file_with_the_program_picked() {
     assert!(command.process.status().unwrap().success());
     assert_eq!(std::fs::read_to_string(&out).unwrap(), file.display().to_string());
 
-    // A desktop entry's Exec, with its field codes - and %% for a % of its own.
+    // A desktop entry's Exec with field codes - and %% for a literal %.
     std::fs::remove_file(&out).unwrap();
     let words = ["sh", "-c", &format!("printf '%%s|%%s' \"$1\" \"$2\" > '{}'", out.display()), "sh", "%c", "%f"].map(String::from).to_vec();
     let desktop = Opener {
@@ -787,7 +785,7 @@ fn alt_o_opens_a_file_with_the_program_picked() {
     assert!(command.process.status().unwrap().success());
     assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("Viewer|{}", file.display()));
 
-    // In a window of its own: started, and not waited for.
+    // In its own window: started, not waited for.
     std::fs::remove_file(&out).unwrap();
     app_state.dialog = Some(chooser(vec![shell(format!("cp {{file}} '{}'", out.display()), false)]));
     press(&mut app_state, KeyCode::Enter);
@@ -825,7 +823,7 @@ fn f2_on_a_selection_renames_every_name_by_a_pattern() {
     };
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
 
-    // Each one up by one: 3 to 4 has to go first, or 1 would land on 2.
+    // Each up by one: 3 to 4 must go first, or 1 would land on 2.
     select(&mut app_state, &["1.txt", "2.txt", "3.txt"]);
     press(&mut app_state, KeyCode::F(2));
     assert!(matches!(app_state.dialog, Some(Dialog::MultiRename(_))));
@@ -848,8 +846,8 @@ fn f2_on_a_selection_renames_every_name_by_a_pattern() {
     assert_eq!(rename.preview().iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["x", "3"]);
     press(&mut app_state, KeyCode::Esc);
 
-    // Onto a name something not being renamed has: refused, nothing moved,
-    // the dialog left open to fix it.
+    // Onto a name held by something not being renamed: refused, nothing moved,
+    // the dialog left open.
     select(&mut app_state, &["3.txt", "4.txt"]);
     press(&mut app_state, KeyCode::F(2));
     set(&mut app_state, 0, "[N]");
@@ -873,7 +871,7 @@ fn f2_on_a_selection_renames_every_name_by_a_pattern() {
         assert!(rename.preview().iter().all(|(_, problem)| *problem == Some(crate::app::RenameProblem::Twice)));
     }
 
-    // The case, from its own row: Up from the name goes round to it.
+    // The case row: Up from the name wraps to it.
     set(&mut app_state, 0, "[N].[E]");
     press(&mut app_state, KeyCode::Up);
     press(&mut app_state, KeyCode::Right);
@@ -889,9 +887,9 @@ fn f2_on_a_selection_renames_every_name_by_a_pattern() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+S compares the panels all the way down, offers each difference the
-/// way its newer side says, takes changes to the plan, and runs it as one
-/// job - asking a second Enter before it deletes.
+/// Alt+S compares the panels recursively, suggests each difference's direction
+/// from its newer side, accepts plan changes, and runs it as one job - asking
+/// for a second Enter before deleting.
 #[test]
 fn alt_s_synchronizes_the_panels() {
     use crate::app::SyncAction;
@@ -952,9 +950,9 @@ fn alt_s_synchronizes_the_panels() {
         ]
     );
 
-    // On same-age.txt: ← takes the right one; on stray.txt, Delete deletes
-    // it from the right, the side that has it; a file cannot be deleted
-    // from both sides at once, so a.txt stays as it was.
+    // On same-age.txt: ← takes the right one; on stray.txt, Delete removes it
+    // from the right, the side that has it; a file cannot be deleted from both
+    // sides at once, so a.txt stays.
     press(&mut app_state, KeyCode::Down);
     press(&mut app_state, KeyCode::Down);
     press(&mut app_state, KeyCode::Down);
@@ -965,7 +963,7 @@ fn alt_s_synchronizes_the_panels() {
     let actions: Vec<SyncAction> = plan(&app_state).into_iter().map(|(_, action)| action).collect();
     assert_eq!(actions, [ToRight, ToRight, ToLeft, ToLeft, DeleteRight, ToLeft]);
 
-    // > mirrors the left onto the right, R puts the plan back.
+    // > mirrors left onto right, R restores the plan.
     press(&mut app_state, KeyCode::Char('>'));
     let actions: Vec<SyncAction> = plan(&app_state).into_iter().map(|(_, action)| action).collect();
     assert_eq!(actions, [ToRight, ToRight, DeleteRight, ToRight, DeleteRight, ToRight]);
@@ -975,7 +973,7 @@ fn alt_s_synchronizes_the_panels() {
     press(&mut app_state, KeyCode::Up);
     press(&mut app_state, KeyCode::Delete);
 
-    // A plan that deletes asks again; another key takes the first back.
+    // A deleting plan asks again; another key cancels the first Enter.
     press(&mut app_state, KeyCode::Enter);
     assert!(matches!(&app_state.dialog, Some(Dialog::Sync(plan)) if plan.armed));
     press(&mut app_state, KeyCode::Up);
@@ -998,7 +996,7 @@ fn alt_s_synchronizes_the_panels() {
     assert!(read(right.join("stray.txt")).is_none() && read(left.join("stray.txt")).is_none());
     assert_eq!((read(left.join("same-age.txt")).as_deref(), read(right.join("same-age.txt")).as_deref()), (Some("four"), Some("three")));
 
-    // Compared again: only the one left as it was still differs.
+    // Compared again: only the one left alone still differs.
     alt_s(&mut app_state);
     wait(&mut app_state);
     assert_eq!(plan(&app_state), [("same-age.txt".to_string(), Skip)]);
@@ -1008,7 +1006,7 @@ fn alt_s_synchronizes_the_panels() {
     app_state.open_dir(Side::Right, left.join("sub"), None);
     alt_s(&mut app_state);
     assert!(app_state.dialog.is_none() && app_state.error.as_deref().is_some_and(|error| error.contains("inside")));
-    // Nor when it is only through a link that it is.
+    // Nor when only a link makes it so.
     #[cfg(unix)]
     {
         app_state.error = None;
@@ -1020,8 +1018,8 @@ fn alt_s_synchronizes_the_panels() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// A delete for good bursts its rows first only with F11's option on; off,
-/// as it is to start with, the delete starts at once.
+/// A permanent delete bursts its rows first only with F11's option on; off, the
+/// default, the delete starts at once.
 #[test]
 fn bursting_a_delete_is_an_option() {
     let dir = std::env::temp_dir().join(format!("fm84-burst-option-{}", std::process::id()));
@@ -1057,9 +1055,8 @@ fn bursting_a_delete_is_an_option() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F5 on the first of a file's pieces offers to join them, into the file
-/// they were cut from in the other panel; on a piece that is not the first,
-/// or on a lone .001, it is a copy as any other.
+/// F5 on a file's first piece offers to join them, into the original file in
+/// the other panel; on another piece, or a lone .001, it is an ordinary copy.
 #[test]
 fn f5_on_a_first_piece_joins() {
     let dir = std::env::temp_dir().join(format!("fm84-join-keys-{}", std::process::id()));

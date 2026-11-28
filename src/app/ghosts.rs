@@ -1,15 +1,14 @@
-//! Alt+Shift+G: a ghost hunt - the files nobody has opened in years, by
-//! the time each was last read or written, fed to the panel and drawn faded
-//! with a ghost beside them. A clean-up list, with nothing chosen: what to
-//! let go of is picked one at a time.
+//! Alt+Shift+G: a ghost hunt - files nobody has opened in years, by last read
+//! or write, fed to the panel faded with a ghost icon. A clean-up list with
+//! nothing selected: pick what to remove one at a time.
 
 use super::*;
 
-/// How long a file goes untouched before it counts as a ghost.
+/// How long a file goes untouched before it is a ghost.
 pub const GHOSTS_AFTER: Duration = Duration::from_secs(2 * 365 * 24 * 60 * 60);
 
-/// What a ghost hunt found: under `base`, the files untouched since before
-/// it began less GHOSTS_AFTER.
+/// A ghost hunt's results: the files under `base` untouched since
+/// GHOSTS_AFTER before it started.
 #[derive(Debug)]
 pub struct Ghosts {
     pub base: PathBuf,
@@ -17,10 +16,9 @@ pub struct Ghosts {
 }
 
 impl AppState {
-    /// Alt+Shift+G: what is selected, or with nothing selected the whole of
-    /// the active panel's directory, hunted for ghosts as a job. Not where
-    /// the filesystem keeps no access times - everything there would look
-    /// as old as it was made.
+    /// Alt+Shift+G: hunt the selection, or the whole active directory, as a
+    /// job. Not on filesystems without access times, where everything would
+    /// look as old as its creation.
     pub fn hunt_ghosts(&mut self) {
         let side = self.active_side;
         if self.refuse_in_archive(side) {
@@ -40,7 +38,7 @@ impl AppState {
         self.start_job(TransferKind::Ghosts, Clashes::Ask, move |progress| run_ghosts(sources, base, before, progress));
     }
 
-    /// What was found, in the active panel, the cursor on the first.
+    /// The results, in the active panel, cursor on the first.
     pub(super) fn feed_ghosts(&mut self, found: Ghosts) {
         let Ghosts { base, found } = found;
         let feed: Vec<(PathBuf, bool)> = found.iter().filter_map(|path| path.strip_prefix(&base).ok()).map(|path| (path.to_path_buf(), false)).collect();
@@ -65,8 +63,8 @@ impl AppState {
     }
 }
 
-/// When a file was last read or written, whichever was later: a file
-/// written last year was not forgotten, whatever its access time says.
+/// When a file was last read or written, whichever is later: a file written
+/// last year is not forgotten, whatever its access time says.
 fn last_touched(metadata: &std::fs::Metadata) -> Option<SystemTime> {
     match (metadata.accessed().ok(), metadata.modified().ok()) {
         (Some(accessed), Some(modified)) => Some(accessed.max(modified)),
@@ -74,9 +72,9 @@ fn last_touched(metadata: &std::fs::Metadata) -> Option<SystemTime> {
     }
 }
 
-/// The worker thread behind Alt+Shift+G: every regular file under
-/// `sources` last touched before `before`, oldest first. Counted in the
-/// directories walked; one that cannot be read is said at the end.
+/// The worker behind Alt+Shift+G: every regular file under `sources` last
+/// touched before `before`, oldest first. Progress counts directories;
+/// unreadable ones are reported at the end.
 fn run_ghosts(sources: Vec<PathBuf>, base: PathBuf, before: SystemTime, mut progress: JobProgress<'_>) {
     let mut found: Vec<(SystemTime, PathBuf)> = Vec::new();
     let mut seen = HashSet::new();

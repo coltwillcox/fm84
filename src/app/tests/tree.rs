@@ -1,12 +1,12 @@
-//! Alt+F10: the panel as the tree of its drive's directories, opened down
-//! to where it is; Right and Left open and close; Enter sends the other
-//! panel; Esc back to the files, where the cursor is.
+//! Alt+F10: the panel as its drive's directory tree, opened down to the panel's
+//! place; Right and Left open and close; Enter moves the other panel; Esc
+//! returns to the files, at the cursor.
 
 use super::*;
 use crate::app::TreeMark;
 use std::path::{Path, PathBuf};
 
-/// The rows under `dir`, one level down, by name and mark.
+/// The rows one level under `dir`, by name and mark.
 fn under(app_state: &AppState, dir: &Path) -> Vec<(String, TreeMark)> {
     let tree = app_state.left.tree.as_ref().unwrap();
     tree.rows.iter().filter(|row| row.path.parent() == Some(dir)).map(|row| (row.path.file_name().unwrap().to_string_lossy().into_owned(), row.mark)).collect()
@@ -34,8 +34,8 @@ fn the_tree_opens_down_to_the_panel_and_sends_the_other_one() {
     app_state.open_dir(Side::Left, dir.join("a/b"), None);
     app_state.toggle_tree();
 
-    // Down from the root to the panel's directory, each level open, the
-    // cursor on it. Files and hidden directories are not in it.
+    // From the root to the panel's directory, each level open, the cursor on
+    // it. No files or hidden directories.
     let tree = app_state.left.tree.as_ref().unwrap();
     assert_eq!(tree.rows[0].path, dir.ancestors().last().unwrap());
     assert_eq!(at(&app_state), dir.join("a/b"));
@@ -43,14 +43,14 @@ fn the_tree_opens_down_to_the_panel_and_sends_the_other_one() {
     assert_eq!(under(&app_state, &dir.join("a")), [("b".to_string(), TreeMark::Open), ("x".to_string(), TreeMark::Unread)]);
     assert_eq!(under(&app_state, &dir.join("a/b")), [("c".to_string(), TreeMark::Unread)]);
 
-    // Right goes down into an open one; on one not read, reads and opens it
-    // - found to hold nothing, it says so.
+    // Right enters an open one; on an unread one, reads and opens it - and says
+    // so if empty.
     app_state.tree_expand();
     assert_eq!(at(&app_state), dir.join("a/b/c"));
     app_state.tree_expand();
     assert_eq!(under(&app_state, &dir.join("a/b")), [("c".to_string(), TreeMark::Empty)]);
 
-    // Left goes up from one closed, then closes the one it is on.
+    // Left goes up from a closed one, else closes the current one.
     app_state.tree_collapse();
     assert_eq!(at(&app_state), dir.join("a/b"));
     app_state.tree_collapse();
@@ -66,7 +66,7 @@ fn the_tree_opens_down_to_the_panel_and_sends_the_other_one() {
     assert_eq!(app_state.right.dir, dir.join("a/x"));
     assert!(app_state.left.tree.is_some());
 
-    // A directory made meanwhile shows once the panel is read again.
+    // A directory made meanwhile shows after a reread.
     std::fs::create_dir(dir.join("a/new")).unwrap();
     app_state.reload_panel(Side::Left, None);
     let started = std::time::Instant::now();
@@ -83,8 +83,8 @@ fn the_tree_opens_down_to_the_panel_and_sends_the_other_one() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A directory slow to read shows as being read, and is taken in once it
-/// comes, without holding anything up.
+/// A slow directory shows as loading, and is taken in when ready, without
+/// blocking anything.
 #[test]
 fn a_slow_directory_is_taken_in_when_it_comes() {
     let dir = std::env::temp_dir().join(format!("fm84-tree-slow-{}", std::process::id()));
@@ -95,7 +95,7 @@ fn a_slow_directory_is_taken_in_when_it_comes() {
     app_state.active_side = Side::Left;
     app_state.open_dir(Side::Left, dir.clone(), None);
     app_state.toggle_tree();
-    // No waiting at all from here on.
+    // No waiting from here on.
     app_state.workers.listing_wait = std::time::Duration::ZERO;
     app_state.tree_move(1);
     app_state.tree_expand();
@@ -110,9 +110,9 @@ fn a_slow_directory_is_taken_in_when_it_comes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Letters typed go to the first directory on show from the cursor whose
-/// name starts with them; Down goes to the next; one that none matches is
-/// not taken; any other key lets the typing go.
+/// Typed letters go to the first visible directory from the cursor whose name
+/// starts with them; Down goes to the next; a non-matching letter is ignored;
+/// any other key ends the typing.
 #[test]
 fn typing_finds_a_directory_in_the_tree() {
     let dir = std::env::temp_dir().join(format!("fm84-tree-search-{}", std::process::id()));
@@ -133,15 +133,15 @@ fn typing_finds_a_directory_in_the_tree() {
     app_state.tree_search_add('x');
     assert_eq!(app_state.search_input, "Br", "no match, not taken");
     app_state.tree_search_back();
-    // Up: the one before that matches. (Down would go on round the whole
-    // drive's tree, which holds /bin and the like.)
+    // Up: the previous match. (Down would cycle through the whole drive's tree,
+    // /bin and all.)
     app_state.tree_search_next(false);
     assert_eq!(at(&app_state), dir.join("beta"), "back to the b before");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// `*` reads and opens everything under the cursor, as a job - a link to a
-/// directory listed, but not gone through.
+/// `*` reads and opens everything under the cursor as a job - a link to a
+/// directory is listed but not followed.
 #[test]
 fn star_opens_everything_below() {
     let dir = std::env::temp_dir().join(format!("fm84-tree-star-{}", std::process::id()));
@@ -169,9 +169,9 @@ fn star_opens_everything_below() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Inside an archive the tree is of the archive, from its top, read from
-/// its index: the other panel sent into it, a directory copied out, and the
-/// archive's whole refused.
+/// Inside an archive the tree is the archive's, from its top, read from its
+/// index: the other panel moved into it, a directory copied out, and the whole
+/// archive refused.
 #[test]
 fn the_tree_inside_an_archive_is_of_the_archive() {
     use crate::archive::fixtures::{Put, scratch, zip};
@@ -204,7 +204,7 @@ fn the_tree_inside_an_archive_is_of_the_archive() {
     assert_eq!(app_state.right.dir, archive.join("2024/july"));
     assert_eq!(app_state.panel_archive(Side::Right), Some(&archive));
 
-    // Copied out: june, from the archive to the disk.
+    // Copied out: june, from the archive to disk.
     app_state.open_dir(Side::Right, dir.join("out"), None);
     app_state.tree_move(1);
     app_state.start_extract(archive.clone(), vec![(PathBuf::from("2024/june/beach.jpg"), dir.join("out/beach.jpg"))], crate::app::Clashes::Ask, None);
@@ -216,7 +216,7 @@ fn the_tree_inside_an_archive_is_of_the_archive() {
     }
     assert_eq!(std::fs::read_to_string(dir.join("out/beach.jpg")).unwrap(), "sand");
 
-    // `*` reads the archive's index, all of it.
+    // `*` reads the whole archive index.
     app_state.tree_move(isize::MIN);
     app_state.tree_open_all();
     while app_state.workers.job.is_some() {
@@ -226,7 +226,7 @@ fn the_tree_inside_an_archive_is_of_the_archive() {
     }
     assert_eq!(under(&app_state, &archive), [("2024".to_string(), TreeMark::Open), ("docs".to_string(), TreeMark::Empty)]);
 
-    // Esc: the panel lists that directory of the archive.
+    // Esc: the panel lists that archive directory.
     app_state.tree_move(isize::MAX);
     assert_eq!(at(&app_state), archive.join("docs"));
     app_state.toggle_tree();

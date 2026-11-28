@@ -1,21 +1,20 @@
-//! Ctrl+S: narrowing a panel to the entries a pattern matches, as it is typed.
+//! Ctrl+S: narrow a panel to the entries a pattern matches, as it is typed.
 
 use super::*;
 
-/// A panel narrowed to what a pattern matches. It belongs to the directory it
-/// was typed in, and goes once the panel is somewhere else.
+/// A panel narrowed by a pattern. It belongs to the directory it was typed in,
+/// and is dropped once the panel moves.
 pub struct PanelFilter {
     pub dir: PathBuf,
     pub text: String,
     glob: crate::glob::Glob,
-    /// Every entry of the directory, for the pattern to be changed or dropped
-    /// without reading it again.
+    /// All the directory's entries, so the pattern can change without
+    /// rereading.
     all: Vec<Item>,
 }
 
 impl PanelFilter {
-    /// What of `items` the pattern keeps: the parent entry always, as the way
-    /// out.
+    /// The `items` the pattern keeps, plus the parent entry as the way out.
     fn keep(&self, items: &[Item]) -> Vec<Item> {
         items.iter().filter(|item| item.is_parent() || self.glob.matches(&item.name_full, item.is_dir)).cloned().collect()
     }
@@ -26,8 +25,8 @@ impl AppState {
         self.panel(side).filter.as_ref()
     }
 
-    /// Ctrl+S in a panel: ask for the pattern, starting from the one in
-    /// place. Esc puts that one back.
+    /// Ctrl+S: ask for the pattern, starting from the current one. Esc restores
+    /// it.
     pub fn open_filter_prompt(&mut self) {
         let text = self.filter(self.active_side).map(|filter| filter.text.clone()).unwrap_or_default();
         let mut input = TextInput::new();
@@ -36,18 +35,17 @@ impl AppState {
         self.dialog = Some(Dialog::Prompt(PromptKind::Filter, input));
     }
 
-    /// Esc on the prompt: the pattern there was before it opened.
+    /// Esc on the prompt: restore the previous pattern.
     pub fn cancel_filter_prompt(&mut self) {
         self.dialog = None;
         let before = std::mem::take(&mut self.filter_before);
         self.set_filter(self.active_side, &before);
     }
 
-    /// Narrow the panel to what `text` matches, or show it all again for a
-    /// pattern with nothing in it. The cursor stays on its entry while that
-    /// is shown, and goes to the first match otherwise. What is selected but
-    /// no longer shown is let go: a copy or delete takes the selection, and
-    /// should not take what cannot be seen.
+    /// Narrow the panel to what `text` matches, or show everything for an empty
+    /// pattern. The cursor stays on its entry while visible, else goes to the
+    /// first match. Hidden entries are deselected, so a copy or delete never
+    /// takes what cannot be seen.
     pub fn set_filter(&mut self, side: Side, text: &str) {
         let panel = self.panel(side);
         let (dir, children, state) = (&panel.dir, &panel.children, &panel.state);
@@ -77,8 +75,8 @@ impl AppState {
         self.cursor_detail = None;
     }
 
-    /// A fresh reading of the directory `found`, narrowed by the panel's
-    /// filter if it is still there; the filter goes if the panel has moved.
+    /// A fresh listing of `found`, narrowed by the panel's filter if it still
+    /// applies; the filter is dropped if the panel moved.
     pub(super) fn filter_listing(&mut self, side: Side, found: &Path, items: Vec<Item>) -> Vec<Item> {
         let slot = &mut self.panel_mut(side).filter;
         match slot {
@@ -94,7 +92,7 @@ impl AppState {
         }
     }
 
-    /// The filter's typing, shown as it is typed.
+    /// The filter text as it is typed.
     pub fn filter_typed(&mut self) {
         if let Some(Dialog::Prompt(PromptKind::Filter, input)) = &self.dialog {
             let text = input.text.clone();

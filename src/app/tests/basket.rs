@@ -1,11 +1,10 @@
 //! Alt+B and Alt+Shift+B: mixtapes gathered from several directories, listed
-//! by name and shown in a panel with all of it chosen.
+//! by name and shown in a panel, all selected.
 
 use super::*;
 use std::path::PathBuf;
 
-/// What the panel shows of it, by the paths each entry stands for, and
-/// which are chosen.
+/// The panel's entries by path, and which are selected.
 fn shown(app_state: &AppState) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let panel = &app_state.left;
     let mut all: Vec<PathBuf> = panel.children.iter().filter(|item| !item.is_parent()).map(|item| item.path_in(&panel.dir)).collect();
@@ -35,7 +34,7 @@ fn a_basket_from_several_directories_is_shown_all_chosen() {
     app_state.open_dir(Side::Left, dir.join("one"), None);
     app_state.basket_toggle(vec![(a.clone(), false)]);
     app_state.open_dir(Side::Left, dir.join("two/deeper"), None);
-    // Twice is once.
+    // Adding twice adds once.
     app_state.basket_toggle(vec![(b.clone(), false), (kept.clone(), true), (b.clone(), false)]);
     // With no tape yet, Alt+B starts one.
     assert_eq!(app_state.find_note.as_deref(), Some("Mixtape: 3"));
@@ -49,7 +48,7 @@ fn a_basket_from_several_directories_is_shown_all_chosen() {
     sorted.sort();
     assert_eq!(shown(&app_state), (sorted.clone(), sorted));
 
-    // Alt+B there takes out of the basket - and never deletes.
+    // Alt+B there removes from the basket - never deletes.
     app_state.basket_toggle(vec![(kept.clone(), true)]);
     assert!(kept.is_dir());
     let mut left = vec![a.clone(), b.clone()];
@@ -57,7 +56,7 @@ fn a_basket_from_several_directories_is_shown_all_chosen() {
     assert_eq!(shown(&app_state), (left.clone(), left));
     assert_eq!(app_state.left.selected.len(), 2);
 
-    // A file renamed is followed, and one gone is let go of.
+    // A renamed file is followed, and a deleted one dropped.
     let renamed = dir.join("one/c.txt");
     std::fs::rename(&a, &renamed).unwrap();
     app_state.feed_follow(&[(a.clone(), renamed.clone())]);
@@ -69,7 +68,7 @@ fn a_basket_from_several_directories_is_shown_all_chosen() {
     assert_eq!(shown(&app_state).0, vec![renamed]);
     assert_eq!(app_state.left.dir, dir.join("one"));
 
-    // Again, and the panel is a directory as it was.
+    // Again, and the panel is back to its directory.
     app_state.open_basket();
     assert!(!app_state.showing_basket());
     assert!(app_state.left.selected.is_empty());
@@ -77,9 +76,9 @@ fn a_basket_from_several_directories_is_shown_all_chosen() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The list of tapes: a new one named plays, and Alt+B adds to that one
-/// only; a name another has is refused; Space plays one without showing
-/// it; and one removed takes no file with it.
+/// The tape list: a newly named tape plays and Alt+B adds only to it; a taken
+/// name is refused; Space plays one without showing it; removing a tape
+/// removes no files.
 #[test]
 fn tapes_are_named_played_and_removed() {
     let dir = std::env::temp_dir().join(format!("fm84-mixtapes-{}", std::process::id()));
@@ -121,7 +120,7 @@ fn tapes_are_named_played_and_removed() {
     assert_eq!(app_state.tapes.tapes[0].items, vec![(b.clone(), false)]);
     assert_eq!(app_state.tapes.tapes[1].items, vec![(a.clone(), false)]);
 
-    // A name that is taken, refused, and the field left up to change it.
+    // A taken name is refused, and the field stays up to change it.
     app_state.open_basket();
     name(&mut app_state, true, "Tax 2026");
     assert!(app_state.error.take().is_some());
@@ -130,8 +129,8 @@ fn tapes_are_named_played_and_removed() {
     name(&mut app_state, true, "Out");
     assert_eq!(names(&app_state), ["Out", "Tax 2026"]);
 
-    // Removed, the tape goes and its files stay; the one playing still
-    // plays, wherever it now is.
+    // Removed, the tape goes but its files stay; the playing one still plays,
+    // wherever it moved to.
     app_state.move_mixtape_cursor(1);
     app_state.play_mixtape();
     app_state.move_mixtape_cursor(-1);
@@ -140,7 +139,7 @@ fn tapes_are_named_played_and_removed() {
     assert_eq!(app_state.tapes.playing, 0);
     assert!(b.exists());
 
-    // Enter shows it, and plays it.
+    // Enter shows it and plays it.
     app_state.show_mixtape();
     assert!(app_state.showing_basket());
     assert_eq!(shown(&app_state).1, vec![a.clone()]);

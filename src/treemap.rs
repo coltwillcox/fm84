@@ -1,11 +1,11 @@
-//! The space map screen's layout: a directory's entries as blocks, each as
-//! big as the room it takes, laid out squarified - as near square as they
-//! can be made - so the large ones read at a glance.
+//! The space map screen's layout: a directory's entries as blocks sized by
+//! their space, squarified - as close to square as possible - so the large ones
+//! read at a glance.
 
 use ratatui::layout::Rect;
 
-/// A block: the entry it is, by its place in the panel, or the rest of them
-/// together, too small to have one each.
+/// A block: an entry, by panel index, or the rest together, each too small for
+/// its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tile {
     Entry(usize),
@@ -13,20 +13,20 @@ pub enum Tile {
     Rest(usize, u64),
 }
 
-/// Cells a block is given at the least before what is smaller still goes
-/// into the rest: room for a name, if a short one.
+/// The fewest cells a block gets before smaller entries go into the rest: room
+/// for a short name.
 const SMALLEST: f64 = 12.0;
 
-/// At most this many blocks of their own, however big the screen.
+/// At most this many separate blocks, however big the screen.
 const MOST: usize = 400;
 
-/// A terminal's cell is about twice as tall as it is wide, so a block looks
-/// square at twice as many columns as rows.
+/// A terminal cell is about twice as tall as wide, so a block looks square at
+/// twice as many columns as rows.
 const CELL_ASPECT: f64 = 2.0;
 
-/// Each of `sizes` - an entry's place and its bytes - as a block of `area`,
-/// the largest first. Nothing of no size is given one; those too small to
-/// show share one block at the end, as the rest.
+/// Each of `sizes` - an entry's index and bytes - as a block of `area`, largest
+/// first. Empty entries get none; those too small to show share a final "rest"
+/// block.
 pub fn layout(sizes: &[(usize, u64)], area: Rect) -> Vec<(Tile, Rect)> {
     let cells = f64::from(area.width) * f64::from(area.height);
     let mut sorted: Vec<(usize, u64)> = sizes.iter().copied().filter(|&(_, size)| size > 0).collect();
@@ -35,12 +35,12 @@ pub fn layout(sizes: &[(usize, u64)], area: Rect) -> Vec<(Tile, Rect)> {
     if total == 0.0 || cells == 0.0 {
         return Vec::new();
     }
-    // Those too small for a block of their own, from the first of them on.
+    // Those too small for their own block, from the first on.
     let kept = sorted.iter().take(MOST).take_while(|&&(_, size)| size as f64 / total * cells >= SMALLEST).count();
     let mut tiles: Vec<(Tile, f64)> = sorted[..kept].iter().map(|&(index, size)| (Tile::Entry(index), size as f64)).collect();
     match &sorted[kept..] {
         [] => {}
-        // One alone is itself, small as it is.
+        // A lone one is itself, however small.
         [(index, size)] => tiles.push((Tile::Entry(*index), *size as f64)),
         rest => {
             let bytes = rest.iter().fold(0u64, |total, &(_, size)| total.saturating_add(size));
@@ -49,9 +49,8 @@ pub fn layout(sizes: &[(usize, u64)], area: Rect) -> Vec<(Tile, Rect)> {
     }
     tiles.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-    // Laid out where a cell is as wide as it is tall, then each block's
-    // edges rounded to cells: blocks side by side share an edge, so they
-    // tile the area with no gap and no overlap.
+    // Laid out with square cells, then each block's edges rounded to cells:
+    // neighbours share an edge, so they tile the area without gaps or overlaps.
     let (width, height) = (f64::from(area.width), f64::from(area.height) * CELL_ASPECT);
     let scale = width * height / total;
     let areas: Vec<f64> = tiles.iter().map(|(_, size)| size * scale).collect();
@@ -79,8 +78,8 @@ struct Frame {
 }
 
 /// Bruls, Huizing and van Wijk's squarified treemap: `areas`, largest first,
-/// laid in rows along the shorter side of what is left, each row taking
-/// another block for as long as that makes its worst block squarer.
+/// laid in rows along the shorter remaining side, each row taking another block
+/// as long as that makes its worst block squarer.
 fn squarify(areas: &[f64], mut frame: Frame, placed: &mut Vec<Frame>) {
     let mut start = 0;
     while start < areas.len() {
@@ -124,8 +123,8 @@ fn squarify(areas: &[f64], mut frame: Frame, placed: &mut Vec<Frame>) {
     }
 }
 
-/// How far from square the least square of `row` would be, laid along a
-/// side `short` long: 1 for square, more the longer and thinner.
+/// How far from square the least square block of `row` would be along a side
+/// `short` long: 1 for square, more for longer and thinner.
 fn worst(row: &[f64], short: f64) -> f64 {
     let sum: f64 = row.iter().sum();
     let (largest, smallest) = row.iter().fold((0.0f64, f64::MAX), |(largest, smallest), &area| (largest.max(area), smallest.min(area)));
@@ -136,7 +135,7 @@ fn worst(row: &[f64], short: f64) -> f64 {
     (short * largest / sum).max(sum / (short * smallest))
 }
 
-/// The arrow keys' way across the blocks.
+/// The arrow keys' direction across the blocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Left,
@@ -145,11 +144,11 @@ pub enum Direction {
     Down,
 }
 
-/// The block an arrow goes to from `from`: of those wholly that way, the
-/// nearest, and of those as near, the one most in line with it.
+/// The block an arrow reaches from `from`: of those wholly that way, the
+/// nearest, and among equally near, the most in line.
 pub fn neighbour(blocks: &[(Tile, Rect)], from: usize, direction: Direction) -> Option<usize> {
     let here = blocks.get(from)?.1;
-    // Twice the centre, to keep to whole numbers.
+    // Twice the centre, to stay in whole numbers.
     let centre = |rect: Rect| (2 * i32::from(rect.x) + i32::from(rect.width), 2 * i32::from(rect.y) + i32::from(rect.height));
     let (x, y) = centre(here);
     blocks
@@ -164,7 +163,7 @@ pub fn neighbour(blocks: &[(Tile, Rect)], from: usize, direction: Direction) -> 
                 Direction::Up if rect.bottom() <= here.y => (here.y - rect.bottom(), (centre(rect).0 - x).abs()),
                 _ => return None,
             };
-            // Overlapping it across the way it goes, ahead of one only
+            // Overlapping it across the direction of travel, ahead of one only
             // diagonally there.
             let beside = match direction {
                 Direction::Left | Direction::Right => rect.y < here.bottom() && here.y < rect.bottom(),
@@ -184,7 +183,7 @@ mod tests {
         blocks.iter().map(|(_, rect)| u32::from(rect.width) * u32::from(rect.height)).sum()
     }
 
-    /// Every cell is some block's and no two blocks share one.
+    /// Every cell belongs to a block, and no two blocks share one.
     fn tiles_exactly(blocks: &[(Tile, Rect)], whole: Rect) {
         assert_eq!(area(blocks), u32::from(whole.width) * u32::from(whole.height), "{blocks:?}");
         for (index, (_, a)) in blocks.iter().enumerate() {

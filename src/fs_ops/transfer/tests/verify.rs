@@ -1,9 +1,9 @@
-//! Copies read back from where they went, and checked against the original.
+//! Copies read back and checked against the original.
 
 use super::*;
 
-/// Verifies, counts what it is told, and answers any failure with Skip,
-/// remembering what failed and why.
+/// Verifies, counts progress, and answers any failure with Skip, recording
+/// what failed and why.
 #[derive(Default)]
 struct Verifying {
     counted: u64,
@@ -28,8 +28,8 @@ impl Progress for Verifying {
     }
 }
 
-/// A verified copy is the same file, with its time kept, and the bar counts
-/// each byte twice: once copied, once read back.
+/// A verified copy is the same file with its time kept, and the bar counts
+/// each byte twice: copied, then read back.
 #[test]
 fn a_verified_copy_reads_back_and_is_counted_twice() {
     let dir = scratch("verify");
@@ -41,14 +41,13 @@ fn a_verified_copy_reads_back_and_is_counted_twice() {
     assert_eq!(report.counted, 2 * content.len() as u64);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(fs::metadata(dir.join("b")).unwrap().modified().unwrap(), fs::metadata(dir.join("a")).unwrap().modified().unwrap());
-    // Nothing of the copy's own left beside it.
+    // No temporary file left beside it.
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What reads back as something else is not what was copied: the check says
-/// so, and a copy that does not pass it never takes its place - nothing is
-/// left where it was going, and nothing of the copy's own beside it.
+/// A copy that reads back different fails the check and never replaces the
+/// target: nothing is left at the destination, nor any temporary file.
 #[test]
 fn a_copy_that_reads_back_differently_does_not_take_its_place() {
     use sha2::Digest;

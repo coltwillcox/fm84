@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// The trash is found through XDG_DATA_HOME, so pointed at a scratch
-/// directory the test trashes nothing of anyone's. Set for a child run of
-/// this same test rather than with set_var: the variable belongs to the
-/// whole process, where every other test is running at the same time.
+/// The trash is found through XDG_DATA_HOME, so pointed at a scratch directory
+/// the test trashes nothing real. Set for a child run of this test instead of
+/// with set_var: the variable is process-wide, and other tests run at the same
+/// time.
 #[cfg(target_os = "linux")]
 #[test]
 fn trashing_moves_it_away_and_what_will_not_go_can_be_deleted() {
@@ -14,8 +14,8 @@ fn trashing_moves_it_away_and_what_will_not_go_can_be_deleted() {
         let root = std::env::temp_dir().join(format!("fm84-trash-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        // This test's name as the harness knows it, from where it sits, so a
-        // move to another module does not leave the child running nothing.
+        // This test's name as the harness knows it, from its module path, so
+        // moving it does not leave the child running nothing.
         let module = module_path!().split_once("::").map_or("", |(_, module)| module);
         let name = format!("{module}::trashing_moves_it_away_and_what_will_not_go_can_be_deleted");
         let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -31,7 +31,7 @@ fn trashing_moves_it_away_and_what_will_not_go_can_be_deleted() {
     };
     let data = root.join("data");
 
-    // A file and a directory with something in it go, and are in the trash.
+    // A file and a non-empty directory go, and are in the trash.
     let file = root.join("note.txt");
     fs::write(&file, "kept").unwrap();
     let dir = root.join("folder");
@@ -46,15 +46,15 @@ fn trashing_moves_it_away_and_what_will_not_go_can_be_deleted() {
     assert!(data.join("Trash/info/note.txt.trashinfo").exists());
     assert!(answering.asked.is_empty());
 
-    // A trash that cannot be made takes nothing. Its directory is a file
-    // now, where it was one to make before.
+    // A trash that cannot be created takes nothing: its directory is now a
+    // file.
     fs::remove_dir_all(&data).unwrap();
     fs::write(&data, "").unwrap();
     let other = root.join("other");
     fs::create_dir_all(&other).unwrap();
     fs::write(other.join("inside.txt"), "").unwrap();
 
-    // Skipped, it stays; asked to delete instead, it goes for good.
+    // Skipped, it stays; told to delete instead, it goes for good.
     let mut skipping = Answering::new(Reply::Skip);
     assert_eq!(trash_path(other.clone(), true, &mut skipping).unwrap(), Transfer::Done);
     assert!(other.exists());
@@ -64,8 +64,8 @@ fn trashing_moves_it_away_and_what_will_not_go_can_be_deleted() {
     assert!(!other.exists());
 }
 
-/// The delete inside a trash job counts nothing of its own: the item it
-/// stands for is counted once, by the trash.
+/// The delete inside a trash job counts nothing itself: the item is counted
+/// once, by the trash.
 #[test]
 fn a_delete_inside_another_step_counts_nothing() {
     let dir = std::env::temp_dir().join(format!("fm84-uncounted-{}", std::process::id()));
@@ -106,8 +106,8 @@ fn a_skipped_delete_keeps_only_what_holds_it() {
 
     let mut progress = Answering::new(Reply::Skip);
     assert_eq!(delete_path(tree.clone(), true, &mut progress).unwrap(), Transfer::Done);
-    // Asked about the one file, and not again about the directories that
-    // cannot go because it is still in them.
+    // Asked about the one file, and not again about the directories that stay
+    // because it is in them.
     assert_eq!(progress.asked, [tree.join("locked").join("stuck.txt")]);
     assert!(path_exists(&tree.join("locked").join("stuck.txt")));
     assert!(!path_exists(&tree.join("open")));
@@ -127,7 +127,7 @@ fn a_delete_counts_and_removes_every_entry() {
     fs::write(tree.join("inner").join("b.bin"), b"b").unwrap();
 
     // tree, a.bin, inner, b.bin. Counted before the delete, since counting
-    // walks the live filesystem and there is nothing left to walk after.
+    // walks the live filesystem and nothing is left after.
     let total = count_entries(&[(tree.clone(), true)]);
     assert_eq!(total, 4);
 
@@ -145,7 +145,7 @@ fn a_delete_counts_and_removes_every_entry() {
     }
 
     assert!(!tree.exists());
-    // What the bar counts has to reach what the counting pass promised.
+    // The bar must reach the counting pass's total.
     assert_eq!(removed, total);
     named.sort();
     assert_eq!(named, ["a.bin", "b.bin", "inner", "tree"]);
@@ -162,7 +162,7 @@ fn cancelling_a_delete_leaves_the_rest_alone() {
         fs::write(tree.join(format!("f{index}.bin")), b"x").unwrap();
     }
 
-    // Stop after the first entry, the way Esc does partway through.
+    // Stop after the first entry, as Esc does partway.
     let mut removed = 0;
     {
         let mut report = |step: Step<'_>| {
@@ -174,7 +174,7 @@ fn cancelling_a_delete_leaves_the_rest_alone() {
         assert_eq!(delete_path(tree.clone(), true, &mut report).unwrap(), Transfer::Cancelled);
     }
 
-    // The tree is still there, minus what had already gone.
+    // The tree remains, minus what was already gone.
     assert!(tree.exists());
     assert_eq!(fs::read_dir(&tree).unwrap().count(), 7);
 
@@ -189,8 +189,8 @@ fn deleting_a_link_to_a_directory_spares_what_it_points_at() {
     fs::create_dir(&target).unwrap();
     fs::write(target.join("keep.bin"), b"keep").unwrap();
 
-    // The panel reports a link to a directory as a directory, so the delete
-    // arrives with is_dir set and must still only unlink it.
+    // The panel shows a link to a directory as a directory, so the delete gets
+    // is_dir set and must still only unlink it.
     let link = dir.join("link");
     std::os::unix::fs::symlink(&target, &link).unwrap();
     assert_eq!(count_entries(&[(link.clone(), true)]), 1);

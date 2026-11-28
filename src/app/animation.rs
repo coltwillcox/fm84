@@ -1,30 +1,29 @@
-//! F11's Animation: the cursor sliding from row to row, a directory's rows
-//! coming up one after another as a CRT warms, popups opened with a
-//! scanline wipe, and the rows a copy or a move made flashing once. Only
-//! the timing is here; the frames are drawn by the UI, which keeps what it
-//! last drew in `Motion`.
+//! F11's Animation: the cursor sliding between rows, a directory's rows
+//! appearing in turn as a CRT warms up, popups opening with a scanline wipe,
+//! and a copy or move's new rows flashing once. Only the timing is here; the UI
+//! draws the frames, keeping what it last drew in `Motion`.
 
 use super::*;
 
-/// How long the cursor takes to slide to its row.
+/// How long the cursor takes to slide.
 pub const SLIDE: Duration = Duration::from_millis(90);
-/// The longest a directory takes to come up, however many rows it has.
+/// The longest a directory takes to appear, however many rows.
 pub const BOOT: Duration = Duration::from_millis(220);
-/// The most a row waits on the one above it, for a short listing.
+/// The longest a row waits for the one above, for a short listing.
 const BOOT_ROW: Duration = Duration::from_millis(12);
 /// How long a popup takes to wipe open.
 pub const WIPE: Duration = Duration::from_millis(140);
-/// How long the rows a job made glow before they fade out.
+/// How long a job's new rows glow before fading.
 pub const FLASH: Duration = Duration::from_millis(700);
-/// How often the screen is drawn while anything moves: about 60 a second.
+/// The frame interval while anything moves: about 60 a second.
 pub const FRAME: Duration = Duration::from_millis(16);
-/// How often it is drawn otherwise, waiting on the keys.
+/// The interval otherwise, waiting for keys.
 pub const IDLE: Duration = Duration::from_millis(100);
-/// The most rows a flash remembers - a copy of a whole tree names more
-/// than a panel could show.
+/// The most rows a flash remembers - copying a whole tree names more than a
+/// panel shows.
 const FLASH_MOST: usize = 10_000;
 
-/// How far along something is, from 0 to 1, `started` and lasting `length`.
+/// Progress from 0 to 1 of something `started` and lasting `length`.
 pub fn progress(started: Instant, length: Duration, now: Instant) -> f64 {
     if length.is_zero() {
         return 1.0;
@@ -32,23 +31,23 @@ pub fn progress(started: Instant, length: Duration, now: Instant) -> f64 {
     (now.saturating_duration_since(started).as_secs_f64() / length.as_secs_f64()).min(1.0)
 }
 
-/// Fast at first and settling at the end, as a thing thrown comes to rest.
+/// Fast at first, settling at the end, like a thrown thing coming to rest.
 pub fn ease_out(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(3)
 }
 
-/// The cursor on its way to a row.
+/// The cursor sliding to a row.
 #[derive(Clone, Copy, Debug)]
 pub struct Slide {
-    /// Where it set off from, part of the way between rows if it was moving.
+    /// Where it started, possibly between rows if it was already moving.
     from: f64,
     to: u16,
     started: Instant,
 }
 
 impl Slide {
-    /// The row it is on at `now`.
+    /// Its row at `now`.
     pub fn at(&self, now: Instant) -> f64 {
         let t = ease_out(progress(self.started, SLIDE, now));
         self.from + (f64::from(self.to) - self.from) * t
@@ -59,7 +58,7 @@ impl Slide {
     }
 }
 
-/// A listing coming up a row at a time.
+/// A listing appearing a row at a time.
 #[derive(Clone, Copy, Debug)]
 pub struct Boot {
     started: Instant,
@@ -67,13 +66,13 @@ pub struct Boot {
 }
 
 impl Boot {
-    /// How long each row waits on the one above it.
+    /// How long each row waits for the one above.
     fn step(&self) -> Duration {
         let share = BOOT / self.rows.max(1) as u32;
         share.min(BOOT_ROW)
     }
 
-    /// How many rows are up at `now`, counted from the top.
+    /// How many rows are up at `now`, from the top.
     pub fn shown(&self, now: Instant) -> usize {
         let step = self.step().as_secs_f64();
         if step == 0.0 {
@@ -88,23 +87,23 @@ impl Boot {
     }
 }
 
-/// What the animations last drew: kept by the UI from frame to frame in
-/// `Drawn`, as everything it draws is.
+/// What the animations last drew, kept by the UI between frames in `Drawn` like
+/// everything it draws.
 #[derive(Default, Debug)]
 pub struct Motion {
-    /// The row each side's cursor was last drawn on, counted from the top
-    /// of its entries.
+    /// The row each side's cursor was last drawn on, from the top of its
+    /// entries.
     cursor_rows: [Option<u16>; 2],
     slides: [Option<Slide>; 2],
-    /// The directory each side last came up in, for a new one to boot.
+    /// The directory each side last appeared in, so a new one boots.
     booted: [Option<PathBuf>; 2],
     boots: [Option<Boot>; 2],
-    /// What the popup on show is, and when it began to wipe open.
+    /// The visible popup, and when its wipe began.
     popup: Option<(PopupKind, Instant)>,
 }
 
-/// One popup told from another, for a new one to wipe in and the same one
-/// drawn again - with what is typed into it, or a count going up - not to.
+/// Tells popups apart, so a new one wipes in and a redrawn one - with typing or
+/// a rising count - does not.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PopupKind {
     Dialog(std::mem::Discriminant<Dialog>),
@@ -113,14 +112,13 @@ pub enum PopupKind {
 }
 
 impl Motion {
-    /// The row to draw `side`'s cursor on, now it is at `to`: on its way
-    /// there from where it was last drawn, part of the way between two rows,
-    /// or `to` itself - with nothing drawn before to slide from, as in a
-    /// panel new to its directory.
+    /// The row to draw `side`'s cursor on, now that it is at `to`: sliding from
+    /// where it was last drawn, possibly between rows, or `to` itself when
+    /// there is nothing to slide from, as in a newly entered directory.
     pub fn cursor_row(&mut self, side: Side, to: u16, now: Instant) -> f64 {
         let last = self.cursor_rows[side].replace(to);
         match (last, self.slides[side]) {
-            // Moved again while sliding: off from wherever it has got to.
+            // Moved again mid-slide: start from wherever it got to.
             (Some(last), Some(slide)) if last != to => {
                 self.slides[side] = Some(Slide { from: slide.at(now), to, started: now });
             }
@@ -138,15 +136,15 @@ impl Motion {
         }
     }
 
-    /// The cursor drawn somewhere it is not to slide from - another
-    /// directory, a tree, a rename - so the next move starts afresh.
+    /// The cursor was drawn somewhere not to slide from - another directory, a
+    /// tree, a rename - so the next move starts fresh.
     pub fn forget_cursor(&mut self, side: Side) {
         self.cursor_rows[side] = None;
         self.slides[side] = None;
     }
 
-    /// How many of `side`'s `rows` are up, the panel now in `dir`: all of
-    /// them, unless it has just come to it and they are still coming up.
+    /// How many of `side`'s `rows` are up, the panel now in `dir`: all, unless
+    /// it just arrived and they are still appearing.
     pub fn booted_rows(&mut self, side: Side, dir: &Path, rows: usize, now: Instant) -> usize {
         if self.booted[side].as_deref() != Some(dir) {
             self.booted[side] = Some(dir.to_path_buf());
@@ -154,7 +152,7 @@ impl Motion {
             self.forget_cursor(side);
         }
         match self.boots[side] {
-            // The listing grew while coming up, as one still being read does.
+            // The listing grew while appearing, as one still loading does.
             Some(mut boot) if !boot.done(now) => {
                 boot.rows = boot.rows.max(rows);
                 self.boots[side] = Some(boot);
@@ -167,8 +165,8 @@ impl Motion {
         }
     }
 
-    /// How far open the popup on show is, from 0 to 1; a new one, of `kind`,
-    /// starts from closed. None with none on show.
+    /// How far open the visible popup is, from 0 to 1; a new one of `kind`
+    /// starts closed. None with no popup.
     pub fn popup_open(&mut self, kind: Option<PopupKind>, now: Instant) -> Option<f64> {
         let Some(kind) = kind else {
             self.popup = None;
@@ -184,20 +182,20 @@ impl Motion {
         Some(progress(started, WIPE, now))
     }
 
-    /// Whether anything is still on its way, and wants the next frame soon.
+    /// Whether anything is still moving and wants the next frame soon.
     pub fn moving(&self, now: Instant) -> bool {
         self.slides.iter().flatten().any(|slide| !slide.done(now)) || self.boots.iter().flatten().any(|boot| !boot.done(now)) || self.popup.is_some_and(|(_, started)| progress(started, WIPE, now) < 1.0)
     }
 }
 
-/// The rows a copy or a move made, glowing for a moment once it is done.
+/// A copy or move's new rows, glowing briefly once it is done.
 pub struct Flash {
     pub paths: HashSet<PathBuf>,
     pub started: Instant,
 }
 
 impl Flash {
-    /// How bright the glow is at `now`, from 1 to nothing; None once over.
+    /// The glow's brightness at `now`, from 1 down; None once over.
     pub fn glow(&self, now: Instant) -> Option<f64> {
         let t = progress(self.started, FLASH, now);
         (t < 1.0).then(|| 1.0 - ease_out(t))
@@ -205,7 +203,7 @@ impl Flash {
 }
 
 impl AppState {
-    /// The rows a finished job made, from what it did, to flash.
+    /// The rows a finished job made, from its journal, to flash.
     pub(super) fn flash_done(&mut self, did: &[Done]) {
         if !self.options.animation {
             return;
@@ -223,15 +221,15 @@ impl AppState {
         }
     }
 
-    /// How long to wait on the keys before drawing again: a frame's worth
-    /// while anything moves, so it moves smoothly, and longer otherwise. A
-    /// flash over is let go of here.
+    /// How long to wait for keys before redrawing: one frame while anything
+    /// moves, so it is smooth, longer otherwise. A finished flash is dropped
+    /// here.
     pub fn frame_wait(&mut self) -> Duration {
         let now = Instant::now();
         if self.flash.as_ref().is_some_and(|flash| flash.glow(now).is_none()) {
             self.flash = None;
         }
-        // The POST screen counts its memory up, a frame at a time.
+        // The POST screen counts memory up, frame by frame.
         if self.post.is_some() {
             return FRAME;
         }
@@ -254,7 +252,7 @@ mod tests {
         assert!(halfway > 3.0 && halfway < 10.0, "between the two: {halfway}");
         assert_eq!(motion.cursor_row(Side::Left, 10, start + SLIDE), 10.0, "there once the slide is over");
         assert!(!motion.moving(start + SLIDE));
-        // The other side has a cursor of its own.
+        // The other side has its own cursor.
         assert_eq!(motion.cursor_row(Side::Right, 5, start), 5.0);
     }
 
@@ -279,9 +277,9 @@ mod tests {
         let later = motion.booted_rows(Side::Left, dir, 40, start + BOOT / 2);
         assert!(later > 1 && later < 40, "some way down: {later}");
         assert_eq!(motion.booted_rows(Side::Left, dir, 40, start + BOOT), 40, "all of it in the time a boot takes");
-        // The same directory again - read again, a file added - stays up.
+        // The same directory again - reread, a file added - stays up.
         assert_eq!(motion.booted_rows(Side::Left, dir, 41, start + BOOT * 2), 41);
-        // A short one is not dragged out to the whole of the time.
+        // A short one is not stretched to the full time.
         assert_eq!(motion.booted_rows(Side::Left, Path::new("/short"), 3, start), 1);
         assert_eq!(motion.booted_rows(Side::Left, Path::new("/short"), 3, start + BOOT_ROW * 3), 3);
     }

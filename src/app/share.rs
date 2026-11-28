@@ -1,11 +1,11 @@
-//! Alt+Q: what is chosen, shared with a phone on the same network, the
-//! address drawn as a QR code to scan. The serving is crate::share's; here
-//! is the popup's state, and how what the server says reaches it.
+//! Alt+Q: share the selection with a phone on the same network, the address
+//! shown as a QR code. crate::share does the serving; this is the popup's state
+//! and how server updates reach it.
 
 use super::*;
 use crate::share::{Serving, Update, What};
 
-/// How the share is going, as the popup says it.
+/// The share's status, as the popup shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShareStatus {
     Waiting,
@@ -14,22 +14,22 @@ pub enum ShareStatus {
     Failed(String),
 }
 
-/// The popup: the share being served, the addresses it can be reached at,
-/// the code of the one shown, and how it is going.
+/// The popup: the share, the addresses it is reachable at, the QR code of the
+/// one shown, and the status.
 pub struct ShareView {
     pub serving: Serving,
-    /// The machine's addresses, likeliest for a phone first; Tab goes on to
-    /// the next, for a machine on more than one network.
+    /// The machine's addresses, likeliest first; Tab cycles them, for machines
+    /// on several networks.
     pub addresses: Vec<std::net::IpAddr>,
     pub chosen: usize,
-    /// The code's width in modules, and whether each is dark, row by row.
+    /// The code's width in modules, and each module's darkness, row by row.
     pub code: (usize, Vec<bool>),
     pub status: ShareStatus,
 }
 
 impl ShareView {
-    /// A view of `serving`, showing the first of `addresses`; None when no
-    /// code can be made of it.
+    /// A view of `serving` showing the first of `addresses`; None if no code
+    /// can be made.
     pub fn new(serving: Serving, addresses: Vec<std::net::IpAddr>) -> Option<ShareView> {
         let code = crate::share::qr(&serving.url(*addresses.first()?))?;
         Some(ShareView {
@@ -41,12 +41,12 @@ impl ShareView {
         })
     }
 
-    /// What a phone opens, at the address shown.
+    /// The URL a phone opens, at the address shown.
     pub fn url(&self) -> String {
         self.serving.url(self.addresses[self.chosen])
     }
 
-    /// Tab or Shift+Tab: the next address, or the one before, and its code.
+    /// Tab or Shift+Tab: the next or previous address, and its code.
     pub fn step_address(&mut self, forward: bool) {
         let count = self.addresses.len();
         if count < 2 {
@@ -60,8 +60,8 @@ impl ShareView {
 }
 
 impl AppState {
-    /// Alt+Q on what is chosen: served on the network the machine is on,
-    /// one file as it is, anything more - or a directory - as one zip.
+    /// Alt+Q on the selection: served on the local network, one file as itself,
+    /// anything more (or a directory) as one zip.
     pub fn open_share(&mut self, items: Vec<(PathBuf, bool)>) {
         let side = self.active_side;
         if items.is_empty() || self.refuse_in_archive(side) {
@@ -78,8 +78,7 @@ impl AppState {
         if addresses.is_empty() {
             return self.display_error(t!("No network to share on").to_string());
         }
-        // At every address, so whichever one the phone can reach - Tab
-        // between them - answers.
+        // On every address, so whichever the phone can reach answers.
         let serving = match crate::share::serve(what, name, std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)) {
             Ok(serving) => serving,
             Err(e) => return self.display_error(t!("Cannot share: {e}", e)),
@@ -90,7 +89,7 @@ impl AppState {
         }
     }
 
-    /// Once a loop: what the server has said since, onto the popup.
+    /// Each loop: apply the server's news to the popup.
     pub fn poll_share(&mut self) {
         let Some(Dialog::Share(view)) = &mut self.dialog else {
             return;

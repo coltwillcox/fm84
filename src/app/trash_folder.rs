@@ -1,21 +1,19 @@
-//! Alt+T: the system's trash in a panel, gone into as an archive or a git
-//! commit is. F3 views what is there and F5 copies it out, as from an
-//! archive; F6 - or Enter, on a file - puts it back where it came from, and
-//! F8 empties it for good. What is inside a directory in the trash can be
-//! looked at and copied out, but only the whole of what went is put back or
-//! emptied.
+//! Alt+T: the system trash in a panel, entered like an archive or git commit.
+//! F3 views and F5 copies out; F6 (or Enter on a file) restores, and F8
+//! empties for good. A trashed directory's contents can be viewed and copied,
+//! but only whole trashed items are restored or emptied.
 
 use super::*;
 use std::ffi::OsString;
 
 impl AppState {
-    /// Whether a panel is in the trash, at its top or further in.
+    /// Whether a panel is in the trash, at its top or deeper.
     pub fn panel_in_trash(&self, side: Side) -> bool {
         self.panel_archive(side).is_some_and(|archive| crate::archive::trash::is_trash_folder(archive))
     }
 
-    /// Alt+T: the trash in the active panel - or, in it already, back to
-    /// where the panel was before.
+    /// Alt+T: the trash in the active panel, or, already there, back to where
+    /// the panel was.
     pub fn toggle_trash(&mut self) {
         let side = self.active_side;
         if self.panel_in_trash(side) {
@@ -29,9 +27,8 @@ impl AppState {
         }
     }
 
-    /// Of `items`, chosen in the trash, what the system knows each by and
-    /// where it came from - or, when one is inside something that went
-    /// rather than the whole of it, why none can be.
+    /// For `items` chosen in the trash, each one's trash id and original path -
+    /// or, if one is inside a trashed item, why none can be used.
     fn trashed(&self, items: &[(PathBuf, bool)]) -> Result<Vec<(PathBuf, OsString)>, String> {
         let archive = self.panel_archive(self.active_side).cloned().unwrap_or_default();
         let index = crate::archive::index(&archive).map_err(|error| error.to_string())?;
@@ -47,8 +44,8 @@ impl AppState {
             .collect()
     }
 
-    /// F6, or Enter on a file: `items`, chosen in the trash, put back where
-    /// each came from. One whose place has been taken since is asked about.
+    /// F6, or Enter on a file: restore `items` from the trash. One whose
+    /// place has been taken is asked about.
     pub fn restore_from_trash(&mut self, items: Vec<(PathBuf, bool)>) {
         if !crate::archive::trash::can_put_back() {
             return self.display_error(crate::archive::trash::cannot_put_back().to_string());
@@ -59,7 +56,7 @@ impl AppState {
         }
     }
 
-    /// F8, once asked: `items`, chosen in the trash, gone for good.
+    /// F8, after asking: delete `items` from the trash for good.
     pub fn purge_from_trash(&mut self, items: Vec<(PathBuf, bool)>) {
         match self.trashed(&items) {
             Ok(found) => self.start_job(TransferKind::Delete, Clashes::Ask, move |progress| run_trash_ops(found, crate::archive::trash::purge, progress)),
@@ -68,8 +65,8 @@ impl AppState {
     }
 }
 
-/// The worker thread behind putting back or emptying: `op` on each item,
-/// counted in items, and one that fails asked about by where it came from.
+/// The worker behind restoring or emptying: `op` on each item, counted in
+/// items, with failures asked about by original path.
 fn run_trash_ops(items: Vec<(PathBuf, OsString)>, op: fn(&std::ffi::OsStr) -> std::io::Result<()>, mut progress: JobProgress<'_>) {
     let _ = progress.updates.send(JobUpdate::Total(items.len() as u64));
     for (original, id) in items {

@@ -1,4 +1,4 @@
-// First, for t! and tn! to be there in every module after it.
+// First, so t! and tn! exist in every module after it.
 #[macro_use]
 mod i18n;
 mod app;
@@ -52,8 +52,8 @@ type Tui = Terminal<CrosstermBackend<Stdout>>;
 fn main() -> Result<()> {
     color_eyre::install()?;
 
-    // Before the terminal check, so `fm84 --version` works in a pipe or a
-    // script, where there is no terminal to take.
+    // Before the terminal check, so `fm84 --version` works in pipes and
+    // scripts, where there is no terminal.
     let (left, right, choosedir) = match cli::parse(std::env::args_os().skip(1)) {
         Ok(cli::Command::Help) => {
             println!("{}", cli::help());
@@ -71,8 +71,8 @@ fn main() -> Result<()> {
         Err(message) => usage_error(&message),
     };
 
-    // Launched from a .desktop entry with no terminal, raw mode fails with a
-    // bare ENXIO that nobody sees. Say what is wrong instead.
+    // Launched from a .desktop entry without a terminal, raw mode fails with a
+    // bare ENXIO nobody sees. Explain the problem instead.
     if !stdout().is_terminal() {
         eprintln!("fm84 needs a terminal.");
         eprintln!();
@@ -88,22 +88,21 @@ fn main() -> Result<()> {
     let mut terminal = init_terminal()?;
     let run_result = run(&mut terminal, left, right, choosedir);
     let restore_result = restore_terminal();
-    // What was copied out of archives to be looked at goes however the run
-    // ended - an error too, which would otherwise leave it in the temporary
-    // directory for good, the decrypted insides of a password's archive
-    // among it.
+    // Files extracted from archives for viewing are removed however the run
+    // ends - an error too, which would otherwise leave them in the temp
+    // directory for good, decrypted password-protected contents included.
     crate::archive::clean_scratch();
     report_worker_panics();
 
-    // Report what went wrong in the app before any trouble tearing the terminal down.
+    // Report the app's error before any trouble tearing the terminal down.
     run_result?;
     restore_result?;
     Ok(())
 }
 
-/// A directory from the command line, checked before the terminal is taken
-/// so a mistyped one is said plainly in the shell. Made absolute but not
-/// resolved, so a path through a symlink shows as it was typed.
+/// A command-line directory, checked before taking the terminal so a typo is
+/// reported plainly in the shell. Made absolute but not resolved, so a path
+/// through a symlink shows as typed.
 fn start_dir(dir: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
     let dir = dir?;
     match std::path::absolute(&dir) {
@@ -113,8 +112,8 @@ fn start_dir(dir: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
     }
 }
 
-/// Say what was wrong with the command line, and stop. Exit status 2, as
-/// most tools give for a usage error.
+/// Report a command-line error and exit with status 2, as most tools do for
+/// usage errors.
 fn usage_error(message: &str) -> ! {
     eprintln!("fm84: {message}");
     eprintln!("Try 'fm84 --help' for more information.");
@@ -127,23 +126,23 @@ fn init_terminal() -> io::Result<Tui> {
 }
 
 /// Whether the terminal speaks kitty's keyboard protocol - kitty, foot,
-/// WezTerm, Ghostty and Alacritty among others. Asked once: the answer does
-/// not change, and asking again after the external editor would cost a round
-/// trip each time.
+/// WezTerm, Ghostty and Alacritty among others. Asked once: the answer does not
+/// change, and asking again after the external editor would cost a round trip
+/// each time.
 static ENHANCED_KEYS: OnceLock<bool> = OnceLock::new();
 
-/// Raw mode, the alternate screen and the mouse: everything fm84 needs from
-/// the terminal, and everything restore_terminal gives back.
+/// Raw mode, the alternate screen and the mouse: everything fm84 needs from the
+/// terminal, all undone by restore_terminal.
 ///
-/// Where the terminal can, keys are sent unambiguously too. The usual way
-/// sends F3 with a modifier - Shift+F3, Ctrl+F3 - as `ESC [ 1 ; n R`, which
-/// is also how a terminal answers where its cursor is, and crossterm takes it
-/// for that and drops it. Asked for here, after the alternate screen is
-/// entered: kitty keeps a separate setting for each screen.
+/// Where supported, keys are also sent unambiguously. Normally F3 with a
+/// modifier (Shift+F3, Ctrl+F3) arrives as `ESC [ 1 ; n R`, which is also a
+/// cursor position report, so crossterm takes it as one and drops it. Requested
+/// after entering the alternate screen: kitty keeps a separate setting per
+/// screen.
 ///
-/// The shifted character is asked for as well. Without it a chord with Shift
-/// in it is sent as the key unshifted: Alt+* came as Alt+Shift+8, which is
-/// Alt+8, and went to the eighth tab instead of inverting the selection.
+/// The shifted character is requested too. Without it a chord with Shift
+/// arrives unshifted: Alt+* came as Alt+Shift+8, i.e. Alt+8, and switched to
+/// the eighth tab instead of inverting the selection.
 fn take_terminal() -> io::Result<()> {
     enable_raw_mode()?;
     execute!(stdout(), EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste)?;
@@ -154,13 +153,13 @@ fn take_terminal() -> io::Result<()> {
     Ok(())
 }
 
-/// The cursor shape last sent to the terminal, None while it has its own. Sent
-/// again only when F11 changes it, or once fm84 has the terminal back from the
-/// external editor, which sets a shape of its own.
+/// The cursor shape last sent, None while the terminal uses its own. Resent
+/// only when F11 changes it, or after the external editor, which sets its own
+/// shape.
 static CURSOR_SENT: Mutex<Option<SetCursorStyle>> = Mutex::new(None);
 
-/// Give the terminal's cursor the shape F11 asks for, if it is not that
-/// already. Classic draws its own and leaves the terminal's alone.
+/// Set the terminal cursor to F11's shape, if not already. Classic draws its
+/// own and leaves the terminal's alone.
 fn send_cursor_shape(options: &options::Options) {
     use options::CursorShape;
     let wanted = match (options.cursor, options.cursor_blink) {
@@ -181,15 +180,15 @@ fn send_cursor_shape(options: &options::Options) {
     }
 }
 
-/// Undo everything take_terminal did. Runs on normal exit, on error, and from the
-/// panic hook, so it can't rely on the Terminal still being alive - a build with
-/// panic = "abort" never drops it. Showing the cursor here covers that case.
+/// Undo everything take_terminal did. Runs on normal exit, on error, and from
+/// the panic hook, so it cannot rely on the Terminal being alive - a panic =
+/// "abort" build never drops it. Showing the cursor here covers that.
 fn restore_terminal() -> io::Result<()> {
-    // Not allowed to stop the rest: this runs from the panic hook too.
+    // Must not stop the rest: this runs from the panic hook too.
     if ENHANCED_KEYS.get() == Some(&true) {
         let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
     }
-    // try_lock, as a panic while it is held would otherwise wait for ever.
+    // try_lock, since a panic while it is held would otherwise wait forever.
     if let Ok(mut sent) = CURSOR_SENT.try_lock()
         && sent.take().is_some()
     {
@@ -199,29 +198,28 @@ fn restore_terminal() -> io::Result<()> {
     disable_raw_mode()
 }
 
-/// The thread the UI runs on, whose panic ends fm84.
+/// The UI thread, whose panic ends fm84.
 static MAIN_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
 
-/// What panicked on threads of fm84's own while it ran, said once the terminal
-/// is back.
+/// Panics on fm84's other threads during the run, reported once the terminal is
+/// restored.
 static WORKER_PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Put the terminal back before the panic report prints. Without this the report
-/// is written in raw mode onto the alternate screen, which the terminal discards
-/// on exit - the user sees a mangled shell and no message at all.
+/// Restore the terminal before the panic report prints. Otherwise the report
+/// goes to the alternate screen in raw mode, which the terminal discards on
+/// exit - the user sees a mangled shell and no message.
 ///
-/// Only for the UI's own thread. A job's thread that panics ends that job alone:
-/// fm84 says it stopped unexpectedly, and goes on. The terminal taken away under
-/// it, and the report written over the screen, would leave fm84 running on a
-/// terminal it can no longer draw on or read keys from. What such a thread said
-/// is kept, and printed when fm84 quits.
+/// Only for the UI thread. A job thread that panics ends only its job: fm84
+/// reports an unexpected stop and continues. Restoring the terminal and
+/// printing over the screen would leave fm84 running on a terminal it can no
+/// longer draw on or read. Such panics are kept and printed when fm84 quits.
 fn install_panic_hook() {
     let _ = MAIN_THREAD.set(std::thread::current().id());
-    // color_eyre::install() has already set its hook; chain onto it.
+    // color_eyre::install() already set its hook; chain onto it.
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic_info| {
         if MAIN_THREAD.get() != Some(&std::thread::current().id()) {
-            // try_lock, as one panicking while it is held would wait for ever.
+            // try_lock, since a panic while it is held would wait forever.
             if let Ok(mut said) = WORKER_PANICS.try_lock() {
                 let thread = std::thread::current().name().map_or_else(|| "a background thread".to_string(), |name| format!("thread '{name}'"));
                 said.push(format!("fm84: {thread} panicked: {panic_info}"));
@@ -229,14 +227,14 @@ fn install_panic_hook() {
             return;
         }
         let _ = restore_terminal();
-        // As on any way out, nothing copied out of an archive left behind. Not
-        // for a job's thread above, with fm84 going on and using what is there.
+        // As on every exit, remove files extracted from archives. Not for job
+        // threads above, where fm84 continues and may use them.
         crate::archive::clean_scratch();
         hook(panic_info);
     }));
 }
 
-/// Say what panicked on fm84's other threads, with the terminal given back.
+/// Report panics on fm84's other threads, with the terminal restored.
 fn report_worker_panics() {
     if let Ok(said) = WORKER_PANICS.lock() {
         for report in said.iter() {
@@ -245,16 +243,16 @@ fn report_worker_panics() {
     }
 }
 
-/// `left` and `right` are the directories the command line named, which win
-/// over the remembered ones. `choosedir` is where to say which directory
-/// fm84 was left in, for `cd84` to go to.
+/// `left` and `right` are the command line's directories, which override the
+/// remembered ones. `choosedir` is where to write the final directory, for
+/// `cd84` to go to.
 fn run(terminal: &mut Tui, left: Option<std::path::PathBuf>, right: Option<std::path::PathBuf>, choosedir: Option<std::path::PathBuf>) -> io::Result<()> {
     let mut app_state = AppState::new();
     display::apply(&app_state.options);
     i18n::apply(app_state.options.language);
 
-    // A directory gone since then is handled by the reload, which climbs to
-    // the nearest one still there.
+    // A since-deleted directory is handled by the reload, which climbs to the
+    // nearest existing one.
     if app_state.options.remember_dirs
         && let Some((left, right)) = options::load_session()
     {
@@ -263,8 +261,8 @@ fn run(terminal: &mut Tui, left: Option<std::path::PathBuf>, right: Option<std::
         app_state.left.tabs = app::Tabs::new(left.tabs, left.active);
         app_state.right.tabs = app::Tabs::new(right.tabs, right.active);
     }
-    // A directory on the command line takes the place of the tab that would
-    // have shown, and the others stay.
+    // A command-line directory replaces the tab that would have shown; the
+    // others stay.
     if let Some(left) = left {
         app_state.left.dir = left;
     }
@@ -280,9 +278,9 @@ fn run(terminal: &mut Tui, left: Option<std::path::PathBuf>, right: Option<std::
     }
 
     loop {
-        // Both before the draw, so the frame shows the newest it could: a cursor
-        // move shows its preview, and a transfer its latest count, rather than
-        // whatever they were an iteration ago.
+        // Both before drawing, so the frame is as fresh as possible: a cursor
+        // move shows its preview, and a transfer its latest count, instead of
+        // last iteration's.
         app_state.poll_listings();
         app_state.poll_watchers();
         app_state.refresh_cursor_detail();
@@ -311,8 +309,8 @@ fn run(terminal: &mut Tui, left: Option<std::path::PathBuf>, right: Option<std::
         send_cursor_shape(&app_state.options);
         render_ui(terminal, &mut app_state);
         // An image fits the width the viewer was just drawn at, so a new width
-        // means drawing again now rather than on the next event.
-        // Lines wrap to the width just drawn at too.
+        // means redrawing now instead of on the next event. Lines wrap to the
+        // drawn width too.
         let refitted = app_state.fit_viewer_image() | app_state.fit_viewer_wrap();
         if refitted {
             render_ui(terminal, &mut app_state);
@@ -330,21 +328,20 @@ fn run(terminal: &mut Tui, left: Option<std::path::PathBuf>, right: Option<std::
         }
     }
 
-    // Nowhere to report a failure by now, and nothing lost by it but a
-    // starting point.
+    // Nowhere to report a failure by now, and only a starting point is lost.
     if app_state.options.remember_dirs {
         let panel = |(tabs, active)| options::PanelSession { tabs, active };
         let _ = options::save_session(&panel(app_state.tab_dirs(Side::Left)), &panel(app_state.tab_dirs(Side::Right)));
     }
 
     let _ = app_state.jumps.save();
-    // Shift+F10 leaves the shell where it was: nothing written, and cd84
-    // finds the file empty.
+    // Shift+F10 leaves the shell where it was: nothing written, and cd84 finds
+    // the file empty.
     if let Some(file) = choosedir
         && !app_state.stay_put
     {
-        // Inside an archive, which a shell cannot cd into: the directory the
-        // archive is in.
+        // Inside an archive, which a shell cannot cd into: the archive's
+        // directory.
         let dir = if app_state.panel_archive(app_state.active_side).is_some() {
             app_state.panel_real_dir(app_state.active_side)
         } else {
@@ -355,22 +352,18 @@ fn run(terminal: &mut Tui, left: Option<std::path::PathBuf>, right: Option<std::
     Ok(())
 }
 
-/// The directory for `cd84` to go to, as the bytes of its name and nothing
-/// after them: a name can end in a newline, and one written after it would
-/// be taken for part of the name. Not UTF-8 on Unix, if the name is not.
-/// The directory on show, not one a panel is still on its way to: the shell
-/// would wait on a dead mount the way the panel did.
+/// The directory for `cd84`, as the raw bytes of its name and nothing after: a
+/// name can end in a newline, and anything written after would read as part of
+/// it. Not UTF-8 on Unix if the name is not. The shown directory, not one a
+/// panel is still loading: the shell would hang on a dead mount as the panel
+/// did.
 fn write_chosen_dir(file: &std::path::Path, dir: &std::path::Path) -> io::Result<()> {
     std::fs::write(file, dir.as_os_str().as_encoded_bytes()).map_err(|e| io::Error::new(e.kind(), format!("cannot write the directory to {}: {e}", file.display())))
 }
 
-/// Give the terminal to the editor F11 names until it exits, then take it
-/// back. The command is split on whitespace; `{}` stands for the file, which
-/// otherwise goes on the end.
-/// A command from Alt+M's menu, with the terminal handed over to it as to an
-/// external editor. What it writes stays on screen until Enter, so it can be
-/// read; then fm84 comes back, and reads both panels again for whatever it
-/// changed.
+/// Run an Alt+M command with the terminal handed over, as for an external
+/// editor. Its output stays on screen until Enter, so it can be read; then fm84
+/// returns and rereads both panels for whatever it changed.
 fn run_user_command(terminal: &mut Tui, app_state: &mut AppState, mut command: app::UserCommand) -> io::Result<()> {
     use std::io::Write;
     restore_terminal()?;
@@ -398,6 +391,9 @@ fn run_user_command(terminal: &mut Tui, app_state: &mut AppState, mut command: a
     Ok(())
 }
 
+/// Give the terminal to F11's editor until it exits, then take it back. The
+/// command is split on whitespace; `{}` stands for the file, which is
+/// otherwise appended.
 fn run_external_editor(terminal: &mut Tui, app_state: &mut AppState, path: &std::path::Path) -> io::Result<()> {
     let command = app_state.options.editor.clone();
     let mut parts: Vec<std::ffi::OsString> = command.split_whitespace().map(|part| utils::substitute(part, path.as_os_str())).collect();

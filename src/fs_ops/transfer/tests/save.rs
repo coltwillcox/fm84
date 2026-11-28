@@ -1,4 +1,4 @@
-//! The editor's save: whole or not at all, and keeping what the file was.
+//! The editor's save: all or nothing, keeping the file's attributes.
 
 use super::*;
 
@@ -53,7 +53,7 @@ fn a_read_only_file_is_not_replaced() {
     permissions.set_readonly(true);
     fs::set_permissions(&file, permissions.clone()).unwrap();
 
-    // Root may write anything, so there is nothing to refuse.
+    // Root may write anything, so nothing is refused.
     if File::options().write(true).open(&file).is_err() {
         assert!(save_file(&file, b"new").is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "old");

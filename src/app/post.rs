@@ -1,30 +1,30 @@
-//! F11's POST screen: fm84 starting as a PC of '84 did - its BIOS named,
-//! the memory counted up to what the machine really has, and "Detecting
-//! drives..." listing the real mounts one by one - then the panels. Any key
-//! or click skips it; Del goes to F11, as SETUP.
+//! F11's POST screen: fm84 starts like a 1984 PC - its BIOS named, memory
+//! counted up to the real amount, and "Detecting drives..." listing the real
+//! mounts one by one - then the panels. Any key or click skips it; Del opens
+//! F11, as SETUP.
 
 use super::*;
 use crate::fs_ops::{Mount, MountKind};
 
-/// How long the memory takes to count up.
+/// How long the memory count takes.
 const COUNT: Duration = Duration::from_millis(900);
 /// When "Detecting drives..." comes up.
 const DRIVES_FROM: Duration = Duration::from_millis(1200);
 /// How long each drive takes to be found.
 const EACH_DRIVE: Duration = Duration::from_millis(220);
-/// How long the screen stays once the last drive is found.
+/// How long the screen stays after the last drive.
 const HOLD: Duration = Duration::from_millis(900);
 
-/// The POST screen showing, and what it reports.
+/// The POST screen and what it reports.
 pub struct Post {
     pub started: Instant,
-    /// What the machine has, in KiB; None where it will not say.
+    /// The machine's memory in KiB; None if unknown.
     memory_kib: Option<u64>,
-    /// Each drive's path and, where asking is safe, its size.
+    /// Each drive's path and, where it is safe to ask, its size.
     drives: Vec<(String, Option<u64>)>,
 }
 
-/// A line of the POST screen, and what it is for how it is drawn.
+/// A POST screen line, and its kind for drawing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PostLine {
     /// The BIOS's name.
@@ -33,9 +33,8 @@ pub enum PostLine {
 }
 
 impl Post {
-    /// The screen for `memory_kib` and `mounts`. Home is no drive, and a
-    /// network mount is not asked its size: a dead one would hold the start
-    /// up until it answers.
+    /// The screen for `memory_kib` and `mounts`. Home is no drive, and network
+    /// mounts are not sized: a dead one would hang startup until it answers.
     pub fn new(memory_kib: Option<u64>, mounts: &[Mount]) -> Self {
         let drives = mounts
             .iter()
@@ -48,13 +47,13 @@ impl Post {
         Post { started: Instant::now(), memory_kib, drives }
     }
 
-    /// How long the whole of it takes, the hold at the end included.
+    /// The total duration, including the final hold.
     pub fn length(&self) -> Duration {
         DRIVES_FROM + EACH_DRIVE * self.drives.len() as u32 + HOLD
     }
 
-    /// What is on the screen `elapsed` after it started: the memory counted
-    /// so far, and the drives found so far.
+    /// The screen `elapsed` after start: memory counted and drives found so
+    /// far.
     pub fn lines(&self, elapsed: Duration) -> Vec<PostLine> {
         let mut lines = vec![
             PostLine::Head(format!("FM84 BIOS v{}", crate::constants::VERSION)),
@@ -64,7 +63,7 @@ impl Post {
         let counted = elapsed >= COUNT;
         let memory = match self.memory_kib {
             Some(total) => {
-                // In steps of 64K, as the count went.
+                // In steps of 64K, like the real count.
                 let so_far = if counted { total } else { (total as u128 * elapsed.as_millis() / COUNT.as_millis()) as u64 / 64 * 64 };
                 format!("{} {so_far}K", t!("Memory Test:"))
             }
@@ -87,10 +86,10 @@ impl Post {
     }
 }
 
-/// The memory the machine has, in KiB.
+/// The machine's memory, in KiB.
 #[cfg(unix)]
 fn physical_memory_kib() -> Option<u64> {
-    // SAFETY: sysconf only reads the system's settings.
+    // SAFETY: sysconf only reads system settings.
     let (pages, page) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
     (pages > 0 && page > 0).then(|| pages as u64 * page as u64 / 1024)
 }
@@ -101,12 +100,12 @@ fn physical_memory_kib() -> Option<u64> {
 }
 
 impl AppState {
-    /// Start the POST screen, as fm84 starts with F11 asking for it.
+    /// Start the POST screen, when F11 enables it.
     pub fn start_post(&mut self) {
         self.post = Some(Box::new(Post::new(physical_memory_kib(), &crate::fs_ops::list_mounts())));
     }
 
-    /// Over once it has shown everything and held it a moment.
+    /// Over once everything has shown and held a moment.
     pub fn poll_post(&mut self) {
         if self.post.as_ref().is_some_and(|post| post.started.elapsed() >= post.length()) {
             self.post = None;
@@ -135,9 +134,9 @@ mod tests {
             .collect()
     }
 
-    /// The memory counts up in steps of 64K to all of it, then says OK;
-    /// the drives come one at a time, home left out; and it is over once
-    /// the last has been on the screen a moment.
+    /// Memory counts up in 64K steps to the total, then says OK; drives appear
+    /// one at a time, home left out; and it ends once the last has shown a
+    /// moment.
     #[test]
     fn the_post_counts_the_memory_then_finds_the_drives() {
         let mounts = [mount("/", MountKind::Disk), mount("/home/me", MountKind::Home), mount("/mnt/nas", MountKind::Network), mount("/media/stick", MountKind::Removable)];
@@ -162,7 +161,7 @@ mod tests {
         assert!(!all.iter().any(|line| line.contains("/home/me")));
         assert_eq!(post.length(), Duration::from_millis(1200 + 220 * 3 + 900));
 
-        // A machine that will not say its memory is still tested.
+        // A machine that will not report its memory is still tested.
         let quiet = Post::new(None, &[]);
         assert_eq!(text(&quiet.lines(Duration::from_secs(1)))[3], "Memory Test: OK");
     }

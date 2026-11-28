@@ -2,17 +2,16 @@
 
 use super::*;
 
-/// F11, as wide as every popup and no taller than the panels it sits over:
-/// it scrolls instead, keeping the top and bottom bars in view. `first` is
-/// the line of the list it last started at, and is kept to where it starts
-/// now. Gives back how many lines of the list it had room for.
+/// F11, as wide as every popup and no taller than the panels: it scrolls,
+/// keeping the top and bottom bars visible. `first` is the line the list last
+/// started at, updated to where it starts now. Returns how many list lines fit.
 pub(super) fn render_options_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &AppState, editing: Option<&TextInput>, first: &mut usize) -> usize {
     let popup_width = (area.width * POPUP_WIDTH / 100).max(1) as usize;
     let inner_width = popup_width.saturating_sub(4);
     let cursor_style = Style::new().fg(palette().selected_foreground).bg(palette().selected_background).add_modifier(Modifier::BOLD);
 
-    // Every line of the list, headings among the rows, and which one the
-    // cursor is on - the scrolling below works in lines, not rows.
+    // Every list line, headings among the rows, and the cursor's line - the
+    // scrolling below counts lines, not rows.
     let mut list: Vec<Line> = Vec::with_capacity(OPTION_ROWS.len() * 2);
     let (mut cursor_line, mut cursor_top) = (0, 0);
     for (index, &row) in OPTION_ROWS.iter().enumerate() {
@@ -24,7 +23,7 @@ pub(super) fn render_options_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_s
         }
         if index == app_state.options_cursor {
             cursor_line = list.len();
-            // The first row of a group brings its heading into view with it.
+            // A group's first row brings its heading into view too.
             cursor_top = if row.section().is_some() { cursor_line - 1 } else { cursor_line };
         }
         list.push(option_line(app_state, row, index == app_state.options_cursor, inner_width, cursor_style, editing));
@@ -41,9 +40,9 @@ pub(super) fn render_options_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_s
     } else {
         t!("Enter - Save    Esc - Cancel    {} - directory")
     };
-    // The keys, broken onto as many rows as the popup's width needs - as many
-    // as the longest of them takes, whichever row the cursor is on, so the
-    // list does not jump as it goes by the rows with keys of their own.
+    // The key hints, wrapped to the popup's width - as many rows as the longest
+    // set needs, whatever the cursor's row, so the list does not jump past rows
+    // with keys of their own.
     let mut hints = hint_rows(&[hint], inner_width);
     let hint_height = [
         t!("↑↓ - Move    Enter/←→ - Change    E - Edit the commands    Esc - Close"),
@@ -65,14 +64,14 @@ pub(super) fn render_options_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_s
         .border_type(crate::display::border_type())
         .style(style_border());
 
-    // On a short terminal the list scrolls, keeping the cursor row in view.
-    // The blank rows and the keys around it take the rest.
+    // On a short terminal the list scrolls, keeping the cursor row visible. The
+    // blank rows and keys take the rest.
     let inner = popup_inner(popup_area);
     let room = (inner.height as usize).saturating_sub(2 + hint_height).max(1);
     *first = scroll_to_show(*first, cursor_top, cursor_line, room, list.len());
     let first = *first;
     if room < list.len() {
-        // Where the cursor is in the whole list, since some of it is hidden.
+        // The cursor's position in the whole list, since some is hidden.
         let position = format!(" {}/{} ", app_state.options_cursor + 1, OPTION_ROWS.len());
         popup_block = popup_block.title_bottom(Line::from(Span::styled(position, style_columns())).right_aligned());
     }
@@ -91,11 +90,10 @@ pub(super) fn render_options_popup(f: &mut ratatui::Frame<'_>, area: Rect, app_s
     room
 }
 
-/// Where a list of `total` lines, `room` of them on show, starts so that
-/// lines `top` to `bottom` are on show: where it started, `first`, unless
-/// that leaves them above or below the room - then just as far as brings
-/// them in. The cursor moves through the lines on show, and the list only
-/// when the cursor would go past either end of them.
+/// Where a list of `total` lines with `room` visible starts so that lines `top`
+/// to `bottom` show: at `first`, unless that leaves them outside - then just
+/// far enough to bring them in. The cursor moves within the visible lines, and
+/// the list only when the cursor would pass either end.
 fn scroll_to_show(first: usize, top: usize, bottom: usize, room: usize, total: usize) -> usize {
     let furthest = total.saturating_sub(room);
     let first = first.min(furthest);
@@ -108,8 +106,8 @@ fn scroll_to_show(first: usize, top: usize, bottom: usize, room: usize, total: u
     }
 }
 
-/// One row of the options list, padded out to the full width so the cursor
-/// reads as a bar, as it does in the panels.
+/// One options row, padded to full width so the cursor reads as a bar, as in
+/// the panels.
 fn option_line(app_state: &AppState, row: crate::options::OptionRow, is_cursor: bool, row_width: usize, cursor_style: Style, editing: Option<&TextInput>) -> Line<'static> {
     let label = format!("   {}", row.label());
     if is_cursor && let Some(input) = editing {
@@ -123,8 +121,8 @@ fn option_line(app_state: &AppState, row: crate::options::OptionRow, is_cursor: 
     }
 
     let value = app_state.options.value(row);
-    // A long command gives way from the left, keeping the end of it - usually
-    // where the arguments that matter are.
+    // A long command is cut from the left, keeping its end - usually where the
+    // important arguments are.
     let room = row_width.saturating_sub(display_width(&label) + 3);
     let value = if display_width(&value) > room {
         let tail: String = value.chars().rev().take(room.saturating_sub(1)).collect::<Vec<_>>().into_iter().rev().collect();
@@ -146,14 +144,14 @@ mod tests {
 
     #[test]
     fn the_list_scrolls_only_when_the_cursor_would_leave_it() {
-        // Ten on show of fifty, at the end.
+        // Ten visible of fifty, at the end.
         assert_eq!(scroll_to_show(40, 49, 49, 10, 50), 40);
         // Up from the end: the cursor moves, the list stays.
         assert_eq!(scroll_to_show(40, 45, 45, 10, 50), 40);
         assert_eq!(scroll_to_show(40, 40, 40, 10, 50), 40);
-        // Past the top line: a line at a time.
+        // Past the top line: one line at a time.
         assert_eq!(scroll_to_show(40, 39, 39, 10, 50), 39);
-        // Down past the bottom: as far as brings it in.
+        // Down past the bottom: just far enough to bring it in.
         assert_eq!(scroll_to_show(0, 10, 10, 10, 50), 1);
         // A heading above the cursor's row comes in with it.
         assert_eq!(scroll_to_show(20, 18, 19, 10, 50), 18);

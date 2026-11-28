@@ -1,5 +1,5 @@
-//! The `colors` file: a colour of the user's own for files by extension, in
-//! place of the one hashed from it.
+//! The `colors` file: user colours for files by extension, in place of the
+//! hashed ones.
 
 use super::*;
 use ratatui::style::{Color, Modifier};
@@ -7,18 +7,18 @@ use ratatui::style::{Color, Modifier};
 /// One line of the `colors` file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColorRule {
-    /// Without the dot, as written; `*` is every file.
+    /// Without the dot, as written; `*` matches every file.
     pub extensions: Vec<String>,
-    /// On a dark background, or None to keep the hashed colour.
+    /// For a dark background, or None to keep the hashed colour.
     pub dark: Option<Color>,
-    /// On a light one: the second colour, or the first when there is one.
+    /// For a light one: the second colour, or else the first.
     pub light: Option<Color>,
     pub modifiers: Modifier,
 }
 
 impl ColorRule {
-    /// Whether the line is for a file named `name`: one ending in one of its
-    /// extensions, any case, or named just that - so `makefile` is Makefile.
+    /// Whether the line matches `name`: ending in one of its extensions, any
+    /// case, or named exactly that - so `makefile` matches Makefile.
     pub fn applies(&self, name: &str) -> bool {
         let name = name.to_lowercase();
         self.extensions.iter().any(|extension| {
@@ -28,7 +28,7 @@ impl ColorRule {
     }
 }
 
-/// What a new `colors` file says.
+/// The contents of a new `colors` file.
 const COLORS_TEMPLATE: &str = "\
 # The colours fm84 draws files in, by extension, as
 #   extensions = colour
@@ -52,8 +52,8 @@ pub fn load_colors() -> Vec<ColorRule> {
     config_path("colors").and_then(|path| fs::read_to_string(path).ok()).map(|text| parse_colors(&text)).unwrap_or_default()
 }
 
-/// A line with no extension, a word that is no colour or style, or nothing
-/// to give the file, is passed over.
+/// A line with no extension, an unknown colour or style, or nothing to apply,
+/// is skipped.
 pub fn parse_colors(text: &str) -> Vec<ColorRule> {
     key_values(text)
         .filter_map(|(extensions, value)| {
@@ -84,8 +84,8 @@ pub fn parse_colors(text: &str) -> Vec<ColorRule> {
         .collect()
 }
 
-/// `#rrggbb`, `#rgb`, 0 to 255 or a name, as ratatui reads them - but not
-/// `reset`, which would leave the file in whatever the terminal has.
+/// `#rrggbb`, `#rgb`, 0 to 255 or a name, as ratatui parses them - but not
+/// `reset`, which would leave the terminal's own colour.
 fn parse_color(word: &str) -> Option<Color> {
     let expanded;
     let word = match word.strip_prefix('#') {
@@ -98,7 +98,7 @@ fn parse_color(word: &str) -> Option<Color> {
     word.parse::<Color>().ok().filter(|&color| color != Color::Reset)
 }
 
-/// The `colors` file, written with examples if there is none yet.
+/// The `colors` file, written with examples if missing.
 pub fn colors_file() -> Option<PathBuf> {
     let path = config_path("colors")?;
     if !path.exists() {

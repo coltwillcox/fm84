@@ -1,5 +1,5 @@
-//! Checksums - Alt+H: worked out for what is chosen, written and read the
-//! way sha256sum and md5sum write and read them, and checked.
+//! Checksums for Alt+H: computed for the selection, written and read as
+//! sha256sum and md5sum do, and verified.
 
 use crate::fs_ops::{Progress, Step};
 use std::io::{self, Read};
@@ -13,7 +13,7 @@ pub enum Algorithm {
 }
 
 impl Algorithm {
-    /// In the order Tab goes through them.
+    /// In Tab order.
     pub const ALL: [Algorithm; 3] = [Algorithm::Sha256, Algorithm::Sha512, Algorithm::Md5];
 
     pub fn name(self) -> &'static str {
@@ -24,7 +24,7 @@ impl Algorithm {
         }
     }
 
-    /// How a BSD-style line names it: `SHA256 (file) = ...`.
+    /// Its name in a BSD-style line: `SHA256 (file) = ...`.
     fn tag(self) -> &'static str {
         match self {
             Algorithm::Sha256 => "SHA256",
@@ -33,7 +33,7 @@ impl Algorithm {
         }
     }
 
-    /// The file one is written to for several files, as GNU names them.
+    /// The file written for several files, as GNU names it.
     pub fn sums_file(self) -> &'static str {
         match self {
             Algorithm::Sha256 => "SHA256SUMS",
@@ -51,18 +51,18 @@ impl Algorithm {
         }
     }
 
-    /// Where it is in ALL, and in the checksums worked out for a file.
+    /// Its index in ALL, and in a file's computed checksums.
     fn index(self) -> usize {
         Algorithm::ALL.iter().position(|&algorithm| algorithm == self).unwrap_or(0)
     }
 
-    /// The next in ALL, round to the first after the last; or the one before.
+    /// The next in ALL, wrapping; or the previous.
     pub fn step(self, forward: bool) -> Self {
         let count = Algorithm::ALL.len();
         Algorithm::ALL[(self.index() + if forward { 1 } else { count - 1 }) % count]
     }
 
-    /// The algorithm a checksum of this many hex digits was worked out with.
+    /// The algorithm a checksum of this many hex digits belongs to.
     fn by_length(digits: usize) -> Option<Self> {
         Algorithm::ALL.into_iter().find(|algorithm| algorithm.hasher().digits() == digits)
     }
@@ -112,18 +112,18 @@ impl Hasher {
     }
 }
 
-/// A file's checksums in every algorithm, in the order of ALL.
+/// A file's checksums in every algorithm, in ALL's order.
 pub type Sums = [String; 3];
 
-/// The checksum of a file, its bytes counted onto the bar as they are read.
-/// None when the bar says to stop. A pipe or a device is refused: it would
-/// wait for good, or never end.
+/// A file's checksum, its bytes counted onto the bar as read. None when the bar
+/// says stop. Pipes and devices are refused: they could block forever or never
+/// end.
 pub fn hash_file(path: &Path, algorithm: Algorithm, report: &mut dyn Progress) -> io::Result<Option<String>> {
     Ok(hash_with(path, &[algorithm], report)?.map(|mut hexes| hexes.remove(0)))
 }
 
-/// A file's checksums in every algorithm at once, the file read only once:
-/// switching between them afterwards is instant.
+/// A file's checksums in all algorithms at once, reading it once, so switching
+/// between them is instant.
 pub fn hash_all(path: &Path, report: &mut dyn Progress) -> io::Result<Option<Sums>> {
     Ok(hash_with(path, &Algorithm::ALL, report)?.map(|hexes| hexes.try_into().expect("one for each")))
 }
@@ -151,19 +151,18 @@ fn hash_with(path: &Path, algorithms: &[Algorithm], report: &mut dyn Progress) -
     }
 }
 
-/// A file to work out the checksum of: where it is, and the name it is
-/// listed by - from the directory the panel is in, as sha256sum run there
-/// would list it.
+/// A file to checksum: its path, and its listed name - relative to the panel's
+/// directory, as sha256sum run there would list it.
 pub struct Target {
     pub path: PathBuf,
     pub name: PathBuf,
     pub size: u64,
 }
 
-/// The files in what is chosen, a directory's all the way down. Links to
-/// files are followed, as sha256sum follows them; links to directories are
-/// not, so a link to an ancestor cannot go round for ever. A directory that
-/// cannot be read is listed by itself, to say so.
+/// The files in the selection, directories recursively. Links to files are
+/// followed, as sha256sum does; links to directories are not, so a link to an
+/// ancestor cannot loop forever. An unreadable directory is listed itself, to
+/// report it.
 pub fn targets(sources: &[(PathBuf, bool)], base: &Path) -> (Vec<Target>, Vec<(PathBuf, String)>) {
     let (mut found, mut unreadable) = (Vec::new(), Vec::new());
     let name_of = |path: &Path| path.strip_prefix(base).map_or_else(|_| path.to_path_buf(), Path::to_path_buf);
@@ -196,10 +195,9 @@ pub fn targets(sources: &[(PathBuf, bool)], base: &Path) -> (Vec<Target>, Vec<(P
     (found, unreadable)
 }
 
-/// One line of a checksum file as sha256sum writes it: the checksum, two
-/// spaces, the name. A name with a newline, a carriage return or a
-/// backslash in it is escaped, as coreutils escapes it, and the line marked
-/// with a backslash first to say so.
+/// One checksum file line as sha256sum writes it: checksum, two spaces, name. A
+/// name with a newline, carriage return or backslash is escaped as coreutils
+/// does, and the line prefixed with a backslash to say so.
 pub fn sums_line(hex: &str, name: &Path) -> Vec<u8> {
     let bytes = name.as_os_str().as_encoded_bytes();
     let escape = bytes.iter().any(|&byte| matches!(byte, b'\n' | b'\r' | b'\\'));
@@ -221,7 +219,7 @@ pub fn sums_line(hex: &str, name: &Path) -> Vec<u8> {
     line
 }
 
-/// A checksum a file says another should have.
+/// A checksum a file claims another should have.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Expected {
     pub name: PathBuf,
@@ -229,15 +227,14 @@ pub struct Expected {
     pub algorithm: Algorithm,
 }
 
-/// What a checksum file says, as sha256sum or md5sum wrote it - `hex  name`,
-/// or `hex *name` for one read as binary - or as BSD tools write it,
-/// `SHA256 (name) = hex`. The algorithm is told by the length of each
-/// checksum. Blank lines and `#` comments are passed over; the count is of
-/// lines that are neither and could not be read.
+/// A checksum file's contents, as sha256sum or md5sum write them (`hex  name`,
+/// or `hex *name` for binary mode) or as BSD tools do (`SHA256 (name) = hex`).
+/// The algorithm is inferred from each checksum's length. Blank lines and `#`
+/// comments are skipped; the count is of other lines that could not be parsed.
 pub fn parse_sums(text: &[u8]) -> (Vec<Expected>, usize) {
     let (mut expected, mut not_understood) = (Vec::new(), 0);
-    // A byte order mark, as Windows editors save one, is not the first
-    // line's.
+    // A byte order mark, as Windows editors save, is not part of the first
+    // line.
     let text = text.strip_prefix("\u{feff}".as_bytes()).unwrap_or(text);
     for line in text.split(|&byte| byte == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
@@ -264,7 +261,7 @@ fn parse_gnu(line: &[u8]) -> Option<Expected> {
     };
     let space = line.iter().position(|&byte| byte == b' ')?;
     let (hex, algorithm) = checksum(&line[..space])?;
-    // One space more, or a star for a file read as binary.
+    // One more space, or a star for binary mode.
     let name = line.get(space + 1..).filter(|rest| matches!(rest.first(), Some(b' ' | b'*')))?.get(1..)?;
     if name.is_empty() {
         return None;
@@ -273,8 +270,8 @@ fn parse_gnu(line: &[u8]) -> Option<Expected> {
     Some(Expected { name: path_from_bytes(name), hex, algorithm })
 }
 
-/// `TAG (name) = hex`, marked with a backslash in front, as the other form
-/// is, when the name is escaped.
+/// `TAG (name) = hex`, prefixed with a backslash like the other form when the
+/// name is escaped.
 fn parse_bsd(line: &[u8]) -> Option<Expected> {
     let (escaped, line) = match line.strip_prefix(b"\\") {
         Some(rest) => (true, rest),
@@ -291,8 +288,8 @@ fn parse_bsd(line: &[u8]) -> Option<Expected> {
     Some(Expected { name: path_from_bytes(name), hex, algorithm })
 }
 
-/// `\n`, `\r` and `\\` back to what they stand for; anything else after a
-/// backslash is not something sha256sum writes.
+/// Unescape `\n`, `\r` and `\\`; anything else after a backslash is not
+/// something sha256sum writes.
 fn unescape(name: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(name.len());
     let mut bytes = name.iter();
@@ -322,15 +319,15 @@ fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Whether a file is one of checksums, by its name: what Alt+H checks
-/// rather than works out the checksum of.
+/// Whether a file is a checksum file, by name: what Alt+H verifies instead of
+/// checksumming.
 pub fn is_sums_file(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
     let endings = [".md5", ".sha256", ".sha512", ".md5sum", ".sha256sum", ".sha512sum"];
     endings.iter().any(|ending| name.ends_with(ending)) || ["md5sums", "sha256sums", "sha512sums"].contains(&name.as_str())
 }
 
-/// How one file came out against what a checksum file says.
+/// How one file fared against a checksum file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Check {
     Ok,
@@ -339,18 +336,18 @@ pub enum Check {
     Unreadable(String),
 }
 
-/// What Alt+H found, for the popup.
+/// Alt+H's results, for the popup.
 #[derive(Debug)]
 pub enum Report {
-    /// Worked out: each name with its checksums, or why it has none, and
-    /// the algorithm whose are shown.
+    /// Computed: each name with its checksums or the reason it has none, and
+    /// the algorithm shown.
     Computed { algorithm: Algorithm, base: PathBuf, sums: Vec<(PathBuf, Result<Sums, String>)> },
-    /// Checked against `file`: each name with how it came out.
+    /// Verified against `file`: each name with its result.
     Checked { file: PathBuf, results: Vec<(PathBuf, Algorithm, Check)>, not_understood: usize },
 }
 
 impl Report {
-    /// The algorithm whose checksums are shown, for those worked out.
+    /// The algorithm shown, for computed checksums.
     pub fn shown(&self) -> Option<Algorithm> {
         match self {
             Report::Computed { algorithm, .. } => Some(*algorithm),
@@ -358,15 +355,15 @@ impl Report {
         }
     }
 
-    /// Show the checksums of the next algorithm, or the one before.
+    /// Show the next or previous algorithm's checksums.
     pub fn step(&mut self, forward: bool) {
         if let Report::Computed { algorithm, .. } = self {
             *algorithm = algorithm.step(forward);
         }
     }
 
-    /// The lines it is shown as, and copied as: a checksum file's own lines
-    /// for what was worked out, and for what was checked, what failed first.
+    /// The lines shown and copied: checksum file lines for computed results,
+    /// and failures first for verified ones.
     pub fn lines(&self) -> Vec<String> {
         match self {
             Report::Computed { algorithm, sums, .. } => sums
@@ -398,7 +395,7 @@ impl Report {
         }
     }
 
-    /// One line to sum it up, above the rest.
+    /// A one-line summary, above the rest.
     pub fn summary(&self) -> String {
         match self {
             Report::Computed { sums, .. } => {
@@ -432,9 +429,8 @@ impl Report {
         }
     }
 
-    /// What C copies: for a single checksum worked out, the checksum alone -
-    /// what is pasted to compare with one somewhere else - and otherwise
-    /// every line.
+    /// What C copies: for a single computed checksum, just the checksum - to
+    /// paste and compare elsewhere - otherwise every line.
     pub fn to_copy(&self) -> String {
         match self {
             Report::Computed { algorithm, sums, .. } if sums.len() == 1 => sums[0].1.as_ref().map(|hexes| hexes[algorithm.index()].clone()).unwrap_or_default(),
@@ -442,15 +438,15 @@ impl Report {
         }
     }
 
-    /// The checksum file Enter writes, and the name it is written under: the
-    /// file's own name with the ending for one file, the GNU name for more.
-    /// What could not be read is left out.
+    /// The checksum file Enter writes, and its name: the file's own name plus
+    /// the ending for one file, the GNU name for more. Unreadable files are
+    /// left out.
     pub fn sums_file(&self) -> Option<(PathBuf, Vec<u8>)> {
         let Report::Computed { algorithm, base, sums, .. } = self else {
             return None;
         };
         let written: Vec<(&PathBuf, &String)> = sums.iter().filter_map(|(name, sum)| sum.as_ref().ok().map(|hexes| (name, &hexes[algorithm.index()]))).collect();
-        // One file's own name, its bytes as they are, with the ending on.
+        // The file's own name, in its own bytes, plus the ending.
         let name = match &written[..] {
             [] => return None,
             [(single, _)] => {
@@ -465,7 +461,7 @@ impl Report {
     }
 }
 
-/// Work out every checksum of each target. None when cancelled.
+/// Compute every checksum of each target. None when cancelled.
 pub fn compute(targets: &[Target], report: &mut dyn Progress) -> Option<Vec<(PathBuf, Result<Sums, String>)>> {
     let mut sums = Vec::with_capacity(targets.len());
     for target in targets {
@@ -477,8 +473,8 @@ pub fn compute(targets: &[Target], report: &mut dyn Progress) -> Option<Vec<(Pat
     Some(sums)
 }
 
-/// Check what `expected` says against the files, each from `base`, the
-/// directory the checksum file is in. None when cancelled.
+/// Verify `expected` against the files, each relative to `base`, the checksum
+/// file's directory. None when cancelled.
 pub fn check(expected: &[Expected], base: &Path, report: &mut dyn Progress) -> Option<Vec<(PathBuf, Algorithm, Check)>> {
     let mut results = Vec::with_capacity(expected.len());
     for line in expected {

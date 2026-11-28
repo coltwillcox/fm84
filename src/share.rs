@@ -1,11 +1,10 @@
-//! Alt+Q: what is chosen, shared with a phone on the same network. A server
-//! of its own, on a port the system gives it and a path no one can guess,
-//! answers downloads - a file as it is, or several and directories as one
-//! zip, written as it goes out - until Esc stops it. Not after the first: a
-//! phone's browser asks once to see what the file is, and its download
-//! manager asks again to save it, which a server already stopped would
-//! leave cancelled. The address is drawn as a QR code to scan.
-//! Nothing but the standard library's sockets; the code from the qrcode crate.
+//! Alt+Q: share the selection with a phone on the same network. Its own server,
+//! on a system-given port and an unguessable path, answers downloads - a file
+//! as is, or several files and directories as one zip streamed as it is built -
+//! until Esc. Not just the first: a phone's browser asks once to see the file,
+//! and its download manager asks again to save it, which a stopped server would
+//! cancel. The address is shown as a QR code. Only std's sockets; the QR code
+//! from the qrcode crate.
 
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -18,47 +17,47 @@ use std::time::Duration;
 /// What is shared.
 #[derive(Clone, Debug)]
 pub enum What {
-    /// A file, sent as it is.
+    /// A file, sent as is.
     File(PathBuf),
-    /// Files and directories, sent as one zip of them, each under its own
-    /// name at its top.
+    /// Files and directories, sent as one zip, each under its own name at the
+    /// top.
     Zip(Vec<PathBuf>),
 }
 
-/// What the server has to say, as it says it.
+/// The server's events.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Update {
-    /// A download has begun, to the device at this address.
+    /// A download began, to the device at this address.
     Started(IpAddr),
-    /// So many bytes of it have gone.
+    /// This many bytes have been sent.
     Sent(u64),
-    /// The download stopped short - cancelled on the phone, or its
-    /// connection gone. The server goes on waiting for another.
+    /// The download stopped short - cancelled on the phone, or the connection
+    /// lost. The server keeps waiting for another.
     Broken,
-    /// It came to its end, the phone saying it had all of it. The server
-    /// goes on, for the same phone asking again.
+    /// It completed, the phone confirming it had everything. The server keeps
+    /// running, for the same phone asking again.
     Done(IpAddr),
     /// The server could not go on.
     Failed(String),
 }
 
-/// A share being served. Dropped, it stops.
+/// A running share. Dropped, it stops.
 pub struct Serving {
-    /// The port it listens on, at every address the machine has.
+    /// The port it listens on, at every address of the machine.
     pub port: u16,
-    /// The path a phone opens, made up for this share.
+    /// The path a phone opens, random for this share.
     token: String,
-    /// The name the download is saved under.
+    /// The download's saved name.
     pub name: String,
-    /// How many bytes it is, when known before it is sent: a file's size. A
-    /// zip is made as it goes, and is as big as it comes out.
+    /// Its size in bytes, when known in advance: a file's size. A zip is built
+    /// as it goes, and is as big as it turns out.
     pub total: Option<u64>,
     pub updates: Receiver<Update>,
     stop: Arc<AtomicBool>,
 }
 
 impl Serving {
-    /// What a phone opens to reach it at `address`.
+    /// The URL a phone opens at `address`.
     pub fn url(&self, address: IpAddr) -> String {
         format!("http://{}/{}", SocketAddr::new(address, self.port), self.token)
     }
@@ -70,19 +69,19 @@ impl Drop for Serving {
     }
 }
 
-/// The addresses a phone on the same network might reach this machine by,
-/// likeliest first - the machine's own network before a VPN's tunnel, a
-/// container's bridge or a link-local address - for the popup to start on
-/// the first and Tab through the rest. Where the interfaces cannot be read,
-/// the one address a packet out would leave from.
+/// The addresses a phone on the same network might reach this machine at,
+/// likeliest first - the machine's own network before a VPN tunnel, a container
+/// bridge or a link-local address - for the popup to start on the first and Tab
+/// through the rest. If interfaces cannot be read, the one address outgoing
+/// packets use.
 pub fn lan_addresses() -> Vec<IpAddr> {
     let ranked = rank(&interfaces());
     if ranked.is_empty() { route_address().into_iter().collect() } else { ranked }
 }
 
-/// Where a datagram reaches every machine on each of the networks the
-/// machine is on: each running interface's address with the bits past its
-/// prefix all set. Neither the loopback's nor a link to one other end only.
+/// Broadcast addresses of every network the machine is on: each running
+/// interface's address with all bits past its prefix set. Not the loopback's,
+/// nor point-to-point links'.
 pub fn broadcast_addresses() -> Vec<Ipv4Addr> {
     let mut found: Vec<Ipv4Addr> = Vec::new();
     for interface in interfaces() {
@@ -98,26 +97,24 @@ pub fn broadcast_addresses() -> Vec<Ipv4Addr> {
     found
 }
 
-/// An IPv4 address of one of the machine's interfaces, and what it says of
-/// itself.
+/// An IPv4 address of a machine interface, and the interface's flags.
 #[derive(Clone, Debug)]
 pub struct Interface {
     pub name: String,
     pub address: Ipv4Addr,
-    /// Bits of the address that name its network: 24 for a home network,
-    /// 32 for a tunnel's address alone.
+    /// The address's network prefix bits: 24 for a home network, 32 for a lone
+    /// tunnel address.
     pub prefix: u32,
     /// Up and running: carrying traffic.
     pub running: bool,
     pub loopback: bool,
-    /// A link to one other end only, as a VPN's tunnel is.
+    /// A point-to-point link, as a VPN tunnel is.
     pub point_to_point: bool,
 }
 
-/// The interfaces' addresses, likeliest for a phone to reach first: the
-/// machine's own network, then a bridge or a container's, then what looks
-/// like a VPN's tunnel, then a link-local address. One not running, or the
-/// loopback, is left out. Kept in the system's order within each.
+/// Interface addresses, likeliest for a phone first: the machine's own network,
+/// then bridges and containers, then likely VPN tunnels, then link-local. Down
+/// interfaces and the loopback are left out. System order within each group.
 pub fn rank(interfaces: &[Interface]) -> Vec<IpAddr> {
     let named = |name: &str, prefixes: &[&str]| prefixes.iter().any(|prefix| name.starts_with(prefix));
     let mut usable: Vec<(u8, &Interface)> = interfaces
@@ -155,19 +152,19 @@ pub fn rank(interfaces: &[Interface]) -> Vec<IpAddr> {
 #[cfg(unix)]
 fn interfaces() -> Vec<Interface> {
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: getifaddrs fills in a list for freeifaddrs to free, which is
-    // read only while it is held, entry by entry, each pointer checked.
+    // SAFETY: getifaddrs fills a list for freeifaddrs to free, read only while
+    // held, entry by entry, each pointer checked.
     if unsafe { libc::getifaddrs(&mut list) } != 0 {
         return Vec::new();
     }
     let mut found = Vec::new();
     let mut at = list;
     while !at.is_null() {
-        // SAFETY: a non-null entry of the list getifaddrs gave.
+        // SAFETY: a non-null entry of getifaddrs' list.
         let entry = unsafe { &*at };
         at = entry.ifa_next;
-        // SAFETY: checked for null; an address of AF_INET is a sockaddr_in,
-        // and so is its netmask.
+        // SAFETY: null-checked; an AF_INET address is a sockaddr_in, and so is
+        // its netmask.
         if entry.ifa_addr.is_null() || i32::from(unsafe { (*entry.ifa_addr).sa_family }) != libc::AF_INET {
             continue;
         }
@@ -177,7 +174,7 @@ fn interfaces() -> Vec<Interface> {
         } else {
             u32::from_be(unsafe { (*entry.ifa_netmask.cast::<libc::sockaddr_in>()).sin_addr.s_addr }).count_ones()
         };
-        // SAFETY: the name of a listed interface, ended by its nul.
+        // SAFETY: a listed interface's NUL-terminated name.
         let name = unsafe { std::ffi::CStr::from_ptr(entry.ifa_name) }.to_string_lossy().into_owned();
         let flags = entry.ifa_flags as u32;
         let has = |flag: libc::c_int| flags & flag as u32 != 0;
@@ -190,21 +187,21 @@ fn interfaces() -> Vec<Interface> {
             point_to_point: has(libc::IFF_POINTOPOINT),
         });
     }
-    // SAFETY: the list getifaddrs gave, freed once, nothing of it kept.
+    // SAFETY: getifaddrs' list, freed once, nothing of it kept.
     unsafe { libc::freeifaddrs(list) };
     found
 }
 
-/// Elsewhere the interfaces are not read: the one address a packet out
-/// leaves from stands for them.
+/// Elsewhere interfaces are not read: the one address outgoing packets use
+/// stands for them.
 #[cfg(not(unix))]
 fn interfaces() -> Vec<Interface> {
     Vec::new()
 }
 
-/// The address a packet out would be sent from. Nothing is sent - a
-/// datagram socket only picks its route on connecting. None with no
-/// network, or only the machine's own loopback. With a VPN up, the tunnel's.
+/// The address outgoing packets would use. Nothing is sent - a datagram socket
+/// only picks its route on connect. None without a network, or with only the
+/// loopback. With a VPN up, the tunnel's.
 fn route_address() -> Option<IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
@@ -212,9 +209,8 @@ fn route_address() -> Option<IpAddr> {
     (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
 }
 
-/// The name `what` is saved under on the phone: a file's own, or for a zip
-/// the one thing in it, or `name` - the directory the panel is in - when
-/// there are several.
+/// The name `what` is saved under on the phone: a file's own, a zip's single
+/// item's, or `name` (the panel's directory) for several.
 pub fn download_name(what: &What, name: &str) -> String {
     let own = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     match what {
@@ -224,9 +220,8 @@ pub fn download_name(what: &What, name: &str) -> String {
     }
 }
 
-/// Serve `what` at `address` - every address the machine has, for the
-/// unspecified one - on a port the system gives, under a path made up now;
-/// what happens comes on its updates.
+/// Serve `what` at `address` (every address for the unspecified one), on a
+/// system-given port under a fresh random path; events arrive on its updates.
 pub fn serve(what: What, name: String, address: IpAddr) -> io::Result<Serving> {
     let listener = TcpListener::bind(SocketAddr::new(address, 0))?;
     listener.set_nonblocking(true)?;
@@ -249,7 +244,7 @@ pub fn serve(what: What, name: String, address: IpAddr) -> io::Result<Serving> {
     Ok(Serving { port, token, name, total, updates, stop })
 }
 
-/// What every connection's thread needs to answer.
+/// What each connection thread needs to answer.
 struct Shared {
     what: What,
     name: String,
@@ -258,8 +253,8 @@ struct Shared {
     updates: Sender<Update>,
 }
 
-/// A path no one on the network could guess: ten hex digits from the hash
-/// the standard library seeds afresh for each process and each hasher.
+/// A path no one on the network could guess: ten hex digits from std's hash,
+/// seeded afresh per process and hasher.
 pub(crate) fn token() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
@@ -267,9 +262,8 @@ pub(crate) fn token() -> String {
     format!("{:010x}", hasher.finish() & 0xFF_FFFF_FFFF)
 }
 
-/// Take connections until told to stop, or until one has had the whole
-/// download - each on a thread of its own, so a phone that opens one and
-/// says nothing holds no one else up.
+/// Accept connections until stopped or a download completes - each on its own
+/// thread, so a phone that connects and says nothing blocks nobody.
 fn listen(listener: TcpListener, shared: Arc<Shared>) {
     while !shared.stop.load(Ordering::Relaxed) {
         match listener.accept() {
@@ -286,8 +280,8 @@ fn listen(listener: TcpListener, shared: Arc<Shared>) {
     }
 }
 
-/// One connection: its request read, and the download sent - or, for any
-/// other path, nothing but that there is nothing there.
+/// One connection: read the request and send the download - or, for any other
+/// path, a not-found.
 fn answer(mut stream: TcpStream, peer: IpAddr, shared: &Shared) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
@@ -340,11 +334,11 @@ fn answer(mut stream: TcpStream, peer: IpAddr, shared: &Shared) {
     }
 }
 
-/// Whether the phone had all of what was written: written is only handed to
-/// the system, and a small file is all handed over before the phone has read
-/// a byte of it. Told the end has come, a phone that has it all closes its
-/// side; one that gave up resets the connection, the rest unread. Waited for
-/// a while, and taken as had if it says nothing either way.
+/// Whether the phone received everything written: written only means handed to
+/// the system, and a small file is fully handed over before the phone reads a
+/// byte. Told the end has come, a phone with everything closes its side; one
+/// that gave up resets the connection, leaving the rest unread. Waited on for a
+/// while, and counted as received on silence.
 fn received(stream: &mut TcpStream) -> io::Result<()> {
     stream.shutdown(std::net::Shutdown::Write)?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
@@ -359,9 +353,8 @@ fn received(stream: &mut TcpStream) -> io::Result<()> {
     }
 }
 
-/// A request as a browser makes it: what it asks to do, to which path - its
-/// query left off - its headers, and the start of its body, read along with
-/// the head.
+/// A browser request: its method, its path without the query, its headers, and
+/// the start of its body, read along with the head.
 pub(crate) struct Request {
     pub method: String,
     pub path: String,
@@ -370,14 +363,14 @@ pub(crate) struct Request {
 }
 
 impl Request {
-    /// A header's value, whatever case its name is written in.
+    /// A header's value, case-insensitively by name.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
     }
 }
 
-/// The request on `stream`, from a head no longer than a few kilobytes -
-/// what a browser asks with - or None for anything else.
+/// The request on `stream`, from a head of at most a few kilobytes - what a
+/// browser sends - or None for anything else.
 pub(crate) fn read_request(stream: &mut TcpStream) -> Option<Request> {
     let mut head = Vec::new();
     let mut buffer = [0; 1024];
@@ -401,17 +394,16 @@ pub(crate) fn read_request(stream: &mut TcpStream) -> Option<Request> {
     Some(Request { method, path, headers, body_start })
 }
 
-/// The header that saves the download under `name`: plain, with what is
-/// not plain ASCII made an underscore, for an old browser, and whole in
-/// UTF-8 for the rest.
+/// The header saving the download as `name`: plain, non-ASCII made underscores,
+/// for old browsers, and in full UTF-8 for the rest.
 fn disposition(name: &str) -> String {
     let plain: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' }).collect();
     let encoded: String = name.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) { (byte as char).to_string() } else { format!("%{byte:02X}") }).collect();
     format!("Content-Disposition: attachment; filename=\"{plain}\"; filename*=UTF-8''{encoded}")
 }
 
-/// The socket a download goes out on, counting what it takes and saying so,
-/// and refusing to go on once the share is stopped.
+/// The download's socket, counting and reporting what it sends, and refusing to
+/// continue once the share stops.
 struct Counting<'a> {
     inner: &'a mut TcpStream,
     sent: u64,
@@ -435,9 +427,9 @@ impl Write for Counting<'_> {
     }
 }
 
-/// `items` as one zip, written out as it is made: each directory with what
-/// is in it, under its own name. Links and what is neither file nor
-/// directory are left out - a link could lead anywhere on the disk.
+/// `items` as one zip, streamed as it is built: each directory with its
+/// contents, under its own name. Links and anything neither file nor directory
+/// are left out - a link could lead anywhere on disk.
 fn send_zip(items: &[PathBuf], out: &mut dyn Write) -> io::Result<()> {
     let mut zip = zip::ZipWriter::new_stream(out);
     let mut stack: Vec<(PathBuf, String)> = items.iter().rev().filter_map(|path| Some((path.clone(), path.file_name()?.to_string_lossy().into_owned()))).collect();
@@ -472,9 +464,9 @@ fn send_zip(items: &[PathBuf], out: &mut dyn Write) -> io::Result<()> {
     Ok(())
 }
 
-/// The code for `text`, at the lowest error correction - the fewest modules,
-/// the smallest to fit in a terminal, and still read at once off a screen
-/// by any phone - as its width and whether each module, row by row, is dark.
+/// The QR code for `text`, at the lowest error correction - fewest modules,
+/// smallest in a terminal, still read instantly off a screen by any phone - as
+/// its width and each module's darkness, row by row.
 pub fn qr(text: &str) -> Option<(usize, Vec<bool>)> {
     let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::L).ok()?;
     Some((code.width(), code.to_colors().into_iter().map(|colour| colour == qrcode::Color::Dark).collect()))
@@ -484,7 +476,7 @@ pub fn qr(text: &str) -> Option<(usize, Vec<bool>)> {
 mod tests {
     use super::*;
 
-    /// What a download brings: the head and the body, as a phone would ask.
+    /// A download's head and body, as a phone would request it.
     fn fetch(url: &str) -> (String, Vec<u8>) {
         let rest = url.strip_prefix("http://").unwrap();
         let (host, path) = rest.split_at(rest.find('/').unwrap());
@@ -496,7 +488,7 @@ mod tests {
         (String::from_utf8_lossy(&all[..split]).into_owned(), all[split + 4..].to_vec())
     }
 
-    /// Updates until the server says it is done, or a few seconds pass.
+    /// Updates until the server is done, or a few seconds pass.
     fn until_done(serving: &Serving) -> Vec<Update> {
         let mut seen = Vec::new();
         while let Ok(update) = serving.updates.recv_timeout(Duration::from_secs(5)) {
@@ -518,11 +510,11 @@ mod tests {
         let content: Vec<u8> = (0..200_000u32).map(|n| n as u8).collect();
         std::fs::write(&file, &content).unwrap();
 
-        // Listening at every address, as a share does, and reached at one.
+        // Listening on every address, as a share does, reached at one.
         let serving = serve(What::File(file.clone()), download_name(&What::File(file.clone()), ""), IpAddr::V4(Ipv4Addr::UNSPECIFIED)).unwrap();
         let url = serving.url(IpAddr::V4(Ipv4Addr::LOCALHOST));
         assert_eq!(serving.total, Some(200_000));
-        // Anything but its own path: nothing there, and the share goes on.
+        // Any other path: not found, and the share continues.
         let wrong = url.rsplit_once('/').unwrap().0.to_string() + "/guess";
         let (head, body) = fetch(&wrong);
         assert!(head.starts_with("HTTP/1.1 404"), "{head}");
@@ -539,13 +531,13 @@ mod tests {
         assert_eq!(updates.last(), Some(&Update::Done(IpAddr::V4(Ipv4Addr::LOCALHOST))));
         assert!(updates.contains(&Update::Sent(200_000)));
 
-        // Asked again, as a phone's download manager asks after its browser
-        // has looked: answered whole again.
+        // Asked again, as a download manager does after the browser looked:
+        // answered in full again.
         let (_, again) = fetch(&url);
         assert_eq!(again, content);
         assert!(matches!(until_done(&serving).last(), Some(Update::Done(_))));
 
-        // Put away: no one is answered.
+        // Stopped: nobody is answered.
         let host = url.strip_prefix("http://").unwrap().split('/').next().unwrap().to_string();
         drop(serving);
         std::thread::sleep(Duration::from_millis(200));
@@ -563,10 +555,10 @@ mod tests {
         );
     }
 
-    /// What a phone's browser does before its download manager takes over:
-    /// asks, reads the head, and lets go without the rest. A small file is
-    /// handed over whole before then, yet it was not had - said so, not that
-    /// it was sent; and the download manager, asking next, gets it whole.
+    /// What a phone's browser does before its download manager takes over: it
+    /// requests, reads the head, and drops the rest. A small file is fully
+    /// handed over by then, yet not received - reported so, not as sent; and
+    /// the download manager, asking next, gets it whole.
     #[cfg(unix)]
     #[test]
     fn a_download_given_up_on_is_not_taken_for_one_had() {
@@ -584,7 +576,7 @@ mod tests {
         browser.write_all(format!("GET {path} HTTP/1.1\r\n\r\n").as_bytes()).unwrap();
         let mut head = [0; 64];
         browser.read_exact(&mut head).unwrap();
-        // Long enough for all of it to be handed over, unread.
+        // Long enough to hand everything over, unread.
         std::thread::sleep(Duration::from_millis(300));
         drop(browser);
         let mut first = Vec::new();
@@ -634,8 +626,8 @@ mod tests {
     }
 
     /// The machine's own network first - a VPN up, Docker's bridge down,
-    /// libvirt's up - then the bridge, then the tunnel; nothing down, and
-    /// never the loopback.
+    /// libvirt's up - then the bridge, then the tunnel; nothing down, and never
+    /// the loopback.
     #[test]
     fn the_home_network_comes_before_a_vpn_or_a_bridge() {
         let interface = |name: &str, address: [u8; 4], prefix: u32, running: bool, point_to_point: bool| Interface {
@@ -657,15 +649,15 @@ mod tests {
         ]);
         assert_eq!(found, [ip([192, 168, 0, 35]), ip([192, 168, 122, 1]), ip([10, 2, 0, 2]), ip([169, 254, 3, 4])]);
 
-        // Wi-Fi and Ethernet both: each, in the system's order.
+        // Wi-Fi and Ethernet both: each in system order.
         let both = rank(&[interface("eth0", [192, 168, 1, 10], 24, true, false), interface("wlan0", [10, 0, 0, 7], 24, true, false)]);
         assert_eq!(both, [ip([192, 168, 1, 10]), ip([10, 0, 0, 7])]);
-        // A tunnel known only by its name.
+        // A tunnel recognised only by its name.
         assert_eq!(rank(&[interface("wg0", [10, 8, 0, 2], 24, true, false), interface("eth0", [192, 168, 1, 10], 24, true, false)])[0], ip([192, 168, 1, 10]));
     }
 
     /// This machine's own interfaces are read: the loopback among them, which
-    /// the ranking then leaves out.
+    /// the ranking then drops.
     #[cfg(unix)]
     #[test]
     fn the_interfaces_are_read() {
@@ -679,7 +671,7 @@ mod tests {
         let (width, modules) = qr("http://192.168.100.200:65535/0123456789").unwrap();
         assert_eq!(modules.len(), width * width);
         assert!(width <= 29, "version 3 at most: {width}");
-        // The finder pattern at the top left: its corner dark.
+        // The top-left finder pattern: its corner dark.
         assert!(modules[0] && modules[6] && !modules[7]);
     }
 }

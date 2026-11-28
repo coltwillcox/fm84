@@ -1,14 +1,12 @@
-//! F11's night drive: left alone a few minutes on the panels, fm84 fills
-//! the screen with the Outrun grid, and the next key or touch of the mouse
-//! brings the panels back as they were - taking nothing else from it.
+//! F11's night drive: after a few idle minutes, fm84 shows the Outrun grid;
+//! the next key or mouse move brings the panels back, and does nothing else.
 
 use super::*;
 
 impl AppState {
-    /// Start the drive, once nothing has come in for as many minutes as F11
-    /// says - none, and it never does - and only over the panels with
-    /// nothing open on them: a job, a question or a file being read is not
-    /// something left alone.
+    /// Start the drive after F11's idle minutes (never, for none), and only
+    /// over
+    /// the bare panels: not during a job, a question or an open file.
     pub fn poll_night_drive(&mut self) {
         let minutes = self.options.night_drive_minutes;
         if self.night_drive.is_none() && minutes > 0 && self.last_input.elapsed() >= Duration::from_secs(minutes * 60) && self.dialog.is_none() && !self.is_modal_open() {
@@ -16,11 +14,12 @@ impl AppState {
         }
     }
 
-    /// Something has come in. True when it was only waking fm84 from the
-    /// drive, and is to go no further.
+    /// Input arrived. True when it only woke fm84 from the drive and should
+    /// go
+    /// no further.
     pub fn wake(&mut self) -> bool {
         self.last_input = Instant::now();
-        // The POST screen goes the same way.
+        // The POST screen works the same way.
         self.post.take().is_some() | self.night_drive.take().is_some()
     }
 }

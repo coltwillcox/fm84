@@ -1,7 +1,7 @@
 use super::*;
 
-/// The branch follows the path, and is the first to go when the path
-/// needs the room; who and where sit by the logo while they fit.
+/// The branch follows the path, and goes first when the path needs room; user
+/// and host sit by the logo while they fit.
 #[test]
 fn the_branch_after_the_path_and_who_by_the_logo() {
     let mut app_state = AppState::new();
@@ -22,14 +22,13 @@ fn the_branch_after_the_path_and_who_by_the_logo() {
     app_state.options.icon_style = IconStyle::Plain;
     assert!(row(100, 3, &mut app_state).contains("/home/colt/fm84 ─ git:main ─"));
 
-    // Too narrow for both: the path stays and the branch goes, and so does
-    // who and where.
+    // Too narrow for both: the path stays, and the branch and user@host go.
     let narrow = row(44, 3, &mut app_state);
     assert!(!narrow.contains("git:main"), "{narrow}");
     assert!(!row(44, 0, &mut app_state).contains("colt@"));
 }
 
-/// A tab is clicked where it is drawn, and a long name is cut short.
+/// A tab is clicked where drawn, and a long name is shortened.
 #[test]
 fn tabs_are_drawn_and_clicked_where_they_are() {
     assert_eq!(tab_label(Path::new("/")), "/");
@@ -51,9 +50,8 @@ fn tabs_are_drawn_and_clicked_where_they_are() {
     assert_eq!(app_state.tab_at(4, 0), None);
 }
 
-/// Too many drives for the half they are in: a window onto them, with
-/// arrows that are there only while there is more that way, and every
-/// click mapped to what is drawn under it.
+/// Too many drives for their half: a window onto them, with arrows only while
+/// there is more that way, and every click mapped to what is drawn beneath.
 #[test]
 fn a_crowded_drive_strip_scrolls() {
     use crate::fs_ops::{Mount, MountKind};
@@ -70,7 +68,7 @@ fn a_crowded_drive_strip_scrolls() {
     let area = Rect::new(0, 0, 30, 1);
     let lay = |app_state: &mut AppState, area: Rect| app_state.drive_strips[Side::Left] = drive_strip(app_state, Side::Left, area).1;
 
-    // Plain icons are five columns a slot: 30, less 4 for arrows, holds 5.
+    // Plain icons take five columns a slot: 30, minus 4 for arrows, holds 5.
     lay(&mut app_state, area);
     let strip = &app_state.drive_strips[Side::Left];
     assert_eq!((strip.first, strip.visible), (0, 5));
@@ -80,7 +78,7 @@ fn a_crowded_drive_strip_scrolls() {
     assert_eq!(app_state.drive_at(2, 0), Some((Side::Left, StripHit::Item(0))));
     assert_eq!(app_state.drive_at(27, 0), Some((Side::Left, StripHit::Forward)));
 
-    // A page along, and the back arrow appears with the icons where they were.
+    // A page along: the back arrow appears, the icons staying in place.
     app_state.scroll_drive_strip(Side::Left, true);
     lay(&mut app_state, area);
     assert_eq!(app_state.drive_at(0, 0), Some((Side::Left, StripHit::Back)));
@@ -92,16 +90,16 @@ fn a_crowded_drive_strip_scrolls() {
     assert_eq!(app_state.drive_strips[Side::Left].first, 7);
     assert!(!app_state.drive_strips[Side::Left].hits.contains(&StripHit::Forward));
 
-    // Room for all: no arrows and the old layout.
+    // Room for all: no arrows, the old layout.
     lay(&mut app_state, Rect::new(0, 0, 80, 1));
     assert_eq!(app_state.drive_strips[Side::Left].first, 0);
     assert_eq!(app_state.drive_at(1, 0), Some((Side::Left, StripHit::Item(0))));
 }
 
-/// A file name can hold anything but '/' and NUL - an escape sequence, a
-/// tab, a bell - and what a widget is handed goes to the terminal as it is.
-/// None of it may reach a cell: not in the row, the detail lines under it,
-/// the preview beside it, the status bar, or a popup that names the entry.
+/// A file name can hold anything but '/' and NUL - an escape sequence, a tab, a
+/// bell - and widgets pass text to the terminal as is. None of it may reach a
+/// cell: not in the row, the detail lines, the preview, the status bar, or a
+/// popup naming the entry.
 #[test]
 fn a_hostile_name_never_reaches_the_terminal() {
     let dir = std::env::temp_dir().join(format!("fm84-hostile-{}", std::process::id()));
@@ -147,16 +145,15 @@ fn a_hostile_name_never_reaches_the_terminal() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Every field being typed into is drawn as a name being renamed is, in
-/// the same colours, with the terminal's cursor in it - or, for Classic,
-/// the cell it is on reversed. The marks that found it never reach the
-/// terminal.
+/// Every field being typed into is drawn like a rename, in the same colours,
+/// with the terminal cursor in it - or, for Classic, its cell reversed. The
+/// marks that located it never reach the terminal.
 #[test]
 fn every_input_field_wears_the_rename_colours() {
     use crate::app::PromptKind;
     use crate::options::CursorShape;
     use ratatui::backend::Backend;
-    // A file for F2 to be renaming.
+    // A file for F2 to rename.
     let dir = std::env::temp_dir().join(format!("fm84-input-fields-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -234,7 +231,7 @@ fn every_input_field_wears_the_rename_colours() {
             if shape == CursorShape::Classic {
                 assert_eq!(reversed(&terminal), 1, "{what}: no cursor in the rename colours");
             } else {
-                // Straight after what is typed.
+                // Right after the typed text.
                 let at = terminal.backend_mut().get_cursor_position().unwrap();
                 let last = &terminal.backend().buffer()[(at.x - 1, at.y)];
                 assert_eq!((last.symbol(), last.bg), ("d", palette().rename_background), "{what}: the cursor is not after the text");
@@ -261,20 +258,20 @@ fn every_input_field_wears_the_rename_colours() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Every popup is one width, and no taller than the panels it sits over,
-/// leaving the bars above and below be. F11 and F1 scroll within that.
+/// Every popup is one width, and no taller than the panels, leaving the bars
+/// above and below alone. F11 and F1 scroll within that.
 #[test]
 fn popups_share_a_width_and_keep_to_the_panels() {
     let mut app_state = AppState::new();
     app_state.options = Options::default();
     let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
-    // The popup titled `title`: its left edge, width, top and bottom rows.
+    // The popup titled `title`: its left edge, width, and top and bottom rows.
     let frame = |terminal: &Terminal<ratatui::backend::TestBackend>, title: &str| {
         let buffer = terminal.backend().buffer();
         let rows: Vec<String> = (0..buffer.area.height).map(|y| (0..buffer.area.width).map(|x| buffer[(x, y)].symbol()).collect()).collect();
         let top = rows.iter().position(|row| row.contains(title)).unwrap_or_else(|| panic!("{title} not drawn"));
-        // The corners either side of the title: on a popup as tall as
-        // the screen, the screen's own are on that row too.
+        // The corners either side of the title: on a full-height popup the
+        // screen's own corners share that row.
         let chars: Vec<char> = rows[top].chars().collect();
         let at = rows[top].find(title).map(|byte| rows[top][..byte].chars().count()).unwrap();
         let left = chars[..at].iter().rposition(|&c| c == '┌').unwrap();
@@ -374,8 +371,8 @@ fn popups_share_a_width_and_keep_to_the_panels() {
         render_ui(&mut terminal, &mut app_state);
         let (left, width, top, bottom) = frame(&terminal, title);
         widths.push((title, left, width));
-        // Three rows of top bar and the path bar above the panels; the
-        // status bar and three of keys below.
+        // Three top bar rows and the path bar above the panels; the status bar
+        // and three key rows below.
         assert!(top >= 4 && bottom <= 30 - 5, "{title} runs from row {top} to {bottom}");
         let screen: String = terminal.backend().buffer().content().iter().map(|cell| cell.symbol()).collect();
         if title == " Options " {
@@ -398,16 +395,15 @@ fn popups_share_a_width_and_keep_to_the_panels() {
     assert!(screen.contains(last.0.trim()), "F1's last line");
     assert!(screen.contains(" About "), "the About heading");
     assert!(screen.contains(&format!("v{}", env!("CARGO_PKG_VERSION"))), "F1's About");
-    // Counted in rows: a line too wide for the popup is broken onto more.
+    // Counted in rows: a line too wide for the popup takes more.
     let rows = app_state.drawn.help_rows.unwrap();
     assert!(rows >= help.len());
     assert!(screen.contains(&format!("-{rows}/{rows} ")), "F1's corner");
 }
 
-/// With the cursor at the end, a directory being renamed reads `[doc]`
-/// and a path being typed ends where it ends: the terminal's cursor sits
-/// on what follows, with no space put in for it. Classic's cursor is a
-/// cell, and has one.
+/// With the cursor at the end, a directory being renamed reads `[doc]` and a
+/// typed path ends where it ends: the terminal cursor sits on what follows,
+/// with no space inserted. Classic's cursor is a cell, and has one.
 #[test]
 fn nothing_is_added_past_the_end_for_the_cursor() {
     use crate::options::CursorShape;
@@ -440,9 +436,9 @@ fn nothing_is_added_past_the_end_for_the_cursor() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The editor's cursor is the terminal's, on the character it is before;
-/// a prompt over the editor takes it, as that is where the typing goes.
-/// Classic paints the cell instead, in the colours it always had.
+/// The editor's cursor is the terminal's, on the character it precedes; a
+/// prompt over the editor takes it, since typing goes there. Classic paints the
+/// cell instead, in its usual colours.
 #[test]
 fn the_editor_cursor_gives_way_to_a_prompt() {
     use crate::options::CursorShape;
@@ -473,9 +469,9 @@ fn the_editor_cursor_gives_way_to_a_prompt() {
     std::fs::remove_file(&file).unwrap();
 }
 
-/// Ctrl+L types over the active panel's path, in the line above it, and
-/// leaves the other panel's and the foot of the screen as they were. A
-/// path longer than the room keeps its end, where the typing is, in view.
+/// Ctrl+L types over the active panel's path, on the line above it, leaving the
+/// other panel's and the screen's foot alone. A path longer than the room keeps
+/// its end, where the typing is, visible.
 #[test]
 fn go_to_is_typed_over_the_panels_own_path() {
     let mut app_state = AppState::new();
@@ -504,8 +500,8 @@ fn go_to_is_typed_over_the_panels_own_path() {
     }
 }
 
-/// The hexdump takes the widest layout its pane holds and never runs past
-/// it, at every width from one that fits nothing to one that fits the lot.
+/// The hexdump takes the widest layout its pane fits and never overflows it, at
+/// every width from one fitting nothing to one fitting everything.
 #[test]
 fn hex_preview_fits_the_pane_it_is_given() {
     let bytes: Vec<u8> = (0..=255u8).collect();
@@ -513,9 +509,9 @@ fn hex_preview_fits_the_pane_it_is_given() {
     for width in 1..100u16 {
         let rows = hex_preview(&bytes, width, 4);
         let widest = rows.iter().map(|row| row.chars().count()).max().unwrap();
-        // One column is the space every preview line opens with. The
-        // narrowest layout is wider than the narrowest pane, which is the
-        // one case where the text is left to be clipped.
+        // One column is the space every preview line starts with. The narrowest
+        // layout is wider than the narrowest pane, the one case where the text
+        // is left to be clipped.
         if width > 1 + crate::viewer::hex_row_width(4, 0) as u16 {
             assert!(widest < width as usize, "{width} columns held a {widest}-column row");
         }
@@ -534,14 +530,14 @@ fn scrolling_sideways_goes_past_what_a_u16_holds() {
     let spans = vec![Span::raw("ab"), Span::styled("cdef", style_title())];
     assert_eq!(text(&skip_columns(spans.clone(), 0)), "abcdef");
     assert_eq!(text(&skip_columns(spans.clone(), 3)), "def");
-    // The style stays with what is left of its span.
+    // The style stays with the rest of its span.
     assert_eq!(skip_columns(spans.clone(), 3)[0].style, style_title());
     assert!(skip_columns(spans, 10).is_empty());
 
-    // Half of a wide character is a space.
+    // Half a wide character becomes a space.
     assert_eq!(text(&skip_columns(vec![Span::raw("界x")], 1)), " x");
 
-    // A minified line, scrolled further than 65,535 columns.
+    // A minified line, scrolled past 65,535 columns.
     let long = format!("{}END", "x".repeat(70_000));
     assert_eq!(text(&skip_columns(vec![Span::raw(long)], 70_000)), "END");
 }
@@ -553,11 +549,11 @@ fn popup_text_wraps_at_spaces_and_keeps_the_last_line_in_view() {
     // A word wider than a row is broken inside it.
     assert_eq!(wrap_text("abcdefghij", 4), ["abcd", "efgh", "ij"]);
     assert_eq!(wrap_text("", 4), [""]);
-    // Wide characters count as the two columns they take.
+    // Wide characters count as their two columns.
     assert_eq!(wrap_text("界界界", 4), ["界界", "界"]);
 
-    // Twenty rows of names, a destination and the keys, in seven rows:
-    // the names give way, and the keys are still there.
+    // Twenty rows of names, a destination and the keys, in seven rows: the
+    // names give way, and the keys remain.
     let names = (0..60).map(|n| format!("file{n:02}")).collect::<Vec<_>>().join(", ");
     let lines = vec![Line::from(names), Line::from("to: /tmp"), Line::from("Y / Enter - Yes")];
     let blocks = fit_rows(lines.into_iter().map(|line| wrap_line(line, 30)).collect(), 7);
@@ -567,8 +563,8 @@ fn popup_text_wraps_at_spaces_and_keeps_the_last_line_in_view() {
     assert_eq!(rows[5..], ["to: /tmp", "Y / Enter - Yes"]);
 }
 
-/// On a wrapped line, the matches on each row are marked where they are,
-/// however far along the line the row is - and only those.
+/// On a wrapped line, each row's matches are marked in place, however far along
+/// the line the row is - and only those.
 #[test]
 fn matches_on_wrapped_rows_are_marked_where_they_fall() {
     let path = std::env::temp_dir().join(format!("fm84-wrap-marks-{}.txt", std::process::id()));
@@ -583,8 +579,8 @@ fn matches_on_wrapped_rows_are_marked_where_they_fall() {
     app_state.find_shown = true;
     render_ui(&mut terminal, &mut app_state);
 
-    // Every run of marked cells, row by row, reads "needle" - one for each
-    // of the six in the line.
+    // Every run of marked cells, row by row, reads "needle" - one for each of
+    // the line's six.
     let buffer = terminal.backend().buffer().clone();
     let mut marked = Vec::new();
     for y in 0..20 {
@@ -610,14 +606,14 @@ fn centered_sits_in_the_middle_and_never_overflows() {
     let area = Rect::new(10, 5, 80, 20);
     assert_eq!(centered(area, 40, 20), Rect::new(30, 5, 40, 20));
     assert_eq!(centered(area, 80, 10), Rect::new(10, 10, 80, 10));
-    // Larger than the area, as a filled image is: clipped to it, not shifted.
+    // Larger than the area, as a filled image is: clipped, not shifted.
     assert_eq!(centered(area, 200, 90), area);
     // An odd leftover puts the extra column on the right.
     assert_eq!(centered(area, 79, 20).x, 10);
 }
 
-/// An editor open on a file of `lines` numbered lines, and a terminal to
-/// draw it on. The file is removed again when the test is done with it.
+/// An editor on a file of `lines` numbered lines, and a terminal to draw it on.
+/// The file is removed when the test is done.
 fn editor_on(name: &str, lines: usize) -> (AppState, Terminal<ratatui::backend::TestBackend>, std::path::PathBuf) {
     let path = std::env::temp_dir().join(format!("fm84-{name}-{}.txt", std::process::id()));
     let text: String = (1..=lines).map(|n| format!("{n}\n")).collect();
@@ -633,9 +629,9 @@ fn editor_on(name: &str, lines: usize) -> (AppState, Terminal<ratatui::backend::
 fn deleting_everything_from_the_bottom_of_a_long_file_draws() {
     let (mut app_state, mut terminal, path) = editor_on("select-all", 100);
     render_ui(&mut terminal, &mut app_state);
-    // Ctrl+A scrolls to the end; Backspace then leaves a single line. The
-    // scroll used to stay where Ctrl+A put it, and the next frame sliced
-    // the lines with its start past its end.
+    // Ctrl+A scrolls to the end; Backspace then leaves one line. The scroll
+    // used to stay where Ctrl+A put it, and the next frame sliced the lines
+    // with start past end.
     app_state.editor_select_all();
     app_state.editor_backspace();
     render_ui(&mut terminal, &mut app_state);
@@ -658,8 +654,8 @@ fn a_long_paste_leaves_the_cursor_on_screen() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Scrolled as far as it goes and then given more room, F1 and the diff
-/// keep to what the room allows: the first key back up moves them.
+/// Scrolled to the end and then given more room, F1 and the diff clamp to the
+/// new room: the first key back up moves them.
 #[test]
 fn scrolling_keeps_to_the_room_there_is() {
     let mut app_state = AppState::new();
@@ -674,8 +670,8 @@ fn scrolling_keeps_to_the_room_there_is() {
     render_ui(&mut terminal, &mut app_state);
     assert_eq!(app_state.help_scroll, app_state.drawn.help_rows.unwrap() - app_state.drawn.help_room, "F1 past its end");
 
-    // A diff whose last difference is near the end: jumping to it stops
-    // with the last row at the bottom, not past it.
+    // A diff whose last difference is near the end: jumping there stops with
+    // the last row at the bottom, not past it.
     app_state.dialog = None;
     let left: Vec<String> = (0..100).map(|n| n.to_string()).collect();
     let mut right = left.clone();
@@ -686,10 +682,10 @@ fn scrolling_keeps_to_the_room_there_is() {
     assert_eq!(state.scroll_offset, state.rows.len() - app_state.drawn.diff_viewport_height, "the diff past its end");
 }
 
-/// A diff of two long paths in a narrow window shows the end of each - the
-/// file's own name - with "..." where the rest was cut. The "..." was laid on
-/// top of a path already as wide as its column, and pushed the last three
-/// characters of the name off the edge.
+/// A diff of two long paths in a narrow window shows each one's end - the file
+/// name - with "..." where the rest was cut. The "..." used to be laid over a
+/// path already filling its column, pushing the name's last three characters
+/// off the edge.
 #[test]
 fn the_diff_header_keeps_the_end_of_a_long_path() {
     let mut app_state = AppState::new();
@@ -705,8 +701,8 @@ fn the_diff_header_keeps_the_end_of_a_long_path() {
     assert!(header.contains("left_name.txt") && header.contains("right_name.txt"), "{header}");
 }
 
-/// The cells a scroll bar's thumb is drawn in, by column and row, and which
-/// of the two thumbs each is. Every one is in the title's colour.
+/// The cells of the scroll bar thumbs, by column and row, and which thumb each
+/// belongs to. All are in the title colour.
 fn thumb_cells(terminal: &Terminal<ratatui::backend::TestBackend>) -> Vec<(u16, u16, &'static str)> {
     let buffer = terminal.backend().buffer();
     let area = buffer.area;
@@ -723,9 +719,9 @@ fn thumb_cells(terminal: &Terminal<ratatui::backend::TestBackend>) -> Vec<(u16, 
     cells
 }
 
-/// F3 and F4 have scroll bars in their borders, down the right for the lines
-/// and along the bottom for the columns, only when there is more than fits -
-/// and none across a wrapped view, where nothing runs past the edge.
+/// F3 and F4 have scroll bars in their borders, down the right for lines and
+/// along the bottom for columns, only when the content overflows - and no
+/// horizontal one in a wrapped view, where nothing overflows.
 #[test]
 fn the_viewer_and_the_editor_show_scroll_bars_when_there_is_more() {
     let dir = std::env::temp_dir().join(format!("fm84-scroll-bars-{}", std::process::id()));
@@ -758,7 +754,7 @@ fn the_viewer_and_the_editor_show_scroll_bars_when_there_is_more() {
         open(&mut app_state, &short);
         assert_eq!(shown(&mut app_state), [], "everything fits (edit: {edit})");
 
-        // Tall: a thumb down one column, at the top of its track.
+        // Tall: a one-column thumb, at the top of its track.
         open(&mut app_state, &tall);
         let cells = shown(&mut app_state);
         assert!(!cells.is_empty(), "edit: {edit}");
@@ -774,7 +770,7 @@ fn the_viewer_and_the_editor_show_scroll_bars_when_there_is_more() {
         let bottom = shown(&mut app_state).iter().map(|&(_, y, _)| y).max().unwrap();
         assert!(bottom > top + 10, "moved down: {top} to {bottom}");
 
-        // Wide: a thumb along one row.
+        // Wide: a one-row thumb.
         open(&mut app_state, &wide);
         let cells = shown(&mut app_state);
         assert!(!cells.is_empty(), "edit: {edit}");
@@ -782,15 +778,15 @@ fn the_viewer_and_the_editor_show_scroll_bars_when_there_is_more() {
         assert!(cells.iter().all(|&(_, y, thumb)| y == row && thumb == ScrollBarStyle::Heavy.thumbs().1), "one row: {cells:?}");
     }
 
-    // Wrapped, the long line fits across, and the bar goes.
+    // Wrapped, the long line fits, and the bar goes.
     app_state.open_viewer(wide).unwrap();
     app_state.viewer_mut().unwrap().wrap = true;
     assert_eq!(shown(&mut app_state), []);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F11's scroll bar style is what both thumbs are drawn with, stepped through
-/// in turn, Heavy first.
+/// F11's scroll bar style sets both thumbs' glyphs, stepped through in turn,
+/// Heavy first.
 #[test]
 fn the_scroll_bar_style_from_f11_draws_both_thumbs() {
     let path = std::env::temp_dir().join(format!("fm84-bar-style-{}.txt", std::process::id()));
@@ -825,9 +821,8 @@ fn the_scroll_bar_style_from_f11_draws_both_thumbs() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// In a repository, what git says of each entry is marked at the far end of
-/// its name, once git has answered; a name too long for the room is cut to
-/// leave it showing.
+/// In a repository, each entry's git status is marked at the far end of its
+/// name once git answers; a name too long is cut to keep the mark visible.
 #[test]
 fn git_marks_sit_at_the_end_of_the_name() {
     let dir = std::env::temp_dir().join(format!("fm84-git-marks-{}", std::process::id()));
@@ -879,7 +874,7 @@ fn git_marks_sit_at_the_end_of_the_name() {
     assert!(ends_with("new.txt", "?"), "{rows:#?}");
     assert!(ends_with("aaaa", "M"), "the long name cut for its mark: {rows:#?}");
 
-    // Off in F11: gone with the reread that follows, and git not asked.
+    // Off in F11: gone after the following reread, and git not asked.
     app_state.options.git_marks = false;
     app_state.reload_panel(Side::Left, None);
     assert!(app_state.git_status(Side::Left).is_none() && app_state.left.git.dir == dir);
@@ -893,9 +888,8 @@ fn git_marks_sit_at_the_end_of_the_name() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// In Serbian, longer than English: the headings take the room they need,
-/// arrow and all, and the F-key labels, the options and the Find files
-/// form are drawn whole.
+/// In Serbian, longer than English: the headings take the room they need, arrow
+/// included, and the F-key labels, options and Find files form are drawn whole.
 #[test]
 fn another_language_fits_where_english_did() {
     crate::i18n::set_language(crate::i18n::Language::Serbian);
@@ -925,7 +919,7 @@ fn another_language_fits_where_english_did() {
 
     app_state.dialog = Some(Dialog::FindFiles(Box::new(crate::app::FindFiles::Asking(crate::app::FindForm::default()))));
     let rows = screen(&mut app_state, 100, 30);
-    // The labels in one column, as wide as the widest of them.
+    // The labels in one column, as wide as the widest.
     let form = rows.iter().position(|row| row.contains("Sadrži")).expect("no form") - 1;
     let at = |label: &str| rows[form..].iter().find_map(|row| row.find(label).map(|byte| row[..byte].chars().count())).unwrap_or_else(|| panic!("{label} not drawn"));
     let column = at("Ime ");
@@ -935,9 +929,8 @@ fn another_language_fits_where_english_did() {
     crate::i18n::set_language(crate::i18n::Language::English);
 }
 
-/// Alt+Shift+Enter puts a bar behind each row, as long against the largest
-/// entry as the entry is, and none behind the cursor's. Somewhere else, the
-/// bars are gone.
+/// Alt+Shift+Enter draws a bar behind each row, sized against the largest
+/// entry, and none behind the cursor's. Elsewhere the bars are gone.
 #[test]
 fn the_space_map_draws_a_bar_behind_each_row() {
     let dir = std::env::temp_dir().join(format!("fm84-space-map-{}", std::process::id()));
@@ -951,7 +944,7 @@ fn the_space_map_draws_a_bar_behind_each_row() {
     app_state.active_side = Side::Left;
     app_state.open_dir(Side::Left, dir.clone(), Some("under".as_ref()));
     let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
-    // The cells of the left panel's row naming `name` that have a bar behind.
+    // The cells of the left panel's `name` row with a bar behind them.
     let bar = |terminal: &Terminal<ratatui::backend::TestBackend>, name: &str| {
         let buffer = terminal.backend().buffer();
         let y = (0..30).find(|&y| (0..50).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>().contains(name)).expect(name);
@@ -968,17 +961,16 @@ fn the_space_map_draws_a_bar_behind_each_row() {
     assert_eq!(small, (big + 2) / 4, "a quarter of the largest");
     assert_eq!(bar(&terminal, "under"), 0, "the cursor's row is the cursor's");
 
-    // Elsewhere, and the map is not drawn there.
+    // Elsewhere, the map is not drawn.
     app_state.panel_mut(Side::Left).dir = std::env::temp_dir();
     render_ui(&mut terminal, &mut app_state);
     assert_eq!(bar(&terminal, "big"), 0, "gone with the directory");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+U: the entries as blocks by the room they take, counted as they are
-/// drawn; the arrows go between them, Enter goes into a directory and maps
-/// that, Backspace comes back out, and Esc leaves the panel's cursor on the
-/// block chosen.
+/// Alt+U: entries as blocks sized by their space, counted as drawn; arrows move
+/// between them, Enter enters a directory and maps it, Backspace comes back
+/// out, and Esc leaves the panel cursor on the chosen block.
 #[test]
 fn the_space_map_screen_draws_blocks_by_size_and_goes_in_and_out() {
     let dir = std::env::temp_dir().join(format!("fm84-treemap-{}", std::process::id()));
@@ -1030,7 +1022,7 @@ fn the_space_map_screen_draws_blocks_by_size_and_goes_in_and_out() {
     assert!(cells(app_state.drawn.treemap[0].1) > cells(app_state.drawn.treemap[1].1) * 3 / 2);
     assert!(screen.contains("big/") && screen.contains("medium.txt"), "{screen}");
 
-    // The first arrow lands on the largest; Enter goes into it.
+    // The first arrow lands on the largest; Enter enters it.
     app_state.treemap_move(crate::treemap::Direction::Right);
     let chosen = |app_state: &AppState| app_state.left.state.selected().map(|index| app_state.left.children[index].name_full.clone());
     assert_eq!(chosen(&app_state).as_deref(), Some("big"));
@@ -1041,8 +1033,8 @@ fn the_space_map_screen_draws_blocks_by_size_and_goes_in_and_out() {
     assert_eq!(app_state.drawn.treemap.len(), 1);
     assert!(matches!(app_state.screen, crate::app::Screen::Treemap), "still the map");
 
-    // Out again, onto the one come out of; a file chosen, Esc leaves the
-    // panel on it.
+    // Out again, onto the one left; with a file chosen, Esc leaves the panel on
+    // it.
     app_state.treemap_up();
     settle(&mut app_state);
     draw(&mut app_state);
@@ -1055,9 +1047,9 @@ fn the_space_map_screen_draws_blocks_by_size_and_goes_in_and_out() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F1 draws the README's logo between the keys and the high scores, centred, its
-/// blocks in the directories' colour and the lines shading them in the
-/// border's - whichever theme is on.
+/// F1 draws the README logo between the keys and the high scores, centred, its
+/// blocks in the directory colour and its shading in the border colour,
+/// whatever the theme.
 #[test]
 fn f1_draws_the_logo_in_the_theme_colours() {
     let lines = help_lines(&Default::default());
@@ -1070,7 +1062,7 @@ fn f1_draws_the_logo_in_the_theme_colours() {
     assert!(lines.last().unwrap().0.contains(env!("CARGO_PKG_REPOSITORY")), "About last");
     assert_eq!(lines[logo[0] - 1].0, "", "a blank row after the keys");
     assert!(lines[logo[0] - 2].0.contains("Type to search"), "after the last key");
-    // Every heading has a blank row under it, before what it heads.
+    // Every heading has a blank row under it.
     for (at, (_, kind)) in lines.iter().enumerate() {
         if *kind == HelpLine::Heading {
             assert_eq!(lines[at + 1].0, "", "a blank row under {:?}", lines[at].0);
@@ -1096,9 +1088,8 @@ fn f1_draws_the_logo_in_the_theme_colours() {
     assert!(at("╚═╝     ╚═╝     ╚═╝ ╚════╝      ╚═╝").is_some_and(|(_, last)| last == y + 5), "six rows");
 }
 
-/// F1's keys stand apart from what they do: before the dash on a main
-/// line, and chords, F-keys, letters and key names among the words of the
-/// rest.
+/// F1's keys are styled apart from their actions: before the dash on a main
+/// line, and chords, F-keys, letters and key names among the words elsewhere.
 #[test]
 fn f1_tells_keys_from_what_they_do() {
     let keys = |text: &str| key_runs(text).into_iter().filter(|(_, key)| *key).map(|(run, _)| run).collect::<Vec<_>>();
@@ -1108,15 +1099,15 @@ fn f1_tells_keys_from_what_they_do() {
     assert_eq!(keys("     with a selection: all by [N] [E] [C]"), ["N", "E", "C"]);
     assert_eq!(keys("   Type to search, Esc to clear"), ["Esc"]);
     assert_eq!(keys("     Shift+F3 (or =) compare two files"), ["Shift+F3", "="]);
-    // Hungarian starts what a key does with an article.
+    // Hungarian starts an action with an article.
     assert_eq!(keys("   Alt+S - A két mappa szinkronizálása"), ["Alt+S"]);
     assert_eq!(keys("   F3 - View file (X text/hex/image)"), ["F3", "X"]);
-    // Nothing is lost or doubled on the way.
+    // Nothing lost or doubled along the way.
     let text = "     Alt+F5 (or Ctrl+Shift+F5) link, Tab hard";
     assert_eq!(key_runs(text).into_iter().map(|(run, _)| run).collect::<String>(), text);
 
-    // Every main line under Keys has a key in it, in every language; a line
-    // under one may only go on with what it does.
+    // Every main line under Keys contains a key, in every language; a line
+    // below one may only continue its action.
     for language in crate::i18n::Language::ALL {
         crate::i18n::set_language(language);
         for (text, kind) in help_lines(&Default::default()) {
@@ -1128,25 +1119,25 @@ fn f1_tells_keys_from_what_they_do() {
     crate::i18n::set_language(crate::i18n::Language::English);
 }
 
-/// A popup's row of keys draws each key apart from what it does: before
-/// the dash, or - with no dash - as far as its words look like keys.
+/// A popup key row draws each key apart from its action: before the dash, or
+/// without a dash, as far as its words look like keys.
 #[test]
 fn popup_hints_tell_keys_from_what_they_do() {
     let keys = |text: &str| key_hints(text).spans.into_iter().filter(|span| span.style == style_key()).map(|span| span.content.into_owned()).collect::<Vec<_>>();
     assert_eq!(keys("Y / Enter - Yes    N / Esc - No"), ["Y / Enter", "N / Esc"]);
     assert_eq!(keys("Type to narrow    Up/Down - Choose    Esc - Close"), ["Up/Down", "Esc"]);
     assert_eq!(keys("→ ← Copy  Del Delete  Space Leave  > < Mirror"), ["→ ←", "Del", "Space", "> <"]);
-    // A description of more than one word, and figures that are no key.
+    // A multi-word description, and figures that are not keys.
     assert_eq!(keys("→ ← Kopiér  Del Slet  Space Lad være"), ["→ ←", "Del", "Space"]);
     assert_eq!(keys("3 of 10 entries    Esc - Cancel"), ["Esc"]);
     assert_eq!(keys("Comparing...    Esc - Stop and close"), ["Esc"]);
-    // Nothing lost or doubled on the way.
+    // Nothing lost or doubled along the way.
     let text = "Tab - Field   ←/→ - Case   Enter - Rename   Esc - Cancel";
     assert_eq!(key_hints(text).spans.into_iter().map(|span| span.content.into_owned()).collect::<String>(), text);
 }
 
-/// The F-key bar and the bar under the editor draw a key apart from what
-/// it does, and leave the name of the file and the position as they were.
+/// The F-key bar and the editor's bottom bar style keys apart from actions,
+/// leaving the file name and position unchanged.
 #[test]
 fn the_bottom_bars_tell_keys_from_what_they_do() {
     let dir = std::env::temp_dir().join(format!("fm84-bar-keys-{}", std::process::id()));
@@ -1183,8 +1174,8 @@ fn the_bottom_bars_tell_keys_from_what_they_do() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A row deleted for good bursts in place of what it showed, and the rows
-/// beside it are drawn as ever.
+/// A row deleted for good bursts in place of its content, and its neighbours
+/// are drawn as usual.
 #[test]
 fn a_row_deleted_for_good_bursts() {
     let dir = std::env::temp_dir().join(format!("fm84-burst-{}", std::process::id()));
@@ -1208,9 +1199,9 @@ fn a_row_deleted_for_good_bursts() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The `colors` file's colours in the panel: the first line for a file wins,
-/// a light theme takes the second of a pair, a style alone keeps the hashed
-/// colour, and a directory or a file with no line is drawn as ever.
+/// The `colors` file in the panel: a file's first matching line wins, a light
+/// theme takes a pair's second colour, a style alone keeps the hashed colour,
+/// and directories or unmatched files are drawn as usual.
 #[test]
 fn files_are_drawn_in_the_colours_file_gives_them() {
     use ratatui::style::Color;
@@ -1247,15 +1238,15 @@ fn files_are_drawn_in_the_colours_file_gives_them() {
     assert_eq!(drawn(&mut app_state, "plain").0, crate::utils::extension_color("txt", false), "no line for it");
     assert_eq!(drawn(&mut app_state, "sub").0, palette().directory, "a directory is a directory");
 
-    // On a light background - asked of the lookup itself, as a light theme
-    // set for drawing would show in the tests drawing beside this one.
+    // On a light background - asked of the lookup itself, since setting a light
+    // theme for drawing would leak into the tests drawing alongside.
     let light = |name: &str, extension: &str| crate::display::file_style_on(name, extension, true).0;
     assert_eq!(light("main.rs", "rs"), Color::Rgb(0, 0x44, 0), "light takes the second");
     assert_eq!(light("pack.tar.gz", "gz"), Color::Rgb(255, 0, 0), "or the one there is");
     assert_eq!(light("plain.txt", "txt"), crate::utils::extension_color("txt", true), "and the hashed one its own");
 
-    // Ctrl+B names each file by its path from the panel: a whole name is
-    // still the file's own.
+    // Ctrl+B names each file by relative path: matching still uses the file's
+    // own name.
     std::fs::create_dir_all(dir.join("deep")).unwrap();
     std::fs::write(dir.join("deep").join("GNUmakefile"), "").unwrap();
     crate::display::set_file_colors(crate::options::parse_colors("gnumakefile = #0000ff\n"));
@@ -1272,9 +1263,9 @@ fn files_are_drawn_in_the_colours_file_gives_them() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F11's full-height column lines: off, the line between the columns stops
-/// at the last entry; on, it runs from the heading to the bottom of the
-/// panel, and the entries' rows read as they did.
+/// F11's full-height column lines: off, the separator stops at the last entry;
+/// on, it runs from the heading to the panel's bottom, and entry rows read as
+/// before.
 #[test]
 fn column_lines_can_run_the_whole_height() {
     let dir = std::env::temp_dir().join(format!("fm84-full-height-{}", std::process::id()));
@@ -1311,8 +1302,8 @@ fn column_lines_can_run_the_whole_height() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F11's directory brackets: on, as they start, a directory reads [name];
-/// off, its name alone - a file either way as it was.
+/// F11's directory brackets: on (the default), a directory reads [name]; off,
+/// just its name - files unchanged either way.
 #[test]
 fn directory_brackets_can_be_turned_off() {
     let dir = std::env::temp_dir().join(format!("fm84-dir-brackets-{}", std::process::id()));
@@ -1341,8 +1332,8 @@ fn directory_brackets_can_be_turned_off() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F11's Turbo: the neon turned up, the panels in scanlines, and the logo
-/// in F1 blinking - and none of it with Turbo off.
+/// F11's Turbo: neon turned up, scanlines on the panels, and F1's logo blinking -
+/// none of it with Turbo off.
 #[test]
 fn turbo_turns_the_neon_up() {
     let mut app_state = AppState::new();
@@ -1362,8 +1353,8 @@ fn turbo_turns_the_neon_up() {
     let rows: Vec<bool> = (6..12).map(dimmed).collect();
     assert!(rows.windows(2).all(|pair| pair[0] != pair[1]), "{rows:?}");
 
-    // The logo in F1 goes out and comes back, by the clock: drawn over a
-    // second, some frames have its blocks lit and some not.
+    // F1's logo goes out and back by the clock: over a second of frames, some
+    // have its blocks lit and some not.
     app_state.dialog = Some(Dialog::Help);
     app_state.help_scroll = help_lines(&app_state.scores).iter().position(|(_, kind)| *kind == HelpLine::Logo).unwrap();
     let mut seen = std::collections::HashSet::new();
@@ -1382,15 +1373,15 @@ fn turbo_turns_the_neon_up() {
     assert_eq!(palette().title, plain.0);
 }
 
-/// F11's night drive: left alone long enough on the panels, and only with
-/// the option on, the screen goes to the grid with the logo over it; what
-/// comes in next only wakes it, and the panels are back as they were.
+/// F11's night drive: idle long enough on the panels, and only with the option
+/// on, the screen shows the grid under the logo; the next input only wakes it,
+/// and the panels return as they were.
 #[test]
 fn left_alone_fm84_drives_until_a_key() {
     let mut app_state = AppState::new();
     app_state.options = Options::default();
-    // The screens before and after are compared whole: with the clock on, a
-    // second ticking over between them told them apart now and then.
+    // Screens before and after are compared whole: with the clock on, a second
+    // ticking over between them occasionally made them differ.
     app_state.options.clock = crate::options::Clock::Off;
     crate::display::apply(&app_state.options);
     let minutes = |count: u64| std::time::Instant::now().checked_sub(std::time::Duration::from_secs(count * 60)).unwrap();
@@ -1422,7 +1413,7 @@ fn left_alone_fm84_drives_until_a_key() {
     assert!(screen.contains("╚═╝     ╚═╝     ╚═╝"), "the logo");
     assert!(!screen.contains("F10"), "the key bar gone with the panels");
 
-    // Woken, and nothing else: the panels as they were.
+    // Woken, and nothing else: the panels unchanged.
     assert!(app_state.wake(), "a key that only wakes");
     assert!(!app_state.wake(), "the next one goes through");
     render_ui(&mut terminal, &mut app_state);
@@ -1430,8 +1421,8 @@ fn left_alone_fm84_drives_until_a_key() {
     assert_eq!(back, panels);
 }
 
-/// A ghost hunt's rows are drawn faded, a ghost beside each; a panel fed
-/// anything else is not.
+/// A ghost hunt's rows are drawn faded, each with a ghost; a panel fed anything
+/// else is not.
 #[test]
 fn ghosts_are_drawn_faded() {
     let dir = std::env::temp_dir().join(format!("fm84-ghost-rows-{}", std::process::id()));
@@ -1461,9 +1452,8 @@ fn ghosts_are_drawn_faded() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Alt+F10's tree: the lines between the directories as ncd drew them, in
-/// box lines or ASCII, each marked for what it holds - and drawn in place of
-/// the panel's files.
+/// Alt+F10's tree: ncd-style lines between directories, in box lines or ASCII,
+/// each marked for its state - drawn in place of the panel's files.
 #[test]
 fn the_tree_is_drawn_with_its_lines() {
     use crate::app::{TreeMark, TreeRow};
@@ -1492,7 +1482,7 @@ fn the_tree_is_drawn_with_its_lines() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A click on a tree's row puts the cursor there, one on its mark opens or
+/// A click on a tree row moves the cursor there, one on its mark opens or
 /// closes it, and a double click is Enter.
 #[test]
 fn the_tree_answers_the_mouse() {
@@ -1508,9 +1498,8 @@ fn the_tree_answers_the_mouse() {
     app_state.toggle_tree();
     app_state.tree_expand();
     let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
-    // The name as a word of its own: the tree is the drive's, so the other
-    // tests' directories in the temporary one are in it too, and "one" is
-    // in "fm84-phone-clipboard".
+    // Whole names only: other tests' temp directories are in the tree, and
+    // "one" is in "fm84-phone-clipboard".
     let find = |terminal: &Terminal<ratatui::backend::TestBackend>, name: &str| {
         let buffer = terminal.backend().buffer();
         (0..40u16).find_map(|y| {
@@ -1548,8 +1537,8 @@ fn the_tree_answers_the_mouse() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F11's corners: square to start with, and rounded on every box when asked
-/// for - the screen's own frame, the panels and a popup over them alike.
+/// F11's corners: square by default, rounded on every box when asked - the
+/// screen's frame, the panels and popups alike.
 #[test]
 fn corners_can_be_rounded_everywhere() {
     let mut app_state = AppState::new();
@@ -1576,8 +1565,8 @@ fn corners_can_be_rounded_everywhere() {
     crate::display::apply(&app_state.options);
 }
 
-/// F11's Outer frame off: no line left along the screen's edges, while what
-/// is written on them, the lines inside and a popup's own frame all stay.
+/// F11's Outer frame off: no line along the screen's edges, while the text on
+/// them, the inner lines and popup frames all stay.
 #[test]
 fn outer_frame_can_be_left_off() {
     let mut app_state = AppState::new();
@@ -1607,10 +1596,10 @@ fn outer_frame_can_be_left_off() {
     for line in ['┌', '┐', '└', '┘', '│', '├', '┤', '┬', '┴'] {
         assert!(!left_on_edges.contains(line), "{line} left on the edge");
     }
-    // Along the top and the bottom, not a dash: what is written there stays.
+    // Along the top and bottom, no dashes: the text there stays.
     assert!(!bare[0].contains('─') && !bare[height as usize - 1].contains('─'));
     assert!(bare[0].contains(TITLE) && bare[height as usize - 1].contains("F1"));
-    // The lines inside reach the side, the panels' divider as before.
+    // Inner lines reach the side, the panel divider as before.
     assert!(bare[3].starts_with('─') && bare[3].ends_with('─') && bare[3].contains('┬'));
     assert_eq!(bare[10].chars().filter(|&c| c == '│').count(), framed[10].chars().filter(|&c| c == '│').count() - 2);
 
@@ -1621,9 +1610,9 @@ fn outer_frame_can_be_left_off() {
     crate::display::apply(&app_state.options);
 }
 
-/// F11's Animation: a directory's rows coming up one after another, the
-/// cursor sliding to its row rather than jumping there, a popup wiping
-/// open, and what a copy made glowing - and none of it with it off.
+/// F11's Animation: a directory's rows appearing in turn, the cursor sliding to
+/// its row instead of jumping, popups wiping open, and a copy's new rows
+/// glowing - none of it with the option off.
 #[test]
 fn animation_moves_the_panels_and_opens_the_popups() {
     use crate::app::{BOOT, FLASH, Flash, SLIDE, WIPE};
@@ -1639,8 +1628,7 @@ fn animation_moves_the_panels_and_opens_the_popups() {
     app_state.open_dir(Side::Left, dir.clone(), None);
     app_state.open_dir(Side::Right, dir.clone(), None);
     let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
-    // The row of the left panel a name is on, and whether it is drawn as
-    // the cursor.
+    // The left panel row holding a name, and whether it is drawn as the cursor.
     let mut draw = |app_state: &mut AppState| {
         render_ui(&mut terminal, app_state);
         terminal.backend().buffer().clone()
@@ -1649,7 +1637,7 @@ fn animation_moves_the_panels_and_opens_the_popups() {
     let cursor_on = |buffer: &ratatui::buffer::Buffer, y: u16| buffer[(10, y)].bg == palette().selected_background;
     let wait = |length: std::time::Duration| std::thread::sleep(length + std::time::Duration::from_millis(30));
 
-    // Off: everything where it is, at once.
+    // Off: everything in place at once.
     let off = draw(&mut app_state);
     assert!(row_of(&off, "file09").is_some());
     assert!(!format!("{:?}", off.content()).contains('━'));
@@ -1662,7 +1650,7 @@ fn animation_moves_the_panels_and_opens_the_popups() {
     let (first, last) = (row_of(&up, "file00").unwrap(), row_of(&up, "file09").unwrap());
     assert!(cursor_on(&up, first - 1), "the cursor on .. to begin with");
 
-    // The cursor from .. to the last: on its way, then there.
+    // The cursor from .. to the last: sliding, then there.
     app_state.left.state.select(Some(10));
     let sliding = draw(&mut app_state);
     assert!(!cursor_on(&sliding, last), "not there at once");
@@ -1680,7 +1668,7 @@ fn animation_moves_the_panels_and_opens_the_popups() {
     assert!(!open.content().iter().any(|cell| cell.symbol() == "━"), "open, the beam gone");
     app_state.dialog = None;
 
-    // What a copy made glows a moment.
+    // A copy's new rows glow briefly.
     app_state.flash = Some(Flash {
         paths: std::collections::HashSet::from([dir.join("file03")]),
         started: std::time::Instant::now(),
@@ -1695,9 +1683,9 @@ fn animation_moves_the_panels_and_opens_the_popups() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F11's glow: the lines around the panel in use lit in the title's colour
-/// and the other panel's text dimmed - the side following Tab - and
-/// nothing of it with the option off, as it starts.
+/// F11's glow: the active panel's borders lit in the title colour and the other
+/// panel's text dimmed - following Tab - and none of it with the option off,
+/// the default.
 #[test]
 fn the_active_panel_glows_and_the_other_dims() {
     let dir = std::env::temp_dir().join(format!("fm84-glow-{}", std::process::id()));
@@ -1716,8 +1704,8 @@ fn the_active_panel_glows_and_the_other_dims() {
         render_ui(&mut terminal, app_state);
         terminal.backend().buffer().clone()
     };
-    // The left edge, the line between the panels and the right edge, on a
-    // row in the middle of them; and where each panel's alpha.txt is.
+    // The left edge, the panel divider and the right edge on a middle row; and
+    // where each panel's alpha.txt is.
     let (left_edge, middle, right_edge, row) = (0, 39, 79, 8);
     let alpha = |buffer: &ratatui::buffer::Buffer, from: u16| (from..from + 39).flat_map(|x| (4..12).map(move |y| (x, y))).find(|&(x, y)| buffer[(x, y)].symbol() == "a" && buffer[(x + 1, y)].symbol() == "l").unwrap();
 
@@ -1745,10 +1733,10 @@ fn the_active_panel_glows_and_the_other_dims() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F11's minimap: beside a viewer's, an editor's or a diff's text that runs
-/// past the view, two columns of half blocks, the rows on screen shaded,
-/// the matches of a search and the differences lit; a click on it moves the
-/// view there. None for a text that fits, and none with it off.
+/// F11's minimap: beside viewer, editor or diff text longer than the view, two
+/// columns of half blocks, the visible rows shaded, search matches and
+/// differences lit; a click moves the view there. None for fitting text, and
+/// none with the option off.
 #[test]
 fn the_minimap_draws_the_whole_text_beside_it() {
     use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -1773,7 +1761,7 @@ fn the_minimap_draws_the_whole_text_beside_it() {
         render_ui(&mut terminal, app_state);
         terminal.backend().buffer().clone()
     };
-    // The map's cells, by colour: what the top and bottom halves are.
+    // The map's cells by colour: their top and bottom halves.
     let halves = |buffer: &ratatui::buffer::Buffer, map: &crate::minimap::Minimap| -> Vec<ratatui::style::Color> { (0..map.area.height).flat_map(|y| [buffer[(map.area.x, map.area.y + y)].fg, buffer[(map.area.x, map.area.y + y)].bg]).collect() };
     let click = |app_state: &mut AppState, column: u16, row: u16| {
         crate::input::handle_mouse_for_tests(
@@ -1826,7 +1814,7 @@ fn the_minimap_draws_the_whole_text_beside_it() {
         assert!(map.rows(lit).contains(&180), "where the match is: {lit}");
         app_state.find_shown = false;
 
-        // A click on the map's bottom: the view to the end.
+        // A click at the map's bottom: the view goes to the end.
         click(&mut app_state, map.area.x, map.area.bottom() - 1);
         let offset = if edit { app_state.editor_mut().unwrap().scroll_offset } else { app_state.viewer_mut().unwrap().scroll_offset };
         assert!(offset > 150, "moved down to {offset} (edit: {edit})");
@@ -1835,24 +1823,24 @@ fn the_minimap_draws_the_whole_text_beside_it() {
         assert_eq!(offset, 0, "and back to the top (edit: {edit})");
     }
 
-    // Off, there is none, and the text has the room.
+    // Off: no map, and the text gets the room.
     app_state.options.minimap_width = 0;
     app_state.open_viewer(tall.clone()).unwrap();
     draw(&mut app_state);
     assert!(app_state.drawn.minimap.is_none());
 
-    // Four wide, against the border just the same, every column drawn.
+    // Four wide, against the border likewise, every column drawn.
     app_state.options.minimap_width = 4;
     let buffer = draw(&mut app_state);
     let map = app_state.drawn.minimap.expect("a map four wide");
     assert_eq!((map.area.width, map.area.right()), (4, width - 1));
     assert!((map.area.left()..map.area.right()).all(|x| buffer[(x, map.area.y)].symbol() == "▀"));
-    // The lines are short: only the first of the four columns has text.
+    // Short lines: only the first of the four columns has text.
     let lit = |x: u16| buffer[(x, map.area.y + 3)].fg;
     assert_ne!(lit(map.area.x), lit(map.area.x + 3), "the text in the first column, not the last");
     app_state.options.minimap_width = 2;
 
-    // The diff lights what differs.
+    // The diff lights its differences.
     app_state.screen = Screen::Panels;
     app_state.compare_files(tall.clone(), other.clone());
     assert!(matches!(app_state.screen, Screen::Diff(_)));
@@ -1865,9 +1853,9 @@ fn the_minimap_draws_the_whole_text_beside_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// F11 on a screen too short for all of it: from the last option, Up moves
-/// the cursor up through what is on show, the list staying where it is,
-/// and the list moves only once the cursor reaches the top of it.
+/// F11 on a screen too short for it: from the last option, Up moves the cursor
+/// through the visible rows while the list stays, and the list moves only once
+/// the cursor reaches its top.
 #[test]
 fn f11_scrolls_only_when_the_cursor_reaches_an_end() {
     let mut app_state = AppState::new();
@@ -1880,7 +1868,7 @@ fn f11_scrolls_only_when_the_cursor_reaches_an_end() {
         terminal.backend().buffer().clone()
     };
     let label_row = |buffer: &ratatui::buffer::Buffer, label: &str| (0..30).find(|&y| (0..100).map(|x| buffer[(x, y)].symbol()).collect::<String>().contains(label));
-    // The row the cursor's option is on, drawn as the cursor.
+    // The row of the cursor's option, drawn as the cursor.
     let cursor_row = |buffer: &ratatui::buffer::Buffer, app_state: &AppState| {
         let y = label_row(buffer, OPTION_ROWS[app_state.options_cursor].label()).unwrap();
         assert!((0..100).any(|x| buffer[(x, y)].bg == palette().selected_background), "drawn as the cursor");
@@ -1899,7 +1887,7 @@ fn f11_scrolls_only_when_the_cursor_reaches_an_end() {
     assert_eq!(cursor_row(&up, &app_state), bottom - 1, "the cursor moved up");
     assert_eq!(label_row(&up, last_label), Some(bottom), "the list stayed where it was");
 
-    // On up to the top of what shows, and one more: only then does it move.
+    // Up to the top of what shows, then one more: only then does it move.
     let room = app_state.drawn.options_room;
     for _ in 0..room {
         app_state.options_move(false);
@@ -1909,10 +1897,9 @@ fn f11_scrolls_only_when_the_cursor_reaches_an_end() {
     assert!(app_state.options_cursor < last - 1);
 }
 
-/// The glow dims the other panel whatever its files are coloured in: a
-/// colour named in the `colors` file, as `bright-red`, or numbered, cannot
-/// be mixed with the background as red, green and blue are, and is dimmed
-/// all the same.
+/// The glow dims the other panel whatever its file colours: a colour named or
+/// numbered in the `colors` file, like `bright-red`, cannot be mixed with the
+/// background as RGB can, and is dimmed anyway.
 #[test]
 fn the_glow_dims_files_in_named_colours_too() {
     let dir = std::env::temp_dir().join(format!("fm84-glow-named-{}", std::process::id()));
@@ -1947,9 +1934,8 @@ fn the_glow_dims_files_in_named_colours_too() {
     }
 }
 
-/// A row of keys too wide for its popup is broken between one key and the
-/// next, never inside one, each row as narrow as the popup; the keys all
-/// there, in their colours.
+/// A key row too wide for its popup breaks between keys, never inside one, each
+/// row within the popup; all keys present, in their colours.
 #[test]
 fn a_row_of_keys_breaks_between_keys() {
     let text = "A - Overwrite all    S - Skip all    B - Keep both all";
@@ -1959,13 +1945,13 @@ fn a_row_of_keys_breaks_between_keys() {
     assert!(rows.iter().all(|row| row.width() <= 34));
     assert!(rows.iter().all(|row| row.spans.first().is_some_and(|span| span.style == style_key())), "each row starts with a key");
     assert_eq!(wrap_line(key_hints(text), 80).len(), 1, "one row where it fits");
-    // A key and what it does wider than the row by itself has a row to itself.
+    // A key and action wider than a row alone gets its own row.
     assert_eq!(wrap_line(key_hints("Esc - Close    Enter - Something far too long to fit"), 20).len(), 2);
 }
 
-/// On an 80-column terminal, a popup's keys reach the bottom of it whole,
-/// on as many rows as they need: Alt+J's and the bookmarks', whose lists
-/// leave the room, and F11's - on the Theme row too, with a key more.
+/// On an 80-column terminal, a popup's keys reach its bottom whole, on as many
+/// rows as needed: Alt+J's and the bookmarks', whose lists leave room, and
+/// F11's - on the Theme row too, with an extra key.
 #[test]
 fn every_key_a_popup_has_shows_on_a_narrow_terminal() {
     let mut app_state = AppState::new();
@@ -2002,9 +1988,9 @@ fn every_key_a_popup_has_shows_on_a_narrow_terminal() {
     }
 }
 
-/// F1 at 80 columns, in every language: its longest line, wider than the
-/// popup there, is broken onto more rows rather than cut off at the right -
-/// every word of it on screen, the rows inside the popup.
+/// F1 at 80 columns, in every language: its longest line, wider than the popup
+/// there, wraps instead of being cut off - every word on screen, every row
+/// inside the popup.
 #[test]
 fn f1_breaks_a_line_too_wide_for_it() {
     let mut cut = Vec::new();
@@ -2021,7 +2007,7 @@ fn f1_breaks_a_line_too_wide_for_it() {
             .map(|(text, _)| text.trim().to_string())
             .max_by_key(|text| text.chars().count())
             .unwrap();
-        // Tall enough for all of it, wrapped or not.
+        // Tall enough for everything, wrapped or not.
         let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(80, 300)).unwrap();
         render_ui(&mut terminal, &mut app_state);
         let buffer = terminal.backend().buffer();
@@ -2034,11 +2020,11 @@ fn f1_breaks_a_line_too_wide_for_it() {
     assert!(cut.is_empty(), "cut off: {cut:#?}");
 }
 
-/// F11's git gutter, on to begin with: in the editor and the viewer, a bar in
-/// the gutter beside each line changed or added against HEAD; Alt+] and
-/// Alt+[ - Alt+Down and Alt+Up too - from one change to the next; who last
-/// changed the cursor's line in the status bar, or that it is not committed
-/// yet; an edit marked as it is made; and nothing with the option off.
+/// F11's git gutter, on by default: in the editor and viewer, a gutter bar
+/// beside each line changed or added against HEAD; Alt+] and Alt+[ (also
+/// Alt+Down and Alt+Up) between changes; the cursor line's last author in the
+/// status bar, or that it is uncommitted; an edit marked as it is made; and
+/// nothing with the option off.
 #[test]
 fn the_git_gutter_marks_what_changed_against_head() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -2068,7 +2054,7 @@ fn the_git_gutter_marks_what_changed_against_head() {
     assert!(app_state.options.git_gutter, "on to begin with");
     crate::display::apply(&app_state.options);
     let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
-    // HEAD's version comes on a thread: drawn again until the marks are there.
+    // HEAD's version arrives on a thread: redrawn until the marks appear.
     let mut settle = |app_state: &mut AppState| {
         let started = std::time::Instant::now();
         loop {
@@ -2081,10 +2067,10 @@ fn the_git_gutter_marks_what_changed_against_head() {
         }
         terminal.backend().buffer().clone()
     };
-    // The gutter's last column on the rows of a line's number, by line.
+    // The gutter's last column on each line number's row, by line.
     let marks_shown = |buffer: &ratatui::buffer::Buffer| -> Vec<(String, String)> {
-        // The number's cell, inside the frame and before the text: the mark
-        // is in the cell after it.
+        // The number's cell, inside the frame and before the text: the mark is
+        // in the next cell.
         let cell_of = |number: &str| (2..24).flat_map(|y| (1..7).map(move |x| (x, y))).find(|&(x, y)| buffer[(x, y)].symbol() == number);
         (1..=5)
             .map(|line| {
@@ -2123,7 +2109,7 @@ fn the_git_gutter_marks_what_changed_against_head() {
             (on_change, on_kept)
         },
         {
-            // An edit to the first line: marked as soon as it is made.
+            // An edit to the first line: marked as soon as made.
             app_state.editor_mut().unwrap().cursor_line = 0;
             app_state.editor_mut().unwrap().cursor_col = 0;
             app_state.editor_insert_char('X');
@@ -2151,11 +2137,10 @@ fn the_git_gutter_marks_what_changed_against_head() {
     assert!(off, "nothing with the option off");
 }
 
-/// Alt+Q's popup: the code drawn module for module as the address encodes
-/// it, black on white with its margin, in half blocks - on an 80 by 24
-/// terminal too - the address and how it is going under it; the download
-/// said to be done; Esc stopping the server. A terminal too small for the
-/// code shows the address to type in.
+/// Alt+Q's popup: the QR code drawn module by module as the address encodes,
+/// black on white with its margin, in half blocks - on an 80x24 terminal too -
+/// with the address and status below; the download reported done; Esc stopping
+/// the server. A terminal too small for the code shows the address to type.
 #[test]
 fn the_share_popup_draws_the_code_of_its_address() {
     use std::io::{Read, Write};
@@ -2176,7 +2161,7 @@ fn the_share_popup_draws_the_code_of_its_address() {
     render_ui(&mut terminal, &mut app_state);
     let buffer = terminal.backend().buffer().clone();
     let text: String = (0..24).map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>()).collect::<Vec<_>>().join("\n");
-    // The code's top left: the first cell of black on white, white above it.
+    // The code's top left: the first black-on-white cell, white above it.
     let black = ratatui::style::Color::Rgb(0, 0, 0);
     let side = code.0 + 4;
     let (x0, y0) = (0..24u16)
@@ -2204,7 +2189,7 @@ fn the_share_popup_draws_the_code_of_its_address() {
     assert!(text.contains("Waiting for the download"), "{text}");
     assert!(text.contains("Esc - Stop sharing") && text.contains("Tab - Another address"), "{text}");
 
-    // Tab: the other address, and its code; Shift+Tab back.
+    // Tab: the other address and its code; Shift+Tab back.
     let key = |app_state: &mut AppState, code: crossterm::event::KeyCode| {
         crate::input::handle_key_for_tests(app_state, crossterm::event::KeyEvent::new(code, crossterm::event::KeyModifiers::NONE));
     };
@@ -2219,14 +2204,14 @@ fn the_share_popup_draws_the_code_of_its_address() {
     let Some(Dialog::Share(view)) = &app_state.dialog else { panic!("still open") };
     assert_eq!(view.url(), url, "and back");
 
-    // The phone downloads it: said to be done.
+    // The phone downloads it: reported done.
     let rest = url.strip_prefix("http://").unwrap();
     let (host, token) = rest.split_at(rest.find('/').unwrap());
     let mut stream = std::net::TcpStream::connect(host).unwrap();
     stream.write_all(format!("GET {token} HTTP/1.1\r\n\r\n").as_bytes()).unwrap();
     let mut got = Vec::new();
     stream.read_to_end(&mut got).unwrap();
-    // Read to its end and let go of, as a browser does.
+    // Read to the end and closed, as a browser does.
     drop(stream);
     assert!(got.ends_with(b"for the phone"));
     let started = std::time::Instant::now();
@@ -2244,15 +2229,15 @@ fn the_share_popup_draws_the_code_of_its_address() {
     let shown_small: String = (0..16).map(|y| (0..70).map(|x| small.backend().buffer()[(x, y)].symbol()).collect::<String>()).collect::<Vec<_>>().join("\n");
     assert!(shown_small.contains("Too small for the code") && shown_small.contains(&url), "{shown_small}");
 
-    // Esc: the popup goes, and so does the server.
+    // Esc: the popup closes, and the server stops.
     crate::input::handle_key_for_tests(&mut app_state, crossterm::event::KeyEvent::new(crossterm::event::KeyCode::Esc, crossterm::event::KeyModifiers::NONE));
     assert!(app_state.dialog.is_none());
     std::fs::remove_file(&path).unwrap();
 }
 
-/// Alt+Shift+Q's popup: the code of the address, what it is for and the
-/// directory, waiting for files; a file sent as the phone's page sends one
-/// counted in, there in the directory; put away, Ctrl+Z takes it back.
+/// Alt+Shift+Q's popup: the address's code, its purpose and the directory,
+/// waiting for files; a file uploaded as the page does is counted, and lands in
+/// the directory; after closing, Ctrl+Z undoes it.
 #[test]
 fn the_receive_popup_takes_a_file_and_ctrl_z_takes_it_back() {
     use std::io::{Read, Write};
@@ -2280,7 +2265,7 @@ fn the_receive_popup_takes_a_file_and_ctrl_z_takes_it_back() {
     assert!(waiting.contains(&url) && waiting.contains("Waiting for files") && waiting.contains("Esc - Stop receiving"), "{waiting}");
     assert!(waiting.matches('▀').count() > 300, "the code drawn");
 
-    // Sent as the page sends it.
+    // Uploaded as the page does.
     let rest = url.strip_prefix("http://").unwrap();
     let (host, token) = rest.split_at(rest.find('/').unwrap());
     let mut stream = std::net::TcpStream::connect(host).unwrap();
@@ -2297,7 +2282,7 @@ fn the_receive_popup_takes_a_file_and_ctrl_z_takes_it_back() {
     assert!(received.contains("Files received: 1 (5 B)"), "{received}");
     assert_eq!(std::fs::read(dir.join("photo.jpg")).unwrap(), b"hello");
 
-    // Put away, and Ctrl+Z: gone, as a copy undone is.
+    // Closed, then Ctrl+Z: gone, like an undone copy.
     crate::input::handle_key_for_tests(&mut app_state, crossterm::event::KeyEvent::new(crossterm::event::KeyCode::Esc, crossterm::event::KeyModifiers::NONE));
     assert!(app_state.dialog.is_none());
     app_state.undo_last();
@@ -2311,9 +2296,9 @@ fn the_receive_popup_takes_a_file_and_ctrl_z_takes_it_back() {
     assert!(gone, "taken back by Ctrl+Z");
 }
 
-/// Alt+W's "Remote" beside the clock: drawn where the mouse is told it is,
-/// with the clock on or off and the frame or not, and a click on it shows
-/// the remote's code as Alt+W does - one on the clock beside it does not.
+/// Alt+W's "Remote" beside the clock: drawn where the mouse expects it, with
+/// the clock and frame on or off, and a click on it shows the remote's code
+/// like Alt+W - a click on the clock beside it does not.
 #[test]
 fn a_click_on_the_remote_mark_shows_its_code() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -2367,8 +2352,8 @@ fn a_click_on_the_remote_mark_shows_its_code() {
     crate::display::apply(&app_state.options);
 }
 
-/// F11's drive light: a dot beside the clock in the border's colour while
-/// nothing runs, and nowhere with the option off, as it starts.
+/// F11's drive light: a dot beside the clock in the border colour while idle,
+/// and absent with the option off, the default.
 #[test]
 fn the_drive_light_sits_beside_the_clock() {
     let mut app_state = AppState::new();
@@ -2394,8 +2379,8 @@ fn the_drive_light_sits_beside_the_clock() {
     assert_eq!(super::panels::drive_led_span(crate::app::DriveLed::Waiting).style.fg, Some(crate::display::drive_led_colors().1));
 }
 
-/// Alt+L's dialog: what is locked, where it goes, and the password as
-/// dots - never as typed. Opening a lock has no Again.
+/// Alt+L's dialog: what is locked, the destination, and the password as dots -
+/// never as typed. Unlocking has no Again.
 #[test]
 fn the_lock_dialog_hides_the_password() {
     let mut app_state = AppState::new();
@@ -2439,13 +2424,13 @@ fn the_lock_dialog_hides_the_password() {
     assert!(!shown.contains("hunter2"));
     assert!(!shown.contains("Wrong password"));
 
-    // Opened again on what the last password did not open, it says so.
+    // Reopened after a wrong password, it says so.
     app_state.dialog = Some(Dialog::Lock(Box::new(crate::app::LockForm { wrong: true, ..form(true, &password) })));
     assert!(screen(&mut app_state).contains("Wrong password"));
 }
 
-/// The command palette: the field, the commands as F1 says them with their
-/// keys in F1's key colour, and the one chosen lit.
+/// The command palette: the field, the commands as F1 words them with keys in
+/// F1's key colour, and the chosen one lit.
 #[test]
 fn the_palette_shows_commands_with_their_keys() {
     let mut app_state = AppState::new();
@@ -2464,8 +2449,8 @@ fn the_palette_shows_commands_with_their_keys() {
     assert_eq!(buffer[(x, y as u16)].bg, crate::display::palette().selected_background, "the first chosen");
 }
 
-/// The POST screen covers the panels: the BIOS named top left, the logo
-/// top right, and how to skip it at the bottom.
+/// The POST screen covers the panels: the BIOS name top left, the logo top
+/// right, and how to skip at the bottom.
 #[test]
 fn the_post_screen_covers_the_panels() {
     let mut app_state = AppState::new();

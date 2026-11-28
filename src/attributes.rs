@@ -1,34 +1,31 @@
-//! Alt+A: change what is selected - its permissions, owner and group, and
-//! when it was last modified. Read from what is typed into the dialog, and
-//! applied one entry at a time.
+//! Alt+A: change the selection's permissions, owner, group and modified time.
+//! Parsed from the dialog, applied one entry at a time.
 
 use std::fs;
 use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
-/// How the permission bits change: to a mode written in octal, or by
-/// clauses as chmod takes them, which suit several entries whose modes differ.
+/// How permission bits change: to an octal mode, or by chmod-style clauses,
+/// which suit entries with differing modes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModeChange {
     Absolute(u32),
     Symbolic(Vec<Clause>),
 }
 
-/// One clause of a symbolic mode: who, and what is done for them - `go-w`,
-/// `u+x`, `a=rX`.
+/// One symbolic clause: who, and what is done for them - `go-w`, `u+x`, `a=rX`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Clause {
-    /// The bits of the classes named, `0o700` for u and so on.
+    /// The bits of the named classes, `0o700` for u and so on.
     who: u32,
-    /// Each `+`, `-` or `=` and the letters after it.
+    /// Each `+`, `-` or `=` with its letters.
     actions: Vec<(char, String)>,
 }
 
 impl ModeChange {
-    /// `755`, `0644` or `4755`; or `u+x,go-w`, `a=rX`, `+t`. With no class
-    /// named, a clause is for everyone - the umask has no say, as it does
-    /// for chmod.
+    /// `755`, `0644` or `4755`; or `u+x,go-w`, `a=rX`, `+t`. A clause naming no
+    /// class applies to everyone - the umask has no say, unlike for chmod.
     pub fn parse(text: &str) -> Result<Self, String> {
         let text = text.trim();
         if !text.is_empty() && text.chars().all(|c| c.is_digit(8)) {
@@ -78,7 +75,7 @@ impl ModeChange {
         Ok(ModeChange::Symbolic(clauses))
     }
 
-    /// The mode an entry with `mode` ends up with. `X` is execute for a
+    /// The resulting mode for an entry with `mode`. `X` is execute for a
     /// directory, or for a file someone may already execute.
     pub fn apply(&self, mode: u32, is_dir: bool) -> u32 {
         let clauses = match self {
@@ -104,10 +101,10 @@ impl ModeChange {
                 match op {
                     '+' => mode |= bits,
                     '-' => mode &= !bits,
-                    // `=` clears what the classes named had before it sets,
-                    // as GNU chmod does: setuid and setgid with them, and the
-                    // sticky bit with the others'. A directory keeps its
-                    // setuid and setgid unless they are named.
+                    // `=` clears the named classes' bits before setting, as GNU
+                    // chmod does: setuid and setgid with theirs, the sticky bit
+                    // with the others'. A directory keeps setuid and setgid
+                    // unless named.
                     _ => mode = (mode & !(clause.who & if is_dir { 0o1777 } else { 0o7777 })) | bits,
                 }
             }
@@ -116,24 +113,25 @@ impl ModeChange {
     }
 }
 
-/// A modified time as the dialog writes it, in local time: `2026-10-23
-/// 14:02:11`, the seconds optional.
+/// A modified time as the dialog writes it, local time: `2026-10-23 14:02:11`,
+/// seconds optional.
 pub fn parse_time(text: &str) -> Result<SystemTime, String> {
     use chrono::{Local, NaiveDateTime, TimeZone};
     let text = text.trim();
     let naive = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S")
         .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M"))
         .map_err(|_| t!("Not a time: {text} - 2026-10-23 14:02:11", text))?;
-    // A time a clock change skips is not one; one it repeats is the first.
+    // A time skipped by a clock change does not exist; a repeated one is the
+    // first.
     Local.from_local_datetime(&naive).earliest().map(SystemTime::from).ok_or_else(|| t!("Not a time here: {text}", text))
 }
 
 pub fn format_time(time: SystemTime) -> String {
-    // One no calendar holds is left empty, which leaves the time as it is.
+    // One beyond the calendar is left empty, leaving the time unchanged.
     crate::utils::local_time(time).map(|local| local.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default()
 }
 
-/// What the dialog changes. None leaves that alone.
+/// What the dialog changes. None leaves it alone.
 #[derive(Default)]
 pub struct Change {
     pub mode: Option<ModeChange>,
@@ -147,9 +145,9 @@ impl Change {
         self.mode.is_none() && self.owner.is_none() && self.group.is_none() && self.modified.is_none()
     }
 
-    /// Make the change to one entry, following a link as chmod and chown
-    /// do. Owner and group go first: a chown clears setuid and setgid, which
-    /// the mode can then put back.
+    /// Apply the change to one entry, following links as chmod and chown do.
+    /// Owner and group first: chown clears setuid and setgid, which the mode
+    /// can then restore.
     pub fn apply(&self, path: &Path, is_dir: bool) -> io::Result<()> {
         #[cfg(unix)]
         {
@@ -171,15 +169,15 @@ impl Change {
     }
 }
 
-/// Set `path`'s modified time, following a link, its access time left as it
-/// is. Setting a time needs only to own the entry. On Unix it is set by name,
-/// never opened - opening one its owner may not read is refused, and opening
-/// a named pipe waits for a writer, for ever if none comes.
+/// Set `path`'s modified time, following links, leaving the access time. Only
+/// ownership is needed. On Unix it is set by name, never opened - opening an
+/// unreadable file is refused, and opening a named pipe waits for a writer,
+/// maybe forever.
 #[cfg(unix)]
 fn set_modified(path: &Path, modified: SystemTime) -> io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let name = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-    // Before 1970 the seconds go below none, and the nanoseconds stay above.
+    // Before 1970 the seconds go negative, and the nanoseconds stay positive.
     let (seconds, nanoseconds) = match modified.duration_since(SystemTime::UNIX_EPOCH) {
         Ok(since) => (since.as_secs() as i64, since.subsec_nanos() as i64),
         Err(before) => {
@@ -195,7 +193,7 @@ fn set_modified(path: &Path, modified: SystemTime) -> io::Result<()> {
             tv_nsec: nanoseconds as _,
         },
     ];
-    // SAFETY: a name ended by its nul, and the two times utimensat reads.
+    // SAFETY: a NUL-terminated name, and the two times utimensat reads.
     if unsafe { libc::utimensat(libc::AT_FDCWD, name.as_ptr(), times.as_ptr(), 0) } == 0 {
         Ok(())
     } else {
@@ -203,9 +201,9 @@ fn set_modified(path: &Path, modified: SystemTime) -> io::Result<()> {
     }
 }
 
-/// On Windows, opened asking only to write its attributes, which is what a
-/// time is - opened to read, the system refuses the time - and with backup
-/// semantics, without which a directory cannot be opened at all.
+/// On Windows, opened for attribute writing only, which a time is - opened for
+/// reading, the time is refused - and with backup semantics, without which a
+/// directory cannot be opened.
 #[cfg(windows)]
 fn set_modified(path: &Path, modified: SystemTime) -> io::Result<()> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -249,10 +247,10 @@ mod tests {
         assert_eq!(apply("u-x+w", 0o544, false), 0o644);
     }
 
-    /// `=` as GNU chmod has it, each checked against it from mode 7755: the
-    /// sticky bit goes with the others' class, so `a=` and `o=` clear it;
-    /// and a directory keeps its setuid and setgid bits unless they are
-    /// named, as they decide who owns what is made in it.
+    /// `=` as in GNU chmod, each checked from mode 7755: the sticky bit belongs
+    /// to the others' class, so `a=` and `o=` clear it; and a directory keeps
+    /// setuid and setgid unless named, since they decide who owns what is made
+    /// in it.
     #[test]
     fn equals_clears_as_chmod_does() {
         for (text, file, dir) in [
@@ -331,9 +329,9 @@ mod time_tests {
     use super::*;
     use std::time::Duration;
 
-    /// A modified time is set on what can be neither read nor opened without
-    /// waiting: a file its owner may not read, as `touch` sets it, and a named
-    /// pipe, which opening to read would wait on for a writer for ever.
+    /// A modified time is set on what cannot be read or opened without waiting:
+    /// an unreadable file, as `touch` does, and a named pipe, which opening for
+    /// reading would block on forever.
     #[test]
     fn a_time_is_set_without_opening_what_it_is_set_on() {
         use std::os::unix::fs::PermissionsExt;
@@ -365,7 +363,7 @@ mod time_tests {
             let _ = sent.send(change.apply(&path, false).map_err(|e| e.to_string()));
         });
         let result = got.recv_timeout(Duration::from_secs(3));
-        // Let a thread still waiting on the pipe go, before anything fails.
+        // Release any thread still blocked on the pipe, before anything fails.
         if result.is_err() {
             let _ = fs::OpenOptions::new().write(true).open(&pipe);
         }

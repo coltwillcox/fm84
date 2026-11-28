@@ -1,7 +1,7 @@
 use super::*;
 use crate::archive::fixtures::scratch;
 
-/// Takes everything, stops nothing.
+/// Accepts everything, stops nothing.
 struct Quiet;
 
 impl Progress for Quiet {
@@ -10,7 +10,7 @@ impl Progress for Quiet {
     }
 }
 
-/// The checksums the standards give for "abc".
+/// The standard checksums for "abc".
 #[test]
 fn each_algorithm_gives_the_standard_checksum() {
     let dir = scratch("checksum-abc");
@@ -23,8 +23,8 @@ fn each_algorithm_gives_the_standard_checksum() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What sha256sum writes, read back as it was written - a name with a
-/// newline or a backslash in it escaped, and unescaped again.
+/// sha256sum's output reads back as written - a name with a newline or
+/// backslash escaped and unescaped again.
 #[test]
 fn a_line_written_reads_back() {
     let hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -47,8 +47,8 @@ fn a_line_written_reads_back() {
     }
 }
 
-/// Both ways checksum files are written, binary marks, upper-case digits,
-/// CRLF, comments, and lines that are none of these.
+/// Both checksum file styles, binary marks, upper-case digits, CRLF, comments,
+/// and lines that are none of these.
 #[test]
 fn checksum_files_are_read_in_either_style() {
     let text = b"# made by hand\r\n\
@@ -64,8 +64,8 @@ not a checksum line\n\
     assert_eq!(not_understood, 2);
 }
 
-/// The files in what is chosen, a directory's in order and all the way
-/// down, named from where they were chosen.
+/// The files in the selection, a directory's recursively and in order, named
+/// relative to where they were chosen.
 #[test]
 fn targets_walk_directories_and_name_from_the_panel() {
     let dir = scratch("checksum-targets");
@@ -80,8 +80,8 @@ fn targets_walk_directories_and_name_from_the_panel() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A checksum file written for files checks out against them; one changed
-/// since fails, one gone is missing - and the worst comes first.
+/// A checksum file passes for its files; a changed one fails, a deleted one is
+/// missing - and the worst comes first.
 #[test]
 fn a_checksum_file_written_checks_out() {
     let dir = scratch("checksum-check");
@@ -110,8 +110,8 @@ fn a_checksum_file_written_checks_out() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// One file's checksum is written under its own name, and copied alone -
-/// whichever algorithm is shown, each from the same reading of the file.
+/// One file's checksum is saved under its own name and copied alone - whichever
+/// algorithm is shown, all from one read of the file.
 #[test]
 fn a_single_file_gets_a_file_of_its_own() {
     let mut report = Report::Computed {
@@ -129,9 +129,9 @@ fn a_single_file_gets_a_file_of_its_own() {
     assert!(is_sums_file(&file) && is_sums_file(Path::new("SHA256SUMS")) && !is_sums_file(Path::new("big.iso")));
 }
 
-/// A carriage return in a name is escaped as coreutils escapes it, `\r`, and
-/// read back so: a sha256sum file naming one is understood, and one written
-/// here keeps a name that ends in one rather than losing it to the line end.
+/// A carriage return in a name is escaped as coreutils does, `\r`, and read
+/// back so: a sha256sum file naming one is understood, and one written here
+/// keeps a name ending in one instead of losing it to the line end.
 #[cfg(unix)]
 #[test]
 fn a_carriage_return_in_a_name_is_escaped() {
@@ -148,8 +148,8 @@ fn a_carriage_return_in_a_name_is_escaped() {
     assert_eq!(found[0].name, name);
 }
 
-/// The BSD form, as `sha256sum --tag` writes it, marks an escaped name with
-/// a backslash in front as the other form does: `\SHA256 (c\nd) = hex`.
+/// The BSD form, as `sha256sum --tag` writes it, marks an escaped name with a
+/// leading backslash like the other form: `\SHA256 (c\nd) = hex`.
 #[cfg(unix)]
 #[test]
 fn an_escaped_name_in_the_bsd_form_is_read() {
@@ -158,12 +158,12 @@ fn an_escaped_name_in_the_bsd_form_is_read() {
     let (found, not_understood) = parse_sums(format!("\\SHA256 (c\\nd) = {hex}\n\\SHA256 (e\\\\f) = {hex}\nSHA256 (plain\\name) = {hex}\n").as_bytes());
     assert_eq!(not_understood, 0);
     let names: Vec<&[u8]> = found.iter().map(|expected| expected.name.as_os_str().as_bytes()).collect();
-    // Unmarked, a backslash is only a backslash.
+    // Unmarked, a backslash is just a backslash.
     assert_eq!(names, [b"c\nd".as_slice(), b"e\\f", b"plain\\name"]);
 }
 
-/// A checksum file saved with a byte order mark in front - as Windows
-/// editors save one - has its first line read as any other.
+/// A checksum file with a leading byte order mark, as Windows editors save
+/// it, has its first line read normally.
 #[test]
 fn a_byte_order_mark_is_passed_over() {
     let hex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -172,8 +172,7 @@ fn a_byte_order_mark_is_passed_over() {
     assert_eq!(found.iter().map(|expected| expected.name.clone()).collect::<Vec<_>>(), [PathBuf::from("first.txt"), PathBuf::from("second.txt")]);
 }
 
-/// One file's checksum file is named after the file itself, its bytes as
-/// they are - a name that is not UTF-8 included.
+/// One file's checksum file keeps the file's name bytes, even non-UTF-8.
 #[cfg(unix)]
 #[test]
 fn a_single_files_sums_are_named_with_its_own_bytes() {

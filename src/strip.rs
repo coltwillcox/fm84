@@ -1,14 +1,14 @@
-//! A row of things to click along the top - the drives, and the tabs under
-//! them - and which of them show when they do not all fit.
+//! A clickable row along the top - the drives, and the tabs below them - and
+//! which items show when they do not all fit.
 
 use ratatui::layout::Rect;
 
-/// The columns an arrow takes at either end of a strip that does not fit,
-/// there or not, so the items stay put as the arrows come and go.
+/// The columns an arrow takes at each end of an overflowing strip, shown or
+/// not, so items stay put as arrows come and go.
 pub const ARROW: usize = 2;
 
-/// One strip as last drawn. When its items do not all fit, it shows a window
-/// onto them, with an arrow at either end that has more beyond it.
+/// One strip as last drawn. When its items do not fit, it shows a window onto
+/// them, with an arrow at each end that has more beyond.
 #[derive(Default, Clone)]
 pub struct Strip {
     pub area: Rect,
@@ -16,25 +16,24 @@ pub struct Strip {
     pub first: usize,
     /// How many are shown, from `first`.
     pub visible: usize,
-    /// The item the window last moved to show. When the one that matters -
-    /// a panel's own drive or tab, or the candidate while choosing a drive -
-    /// is a different one, the window follows it there; otherwise it stays
-    /// where the arrows put it, so scrolling to look is not undone on the
-    /// next frame.
+    /// The item the window last moved to show. When the one that matters - the
+    /// panel's own drive or tab, or the candidate while choosing a drive -
+    /// changes, the window follows; otherwise it stays where the arrows put it,
+    /// so scrolling to look is not undone next frame.
     pub followed: Option<usize>,
-    /// Where each thing on the strip is drawn, as its start and width in
-    /// columns from `area.x`.
+    /// Where each strip element is drawn, as start and width in columns from
+    /// `area.x`.
     pub slots: Vec<(u16, u16)>,
     /// What a click on each of `slots` does.
     pub hits: Vec<StripHit>,
-    /// Each item's width as of the last placing - what the arrows need, with
-    /// `room`, to work out a page.
+    /// Each item's width at the last placing - what the arrows need, with
+    /// `room`, to compute a page.
     widths: Vec<usize>,
-    /// The room there was for the items at the last placing.
+    /// The room for items at the last placing.
     room: usize,
 }
 
-/// What a click on a strip lands on.
+/// What a click on a strip hits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StripHit {
     Item(usize),
@@ -43,14 +42,14 @@ pub enum StripHit {
 }
 
 impl Strip {
-    /// Whether every item fits as it is. Strictly less, for the space the
-    /// strip opens with.
+    /// Whether every item fits as is. Strictly less, for the strip's leading
+    /// space.
     pub fn fits(widths: &[usize], room: usize) -> bool {
         widths.iter().sum::<usize>() < room
     }
 
-    /// Settle which items to show, each `widths` wide, in `room` columns,
-    /// keeping `focus` in view when it has moved since last time.
+    /// Decide which items show, each `widths` wide, in `room` columns, keeping
+    /// `focus` in view when it has moved.
     pub fn place(&mut self, widths: Vec<usize>, room: usize, focus: Option<usize>) {
         self.widths = widths;
         self.room = room;
@@ -74,16 +73,16 @@ impl Strip {
             }
             self.followed = Some(focus);
         }
-        // No empty space at the end while there is more before: items going
-        // away, or a page forward, can leave the window running past them.
+        // No empty space at the end while more lies before: removed items or a
+        // page forward can leave the window past them.
         while self.first > 0 && self.width(self.first - 1..count) <= self.space() {
             self.first -= 1;
         }
         self.visible = self.fitting_from(self.first);
     }
 
-    /// A page along, from the arrows or the wheel. What shows is settled on
-    /// the next placing, which also pulls a page past the end back.
+    /// Scroll a page, from the arrows or the wheel. The next placing settles
+    /// what shows, and pulls a page past the end back.
     pub fn scroll(&mut self, forward: bool) {
         let count = self.widths.len();
         if Self::fits(&self.widths, self.room) {
@@ -94,7 +93,7 @@ impl Strip {
                 self.first += self.visible;
             }
         } else {
-            // Back as far as a page takes, ending just before the first shown.
+            // Back by up to a page, ending just before the first shown.
             let mut first = self.first;
             while first > 0 && self.width(first - 1..self.first) <= self.space() {
                 first -= 1;
@@ -113,8 +112,8 @@ impl Strip {
         self.widths[range].iter().sum()
     }
 
-    /// How many fit from `first` on. At least one, cut short if it must be,
-    /// so a strip too narrow for any still shows something to click.
+    /// How many fit from `first`. At least one, cut short if needed, so a strip
+    /// too narrow for any still shows something to click.
     fn fitting_from(&self, first: usize) -> usize {
         let mut used = 0;
         let fitting = self.widths[first..]
@@ -142,17 +141,17 @@ mod tests {
         let (widths, room) = crowded();
         let mut strip = Strip::default();
 
-        // The panel's own, the ninth, is brought in.
+        // The panel's own, the ninth, is brought into view.
         strip.place(widths.clone(), room, Some(8));
         assert_eq!((strip.first, strip.visible), (5, 4));
 
-        // Scrolled back to look, it stays there while the focus does not move.
+        // Scrolled back to look, it stays while the focus does not move.
         strip.scroll(false);
         assert_eq!(strip.first, 1);
         strip.place(widths.clone(), room, Some(8));
         assert_eq!(strip.first, 1);
 
-        // The focus moving - a candidate while choosing - brings it back.
+        // A moving focus - a candidate while choosing - brings it back.
         strip.place(widths.clone(), room, Some(10));
         assert_eq!(strip.first, 7);
         strip.place(widths.clone(), room, Some(2));
@@ -170,7 +169,7 @@ mod tests {
         strip.scroll(true);
         strip.scroll(true);
         strip.place(widths.clone(), room, Some(0));
-        // The last page is a full one, not the last item alone.
+        // The last page is full, not just the last item.
         assert_eq!((strip.first, strip.visible), (8, 4));
 
         strip.scroll(false);
@@ -189,7 +188,7 @@ mod tests {
         strip.place(widths.clone(), room, Some(0));
         assert_eq!((strip.first, strip.visible), (0, 2));
 
-        // The wide fifth is brought in, and as many after it as fit.
+        // The wide fifth is brought in, with as many after it as fit.
         strip.place(widths.clone(), room, Some(4));
         assert_eq!((strip.first, strip.visible), (4, 2));
         strip.scroll(false);
@@ -203,10 +202,10 @@ mod tests {
         strip.place(widths, room, Some(11));
         assert_eq!(strip.first, 8);
 
-        // Fewer of them pulls the window back within the end.
+        // Fewer items pull the window back within the end.
         strip.place(vec![5; 6], room, Some(2));
         assert_eq!(strip.first, 2);
-        // And with room for all, all show.
+        // With room for all, all show.
         strip.place(vec![5; 3], room, Some(0));
         assert_eq!((strip.first, strip.visible), (0, 3));
     }

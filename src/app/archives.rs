@@ -2,20 +2,20 @@
 
 use super::*;
 
-/// What is said of anything that would write into an archive.
+/// The message for anything that would write into an archive.
 pub fn read_only() -> &'static str {
     t!("Archives are read-only")
 }
 
 impl AppState {
-    /// The archive a panel's directory runs through, as its listing found it.
+    /// The archive a panel's directory goes through, as its listing found it.
     pub fn panel_archive(&self, side: Side) -> Option<&PathBuf> {
         self.panel(side).archive.as_ref()
     }
 
-    /// The directory on the disk a panel is in: the one it shows, or for a
-    /// panel inside an archive, the one the archive is in - for what needs a
-    /// real directory, such as a terminal, git, or a shell's cd.
+    /// A panel's real directory on disk: the one shown, or in an archive, the
+    /// archive's - for what needs a real directory, like a terminal, git or a
+    /// shell's cd.
     pub fn panel_real_dir(&self, side: Side) -> PathBuf {
         match self.panel_archive(side) {
             Some(archive) => archive.parent().map_or_else(|| archive.clone(), Path::to_path_buf),
@@ -23,13 +23,13 @@ impl AppState {
         }
     }
 
-    /// Ask for `archive`'s password, and do `then` once it is given.
+    /// Ask for `archive`'s password, then run `then`.
     pub fn ask_password(&mut self, archive: PathBuf, wrong: bool, then: Box<dyn FnOnce(&mut AppState)>) {
         self.dialog = Some(Dialog::Password(Box::new(PasswordAsk { archive, input: TextInput::new(), wrong, then })));
     }
 
-    /// Enter on the password: kept for the archive while fm84 runs, and
-    /// what was waiting on it done.
+    /// Enter on the password: keep it for the archive while fm84 runs, and run
+    /// what was waiting.
     pub fn confirm_password(&mut self) {
         let Some(Dialog::Password(ask)) = self.dialog.take() else {
             return;
@@ -42,9 +42,8 @@ impl AppState {
         (ask.then)(self);
     }
 
-    /// The archive the panel is in, for what would write into it: Err, said
-    /// why, for one that cannot be written - a git commit, a `.tar.zst`.
-    /// Ok(None) on the disk.
+    /// The panel's archive, for writing into: Err, with the reason shown, if it
+    /// cannot be written - a git commit, a `.tar.zst`. Ok(None) on disk.
     pub fn archive_to_write(&mut self, side: Side) -> Result<Option<PathBuf>, ()> {
         let Some(archive) = self.panel_archive(side).cloned() else {
             return Ok(None);
@@ -58,8 +57,8 @@ impl AppState {
         }
     }
 
-    /// Refuse, with a word, what would write into the archive the panel is
-    /// in. True when it did.
+    /// Refuse, with a message, what would write into the panel's archive. True
+    /// if it did.
     pub fn refuse_in_archive(&mut self, side: Side) -> bool {
         let inside = self.panel_archive(side).is_some();
         if inside {
@@ -68,16 +67,15 @@ impl AppState {
         inside
     }
 
-    /// A file inside the archive the active panel is in, copied out to a
-    /// scratch directory of its own and then shown in the viewer, or handed
-    /// to the program the system opens it with. A job, with its bar and Esc:
-    /// out of a large .tar.gz it can take a while.
+    /// A file in the active panel's archive, extracted to its own scratch
+    /// directory, then shown in the viewer or handed to the system's opener. A
+    /// job with a bar and Esc: from a large .tar.gz it can take a while.
     pub fn open_archive_entry(&mut self, path: &Path, view: bool) {
         self.extract_then(path, |dest| if view { AfterJob::View(dest) } else { AfterJob::Open(dest) });
     }
 
-    /// `path`, inside the archive the active panel is in, copied out to a
-    /// scratch directory of its own, and then `after` with where it went.
+    /// Extract `path` from the active panel's archive to its own scratch
+    /// directory, then do `after` with the result.
     pub(super) fn extract_then(&mut self, path: &Path, after: impl FnOnce(PathBuf) -> AfterJob) {
         let Some(archive) = self.panel_archive(self.active_side).cloned() else {
             return;
@@ -96,13 +94,12 @@ impl AppState {
         self.start_extract(archive, vec![(inner.to_path_buf(), dest)], Clashes::ReplaceAll, Some(after));
     }
 
-    /// Shift+F3 on two files, either of them inside an archive - one a panel
-    /// is in. What is inside one is copied out to a scratch directory first,
-    /// a job for each archive, and the two compared from there under the
-    /// paths they have in the panels. Two on the disk are compared at once.
+    /// Shift+F3 on two files, either inside a panel's archive. Archived ones
+    /// are extracted to scratch first, one job per archive, then compared under
+    /// their panel paths. Two on disk are compared at once.
     pub fn compare_anywhere(&mut self, left: PathBuf, right: PathBuf) {
         let archives: Vec<PathBuf> = [self.left.archive.clone(), self.right.archive.clone()].into_iter().flatten().collect();
-        // Each archive with what is to come out of it.
+        // Each archive with what to extract from it.
         let mut out_of: Vec<(PathBuf, Vec<(PathBuf, PathBuf)>)> = Vec::new();
         let mut files = Vec::new();
         for path in [&left, &right] {
@@ -138,7 +135,7 @@ impl AppState {
         self.start_extract(archive, items, Clashes::ReplaceAll, Some(after));
     }
 
-    /// Compare two files, the diff headed with the paths they are known by.
+    /// Compare two files, the diff headed with their known paths.
     pub(super) fn compare_shown(&mut self, files: (PathBuf, PathBuf), shown: (PathBuf, PathBuf)) {
         self.compare_files(files.0, files.1);
         if let Some(state) = self.diff_mut() {

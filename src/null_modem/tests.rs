@@ -7,8 +7,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// Every update the listener has said within `wait`, until `until` says
-/// enough.
+/// Every update the listener sends within `wait`, until `until` says enough.
 fn collect(listening: &Listening, wait: Duration, until: impl Fn(&[Update]) -> bool) -> Vec<Update> {
     let started = Instant::now();
     let mut heard = Vec::new();
@@ -24,7 +23,7 @@ fn here(listening: &Listening) -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), listening.port)
 }
 
-/// A path sent can only land under the directory taking it.
+/// A sent path can only land under the receiving directory.
 #[test]
 fn a_path_sent_stays_under_the_directory() {
     assert_eq!(relative(b"a/b.txt"), Some(PathBuf::from("a").join("b.txt")));
@@ -33,7 +32,7 @@ fn a_path_sent_stays_under_the_directory() {
     for bad in [&b""[..], b"/etc/passwd", b"../up", b"a/../../up", b"a//b", b".", b"a/.", b"nul%00"] {
         assert_eq!(relative(bad), None, "{:?}", String::from_utf8_lossy(bad));
     }
-    // Round trip, with what a line cannot carry as it is.
+    // Round trip, with characters a line cannot carry as they are.
     let path = PathBuf::from("dir with\ttab").join("50% off\n.txt");
     assert_eq!(relative(encode_path(&path).as_bytes()), Some(path));
 }
@@ -46,7 +45,7 @@ fn times_go_across_to_the_nanosecond() {
     assert_eq!(time_from(b"-"), None);
 }
 
-/// Asked on the network, a listener answers with where it is and who.
+/// Asked on the network, a listener answers with its address and name.
 #[test]
 fn a_listener_is_found() {
     let dir = scratch("found");
@@ -61,8 +60,8 @@ fn a_listener_is_found() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Let in, a sender's directories and files land whole, with their times,
-/// and each new thing is said so Ctrl+Z can take it back.
+/// Once accepted, a sender's directories and files arrive whole with their
+/// times, and each new item is reported so Ctrl+Z can undo it.
 #[test]
 fn files_and_directories_go_across() {
     let dir = scratch("across");
@@ -98,15 +97,15 @@ fn files_and_directories_go_across() {
 
     let heard = collect(&listening, Duration::from_secs(5), |heard| heard.iter().any(|update| matches!(update, Update::Ended { .. })));
     let created: Vec<&PathBuf> = heard.iter().filter_map(|update| if let Update::Created(path) = update { Some(path) } else { None }).collect();
-    // The tree once, not what is in it, and the file beside it.
+    // The tree once, not its contents, and the file beside it.
     assert_eq!(created, [&dir.join("tree"), &dir.join("b")]);
     assert!(heard.iter().any(|update| matches!(update, Update::Ended { from, complete: true } if from == "there")));
     drop(listening);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file in the way is told to the sender, who chooses: written over,
-/// kept beside, or not sent.
+/// A file in the way is reported to the sender, who chooses: overwrite, keep
+/// both, or skip.
 #[test]
 fn what_is_in_the_way_is_the_senders_to_decide() {
     let dir = scratch("clash");
@@ -131,15 +130,15 @@ fn what_is_in_the_way_is_the_senders_to_decide() {
     link.send(How::Replace, &mut &b"new"[..], 3, &mut |_| true).unwrap().unwrap();
     assert_eq!(std::fs::read(dir.join("a")).unwrap(), b"new");
 
-    // A directory in the way of a file cannot be written over.
+    // A directory in the way of a file cannot be overwritten.
     std::fs::create_dir(dir.join("d")).unwrap();
     assert!(link.offer(Path::new("d"), 1, None, None).unwrap().is_err());
-    // Nor a path that climbs out.
+    // Nor can a path that climbs out.
     assert!(link.offer(Path::new("../out"), 1, None, None).unwrap().is_err());
     link.end().unwrap();
 
     let heard = collect(&listening, Duration::from_secs(5), |heard| heard.iter().any(|update| matches!(update, Update::Ended { .. })));
-    // Written over, it was there before: only the one kept beside is new.
+    // Overwritten, it existed before: only the kept copy is new.
     let created: Vec<&PathBuf> = heard.iter().filter_map(|update| if let Update::Created(path) = update { Some(path) } else { None }).collect();
     assert_eq!(created, [&dir.join("a (2)")]);
     assert!(!dir.parent().unwrap().join("out").exists());
@@ -147,7 +146,7 @@ fn what_is_in_the_way_is_the_senders_to_decide() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Asking first, the sender waits on the answer; no is said to it.
+/// When asking first, the sender waits for the answer and is told no.
 #[test]
 fn a_sender_waits_to_be_let_in() {
     let dir = scratch("ask");
@@ -181,7 +180,7 @@ fn a_sender_waits_to_be_let_in() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A sender that stops halfway through a file leaves nothing of it.
+/// A sender that stops mid-file leaves nothing of it.
 #[test]
 fn a_file_cut_short_leaves_nothing() {
     let dir = scratch("short");

@@ -37,21 +37,20 @@ fn serbian_counts_take_one_few_or_other() {
     // Polish: 1 alone one; 22 few, but 12 and 21 other.
     let polish = |count| Language::Polish.plural(count);
     assert_eq!([1, 2, 4, 5, 12, 21, 22, 112, 122].map(polish), [Form::One, Form::Few, Form::Few, Form::Other, Form::Other, Form::Other, Form::Few, Form::Other, Form::Few]);
-    // Irish by the whole number: 7 to 10 apart from 3 to 6, and 11 on as
-    // other.
+    // Irish by the whole number: 7 to 10 separate from 3 to 6, and 11 up other.
     let irish = |count| Language::Irish.plural(count);
     assert_eq!(
         [0, 1, 2, 3, 6, 7, 10, 11, 21, 102].map(irish),
         [Form::Other, Form::One, Form::Two, Form::Few, Form::Few, Form::Many, Form::Many, Form::Other, Form::Other, Form::Other]
     );
-    // Romanian: 0, and 1 to 19 by the last two digits, few - 1 alone is
-    // one; 20 on, and 100, other.
+    // Romanian: 0, and 1 to 19 by the last two digits, few - 1 alone is one; 20
+    // up, and 100, other.
     let romanian = |count| Language::Romanian.plural(count);
     assert_eq!(
         [0, 1, 2, 19, 20, 21, 100, 101, 102, 119, 120, 1001].map(romanian),
         [Form::Few, Form::One, Form::Few, Form::Few, Form::Other, Form::Other, Form::Other, Form::Few, Form::Few, Form::Few, Form::Other, Form::Few]
     );
-    // French counts nothing as one.
+    // French counts zero as one.
     assert_eq!(Language::French.plural(0), Form::One);
     assert_eq!(Language::French.plural(1), Form::One);
     assert_eq!(Language::French.plural(2), Form::Other);
@@ -142,21 +141,21 @@ fn the_language_shown_is_the_one_set() {
     set_language(Language::English);
     assert_ne!(shown, english, "no Serbian for a sentence the catalog has");
     assert_eq!(tr(english), english);
-    // What a catalog has no words for is shown in English.
+    // What a catalog lacks is shown in English.
     set_language(Language::Serbian);
     assert_eq!(tr("not a sentence fm84 has"), "not a sentence fm84 has");
     set_language(Language::English);
 }
 
-/// A sentence from the code: its English, and for one with a count the
-/// English for many too.
+/// A sentence from the code: its English, and for a counted one the plural
+/// English too.
 struct Sentence {
     english: String,
     other: Option<String>,
     at: String,
 }
 
-/// Every `t!` and `tn!` in the code, by the literals in it.
+/// Every `t!` and `tn!` in the code, by its literals.
 fn sentences() -> Vec<Sentence> {
     let mut found = Vec::new();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -222,8 +221,7 @@ fn sentences_in(text: &str, file: &str) -> Vec<Sentence> {
     found
 }
 
-/// The string literal `text` starts with, as the program has it, and what
-/// follows it.
+/// The string literal `text` starts with, as the program has it, and the rest.
 fn literal(text: &str) -> Option<(String, &str)> {
     let mut chars = text.strip_prefix('"')?.char_indices();
     let mut out = String::new();
@@ -248,7 +246,7 @@ fn literal(text: &str) -> Option<(String, &str)> {
                     }
                     out.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
                 }
-                // A line carried on: the break and the indent after it go.
+                // A continued line: the break and the indent after it go.
                 '\n' => {
                     for (_, c) in chars.clone() {
                         if !c.is_whitespace() {
@@ -285,9 +283,8 @@ fn places(text: &str) -> BTreeSet<String> {
     found
 }
 
-/// The languages that have words for everything, and are to keep it so:
-/// one of these missing a sentence fails the test. Any other shipped one
-/// shows what it lacks in English.
+/// Languages that must stay complete: one missing a sentence fails the test.
+/// Other shipped ones show what they lack in English.
 const COMPLETE: &[Language] = &[
     Language::Serbian,
     Language::Turkish,
@@ -333,9 +330,9 @@ fn the_scan_finds_each_kind_of_sentence() {
     assert_eq!(found[2].at, "x.rs:4");
 }
 
-/// Every shipped catalog reads; has words for every sentence in the code,
-/// in every form a count takes; fills the same places the English does;
-/// and has nothing for a sentence the code no longer has.
+/// Every shipped catalog parses; covers every sentence in the code in every
+/// plural form; fills the same placeholders as the English; and has nothing for
+/// sentences the code dropped.
 #[test]
 fn every_catalog_is_whole_and_up_to_date() {
     let sentences = sentences();
@@ -363,7 +360,7 @@ fn every_catalog_is_whole_and_up_to_date() {
             }
         };
         let whole = COMPLETE.contains(&language);
-        // Every form the language's own rule gives a count.
+        // Every form the language's own plural rule gives.
         let mut forms: Vec<Form> = Vec::new();
         for count in 0..1000 {
             let form = language.plural(count);
@@ -409,8 +406,8 @@ fn every_catalog_is_whole_and_up_to_date() {
     assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
 }
 
-/// How a language's own name sorts: in Latin letters, without the marks
-/// over them, so Čeština sits among the C's and Ελληνικά among the E's.
+/// How a language's own name sorts: in Latin letters without diacritics, so
+/// Čeština sits among the C's and Ελληνικά among the E's.
 fn sort_name(language: Language) -> String {
     let label = match language.label() {
         "Ελληνικά" => "Ellinika",

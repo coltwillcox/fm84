@@ -1,7 +1,6 @@
-//! ISO 9660, the file system of a CD or DVD image: its directories read
-//! where the volume descriptor says the root is, with the names Rock Ridge
-//! keeps beside the short ones, or Joliet's in a tree of their own - the
-//! short ones only when neither is there.
+//! ISO 9660, the CD/DVD image filesystem: directories read from the root the
+//! volume descriptor names, using Rock Ridge's names beside the short ones, or
+//! Joliet's separate tree - the short names only when neither exists.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -11,23 +10,22 @@ use std::time::SystemTime;
 
 /// Where the volume descriptors start, in 2048-byte sectors.
 const DESCRIPTORS_AT: u64 = 16;
-/// Descriptors looked through for the ones wanted, at most.
+/// The most descriptors searched for the wanted ones.
 const DESCRIPTORS: u64 = 64;
-/// Entries read, at most: a damaged or hostile image that loops round or
-/// claims millions stops there.
+/// The most entries read: a damaged or hostile image that loops or claims
+/// millions stops there.
 const ENTRIES: usize = 1_000_000;
 /// The largest directory read: a real one is a few sectors.
 const DIRECTORY_MOST: u32 = 16 << 20;
 
-/// What the image holds at one place in it.
+/// One entry of the image.
 #[derive(Debug)]
 pub struct IsoEntry {
-    /// From the root, its names joined by `/`, each one checked to be a
-    /// plain name.
+    /// From the root, names joined by `/`, each checked to be a plain name.
     pub path: Vec<u8>,
     pub kind: IsoKind,
     pub size: u64,
-    /// The pieces of the image its bytes are in, as (offset, length).
+    /// The image extents holding its bytes, as (offset, length).
     pub spans: Vec<(u64, u64)>,
     pub modified: Option<SystemTime>,
     pub mode: Option<u32>,
@@ -40,11 +38,11 @@ pub enum IsoKind {
     Link(Vec<u8>),
 }
 
-/// One record of a directory, as far as it is needed.
+/// One directory record, as far as needed.
 struct Record {
     name: Vec<u8>,
     is_dir: bool,
-    /// Kept in more than one piece, this not the last.
+    /// Stored in several extents, and this is not the last.
     continues: bool,
     extent: u32,
     size: u32,
@@ -52,20 +50,20 @@ struct Record {
     rock: Rock,
 }
 
-/// What Rock Ridge says of a record.
+/// Rock Ridge's data for a record.
 #[derive(Default)]
 struct Rock {
     name: Option<Vec<u8>>,
     mode: Option<u32>,
     link: Option<Vec<u8>>,
-    /// A directory moved elsewhere to keep the tree shallow, which is shown
-    /// where it was, not here.
+    /// A directory relocated to keep the tree shallow; shown at its original
+    /// place, not here.
     relocated: bool,
-    /// Where the directory that was moved from here is.
+    /// Where the directory relocated from here now is.
     child: Option<u32>,
 }
 
-/// Everything in the image at `path`.
+/// Every entry in the image at `path`.
 pub fn read(path: &Path) -> io::Result<Vec<IsoEntry>> {
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
@@ -93,7 +91,7 @@ pub fn read(path: &Path) -> io::Result<Vec<IsoEntry>> {
     let block = if block.is_power_of_two() && (512..=2048).contains(&block) { u64::from(block) } else { 2048 };
     let mut reader = Reader { file, length, block };
     let rock = reader.walk(&root, false).map_err(|_| not_one())?;
-    // No Rock Ridge name anywhere: Joliet's, if it is there, are longer.
+    // No Rock Ridge names at all: Joliet's, if present, are longer.
     if !rock.iter().any(|(_, named)| *named)
         && let Some((root, _)) = joliet
         && let Ok(entries) = reader.walk(&root, true)
@@ -110,13 +108,13 @@ struct Reader {
 }
 
 impl Reader {
-    /// The tree under the root record `root`, each entry with whether
-    /// Rock Ridge named it.
+    /// The tree under root record `root`, each entry noting whether Rock Ridge
+    /// named it.
     fn walk(&mut self, root: &[u8], joliet: bool) -> io::Result<Vec<(IsoEntry, bool)>> {
         let root = parse(root, joliet).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
         let mut found = Vec::new();
-        // A directory listed twice - or inside itself, or one above it - is
-        // shown once, where it was met first.
+        // A directory listed twice - or inside itself or a descendant - is
+        // shown once, where first met.
         let mut seen = HashSet::from([root.extent]);
         let mut stack = vec![(Vec::new(), root.extent, Some(root.size))];
         while let Some((dir, extent, size)) = stack.pop() {
@@ -135,7 +133,7 @@ impl Reader {
                     None => short_name(&record.name, joliet),
                 };
                 let at = u64::from(record.extent) * self.block;
-                // Every piece but the last says more is to come.
+                // Every extent but the last says more follows.
                 if !record.is_dir {
                     pieces.push((at.min(self.length), u64::from(record.size).min(self.length.saturating_sub(at))));
                     if record.continues {
@@ -183,8 +181,8 @@ impl Reader {
         Ok(found)
     }
 
-    /// The records of the directory at `extent`, `size` bytes long - or as
-    /// long as its own first record says, when that is not known.
+    /// The records of the directory at `extent`, `size` bytes long - or as long
+    /// as its first record says, when unknown.
     fn directory(&mut self, extent: u32, size: Option<u32>, joliet: bool) -> io::Result<Vec<Record>> {
         let at = u64::from(extent) * self.block;
         let size = match size {
@@ -200,7 +198,7 @@ impl Reader {
         let block = self.block as usize;
         while position < data.len() {
             let length = usize::from(data[position]);
-            // The rest of this sector is padding: records do not cross one.
+            // The rest of this sector is padding: records do not cross sectors.
             if length == 0 {
                 position = (position / block + 1) * block;
                 continue;
@@ -217,7 +215,7 @@ impl Reader {
         Ok(records)
     }
 
-    /// `length` bytes of the image from `at`, or as many as there are.
+    /// `length` bytes of the image from `at`, or as many as exist.
     fn bytes(&mut self, at: u64, length: u32) -> io::Result<Vec<u8>> {
         let length = u64::from(length).min(self.length.saturating_sub(at));
         let mut bytes = Vec::new();
@@ -227,14 +225,14 @@ impl Reader {
     }
 }
 
-/// A directory record, or None for one too short to be one.
+/// A directory record, or None if too short to be one.
 fn parse(raw: &[u8], joliet: bool) -> Option<Record> {
     if raw.len() < 34 {
         return None;
     }
     let name_length = usize::from(raw[32]);
     let name = raw.get(33..33 + name_length)?.to_vec();
-    // A name of even length is padded to keep what follows on an even byte.
+    // An even-length name is padded to keep what follows on an even byte.
     let system_use = raw.get(33 + name_length + usize::from(name_length % 2 == 0)..).unwrap_or(&[]);
     let le = |at: usize| u32::from_le_bytes([raw[at], raw[at + 1], raw[at + 2], raw[at + 3]]);
     Some(Record {
@@ -248,13 +246,13 @@ fn parse(raw: &[u8], joliet: bool) -> Option<Record> {
     })
 }
 
-/// Rock Ridge's entries in a record's system use area. What is in a
-/// continuation area elsewhere is not read: a long name or link there is
-/// rare, and the short name stands in.
+/// Rock Ridge entries in a record's system use area. Continuation areas
+/// elsewhere are not read: long names or links there are rare, and the short
+/// name stands in.
 fn rock(mut area: &[u8]) -> Rock {
     let mut rock = Rock::default();
     let mut link: Option<Vec<u8>> = None;
-    // A link's last component was cut short, to go on in the next entry.
+    // A link's last component was cut short, to continue in the next entry.
     let mut carried = false;
     while area.len() >= 4 {
         let length = usize::from(area[2]);
@@ -296,9 +294,9 @@ fn rock(mut area: &[u8]) -> Rock {
     rock
 }
 
-/// The name a record has without Rock Ridge: Joliet's UCS-2, or the short
-/// upper-case one, as a system mounting the image shows them - the version
-/// after `;` gone, and the dot of a name with no ending, and the case.
+/// A record's name without Rock Ridge: Joliet's UCS-2, or the short upper-case
+/// one, as a mounting system shows them - without the `;` version, the trailing
+/// dot of an extensionless name, or the upper case.
 fn short_name(raw: &[u8], joliet: bool) -> Vec<u8> {
     let name = if joliet {
         let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|&pair| u16::from_be_bytes(pair)).collect();
@@ -311,8 +309,8 @@ fn short_name(raw: &[u8], joliet: bool) -> Vec<u8> {
     name.as_bytes().to_vec()
 }
 
-/// A name that can stand as one part of a path: not empty, not `.` or
-/// `..`, with no separator in it.
+/// A name usable as one path component: not empty, `.` or `..`, and without
+/// separators.
 fn plain(name: &[u8]) -> bool {
     !name.is_empty() && name != b"." && name != b".." && !name.contains(&b'/') && !name.contains(&0)
 }
@@ -321,8 +319,8 @@ fn not_an_image(path: &Path) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, t!("Not an archive: {path}", path = path.display()))
 }
 
-/// A record's date: years since 1900, month, day, hour, minute, second,
-/// and the zone in quarter hours from UTC.
+/// A record's date: years since 1900, month, day, hour, minute, second, and the
+/// UTC offset in quarter hours.
 fn when(raw: &[u8]) -> Option<SystemTime> {
     use chrono::TimeZone;
     let date = chrono::NaiveDate::from_ymd_opt(1900 + i32::from(raw[0]), raw[1].into(), raw[2].into())?;

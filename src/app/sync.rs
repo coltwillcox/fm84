@@ -1,24 +1,24 @@
-//! Alt+S: synchronize the panels' directories. They are compared all the
-//! way down, and a plan made of what differs - each entry copied the way
-//! its newer side says, or as it is changed here - and then run as one job.
+//! Alt+S: synchronize the panels' directories. They are compared recursively
+//! into a plan of differences - each entry copied from its newer side, or as
+//! changed here - then run as one job.
 
 use super::*;
 use crate::sync::Difference;
 
-/// What is to happen to one entry.
+/// What happens to one entry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SyncAction {
-    /// Copied from the left to the right, over what is there.
+    /// Copied from left to right, overwriting.
     ToRight,
     ToLeft,
     /// Deleted from the side that has it.
     DeleteLeft,
     DeleteRight,
-    /// Left as it is.
+    /// Left alone.
     Skip,
 }
 
-/// One entry of the plan.
+/// One plan entry.
 pub struct SyncEntry {
     pub difference: Difference,
     pub action: SyncAction,
@@ -30,10 +30,9 @@ impl SyncEntry {
         SyncEntry { difference, action }
     }
 
-    /// Whether `action` can be had: copied from a side that has it, deleted
-    /// from one that has it alone. A file on one side and a directory on the
-    /// other is not copied over either way, which would mix the two; it can
-    /// only be left.
+    /// Whether `action` is possible: copying from a side that has the entry,
+    /// deleting from a side that alone has it. A file facing a directory is not
+    /// copied either way, which would mix them; it can only be left.
     pub fn allows(&self, action: SyncAction) -> bool {
         let (left, right) = (self.difference.left, self.difference.right);
         let mixed = matches!((left, right), (Some(l), Some(r)) if l.is_dir != r.is_dir);
@@ -52,9 +51,8 @@ impl SyncEntry {
     }
 }
 
-/// Copied to the side it is missing from, or from the newer side; left
-/// when neither is newer, or a file meets a directory, for the plan to
-/// say which.
+/// Copied to the side missing it, or from the newer side; left when neither is
+/// newer or a file faces a directory, for the user to decide.
 fn default_action(difference: &Difference) -> SyncAction {
     match (difference.left, difference.right) {
         (Some(_), None) => SyncAction::ToRight,
@@ -68,16 +66,16 @@ fn default_action(difference: &Difference) -> SyncAction {
     }
 }
 
-/// The plan on screen, and the comparing still going on behind it.
+/// The plan on screen, and the comparison still running behind it.
 pub struct SyncPlan {
     pub left: PathBuf,
     pub right: PathBuf,
     pub entries: Vec<SyncEntry>,
     pub cursor: usize,
     pub scroll: usize,
-    /// Rows the plan showed last, for a page up or down.
+    /// Rows the plan last showed, for paging.
     pub room: usize,
-    /// Where the comparing is, while it goes on.
+    /// The comparison's progress, while it runs.
     pub looking_in: Option<PathBuf>,
     pub done: bool,
     pub unreadable: usize,
@@ -111,9 +109,9 @@ impl SyncPlan {
 }
 
 impl AppState {
-    /// Alt+S: compare the panels' directories, all the way down. Not
-    /// inside an archive, which cannot be written to, nor with one directory
-    /// inside the other, where copying across would copy into itself.
+    /// Alt+S: compare the panels' directories recursively. Not inside an
+    /// archive, which is read-only, nor with one directory inside the other,
+    /// where copying across would copy into itself.
     pub fn open_sync(&mut self) {
         if self.panel_busy(Side::Left) || self.panel_busy(Side::Right) {
             return;
@@ -123,8 +121,8 @@ impl AppState {
             return;
         }
         let (left, right) = (self.panel_dir(Side::Left), self.panel_dir(Side::Right));
-        // As the directories really are: one reached through a link may be
-        // inside the other all the same.
+        // By real paths: one reached through a link may still be inside the
+        // other.
         let real = |dir: &Path| dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
         let (real_left, real_right) = (real(&left), real(&right));
         if real_left.starts_with(&real_right) || real_right.starts_with(&real_left) {
@@ -165,7 +163,7 @@ impl AppState {
         }
     }
 
-    /// Take in what the comparing has found since the last frame.
+    /// Take in the comparison's findings since the last frame.
     pub fn poll_sync(&mut self) {
         let Some(plan) = self.sync_plan() else {
             return;
@@ -189,8 +187,8 @@ impl AppState {
         }
     }
 
-    /// The cursor `by` entries along, stopping at either end. Any key but a
-    /// second Enter takes back the first.
+    /// Move the cursor `by` entries, stopping at either end. Any key but a
+    /// second Enter cancels the first.
     pub fn sync_move(&mut self, by: isize) {
         if let Some(plan) = self.sync_plan() {
             plan.armed = false;
@@ -203,9 +201,9 @@ impl AppState {
         }
     }
 
-    /// → ← Delete Space on the plan: what happens to the entry under the
-    /// cursor, if it can, and on to the next - so a run of them is set by
-    /// holding the key. Delete deletes from whichever side has it alone.
+    /// → ← Delete Space on the plan: set the action for the entry under the
+    /// cursor, if possible, and move on - so holding the key sets a run. Delete
+    /// removes from whichever side alone has it.
     pub fn sync_set(&mut self, action: SyncAction) {
         let Some(plan) = self.sync_plan() else {
             return;
@@ -225,9 +223,9 @@ impl AppState {
         self.sync_move(1);
     }
 
-    /// The > and < keys: make `onto` as the other side is - everything copied
-    /// onto it, and what only it has deleted. R, with no side, puts back what
-    /// the comparing said.
+    /// The > and < keys: make `onto` match the other side - everything copied
+    /// onto it, and what only it has deleted. R, with no side, restores the
+    /// comparison's suggestion.
     pub fn sync_mirror(&mut self, onto: Option<Side>) {
         let Some(plan) = self.sync_plan() else {
             return;
@@ -245,10 +243,9 @@ impl AppState {
         }
     }
 
-    /// Enter: run the plan as one job, the copies writing over what is in
-    /// the way - the plan has said which way each goes. One that deletes
-    /// asks for a second Enter first, unless F11 says not to ask. Not while
-    /// the comparing is still going on.
+    /// Enter: run the plan as one job, copies overwriting - the plan set each
+    /// direction. A plan that deletes needs a second Enter first, unless F11
+    /// says not to ask. Not while the comparison is still running.
     pub fn run_sync(&mut self) {
         let confirm = self.options.confirm_delete;
         let to_trash = self.options.delete_to_trash;
@@ -287,7 +284,7 @@ impl AppState {
     }
 }
 
-/// One step of a synchronization, as the job takes it.
+/// One synchronization step, as the job takes it.
 pub enum SyncStep {
     /// From, to, and whether it is a directory.
     Copy(PathBuf, PathBuf, bool),

@@ -15,8 +15,8 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// A named pipe with no writer: anything that opens it to read blocks, so a
-/// test that reaches one hangs rather than fails.
+/// A named pipe with no writer: opening it to read blocks, so a test that
+/// reaches one hangs instead of failing.
 #[cfg(unix)]
 fn fifo(path: &Path) {
     use std::os::unix::ffi::OsStrExt;
@@ -24,7 +24,7 @@ fn fifo(path: &Path) {
     assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
 }
 
-/// Answers every file in the way the same way, and remembers which.
+/// Answers every clash the same way, and records which.
 struct Clashing {
     answer: Clash,
     asked: Vec<(PathBuf, PathBuf)>,
@@ -47,7 +47,7 @@ impl Progress for Clashing {
     }
 }
 
-/// Answers every failure the same way, and remembers what it was asked about.
+/// Answers every failure the same way, and records what it was asked.
 struct Answering {
     reply: Reply,
     asked: Vec<PathBuf>,
@@ -70,8 +70,8 @@ impl Progress for Answering {
     }
 }
 
-/// A directory nothing can be added to or removed from. None when running
-/// as root, which the permissions do not stop.
+/// A directory nothing can be added to or removed from. None as root, which
+/// permissions do not stop.
 #[cfg(unix)]
 fn locked(dir: &Path) -> Option<()> {
     use std::os::unix::fs::PermissionsExt;

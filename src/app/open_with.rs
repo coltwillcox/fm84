@@ -1,22 +1,20 @@
-//! Alt+O: the programs a file can be opened with, to pick one - and the
-//! user's own choice for each extension, which Enter and Shift+Enter take
-//! before the system's.
+//! Alt+O: pick a program to open a file with - and the user's own choice per
+//! extension, which Enter and Shift+Enter use before the system's.
 
 use super::*;
 use crate::opener::{Launch, Opener};
 
 /// The chooser on screen.
 pub struct OpenWith {
-    /// What is to be opened, as the panel has it - inside an archive, the
-    /// path through it.
+    /// What to open, as the panel has it - in an archive, the path inside.
     pub path: PathBuf,
     pub openers: Vec<Opener>,
     pub index: usize,
 }
 
 impl AppState {
-    /// Alt+O on the entry under the cursor. A directory inside an archive
-    /// has nowhere on the disk to be opened from.
+    /// Alt+O on the entry under the cursor. A directory in an archive has no
+    /// place on disk to open from.
     pub fn open_with_menu(&mut self, path: PathBuf, is_dir: bool) {
         if is_dir && self.panel_archive(self.active_side).is_some() {
             return;
@@ -32,7 +30,7 @@ impl AppState {
         }
     }
 
-    /// E: the `open` file, in whichever editor F4 uses.
+    /// E: edit the `open` file in F4's editor.
     pub fn edit_associations(&mut self) {
         self.dialog = None;
         let Some(file) = crate::options::associations_file() else {
@@ -46,8 +44,8 @@ impl AppState {
         }
     }
 
-    /// Enter on the chooser: the file opened with the program highlighted.
-    /// One inside an archive is copied out first.
+    /// Enter on the chooser: open the file with the highlighted program,
+    /// extracting it first if it is in an archive.
     pub fn open_with_chosen(&mut self) {
         let Some(Dialog::OpenWith(menu)) = self.dialog.take() else {
             return;
@@ -62,9 +60,9 @@ impl AppState {
         self.launch(&opener, &menu.path);
     }
 
-    /// Enter or Shift+Enter on a file on the disk: with the first program
-    /// the `open` file has for it, or else as the system opens it. A
-    /// directory goes to the system whatever the file says.
+    /// Enter or Shift+Enter on a file on disk: open it with the `open` file's
+    /// first program for it, or else as the system does. A directory always
+    /// goes to the system.
     pub fn open_outside(&mut self, path: &Path, is_dir: bool) {
         let associations = if is_dir { Vec::new() } else { crate::options::load_associations() };
         match crate::opener::configured(path, &associations).into_iter().next() {
@@ -77,9 +75,8 @@ impl AppState {
         }
     }
 
-    /// `path` opened with `opener`: in a window of its own, left running
-    /// whatever fm84 does next, or in this terminal, which the main loop
-    /// hands over to it.
+    /// Open `path` with `opener`: in its own window, left running whatever fm84
+    /// does, or in this terminal, which the main loop hands over.
     pub fn launch(&mut self, opener: &Opener, path: &Path) {
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
         let mut process = match &opener.launch {
@@ -91,7 +88,7 @@ impl AppState {
             }
             Launch::Choose => choose_program(path),
             Launch::Shell(command) => {
-                // The file on the end when the command does not say where.
+                // The file goes last when the command does not place it.
                 let (file, files) = uses_entries(command);
                 let command = if file || files { command.clone() } else { format!("{command} {{file}}") };
                 let values = MenuValues {
@@ -119,8 +116,8 @@ impl AppState {
         }
         process.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         crate::input::detach(&mut process);
-        // Waited for on a thread of its own, so that it does not linger as a
-        // zombie until fm84 quits.
+        // Waited for on its own thread, so it does not linger as a zombie until
+        // fm84 quits.
         match process.spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());

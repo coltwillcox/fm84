@@ -1,5 +1,5 @@
-//! Syntax highlighting, for the viewer and the editor alike, a line at a time
-//! so an edit re-parses from where it was made.
+//! Syntax highlighting for the viewer and editor, a line at a time so an edit
+//! re-parses from where it was made.
 
 use super::*;
 
@@ -16,10 +16,9 @@ fn syntax_set() -> &'static SyntaxSet {
     SYNTAX_SET.get_or_init(SyntaxSet::load_defaults_newlines)
 }
 
-/// The highlighter for the palette showing, so a light theme gets dark code.
-/// The theme cannot change while a file is open - F11 is not reachable from
-/// the viewer or the editor - so the highlight state an open file carries was
-/// always made by the highlighter it goes back to.
+/// The highlighter for the current palette, so a light theme gets dark code.
+/// The theme cannot change while a file is open - F11 is unreachable from the
+/// viewer and editor - so an open file's state always matches its highlighter.
 fn highlighter() -> &'static Highlighter<'static> {
     let highlighters = HIGHLIGHTERS.get_or_init(|| {
         let themes = THEME_SET.get_or_init(ThemeSet::load_defaults);
@@ -59,19 +58,17 @@ pub fn highlight_all(content: &[String], extension: &str) -> (Vec<Vec<Span<'stat
     (spans, states)
 }
 
-/// Re-highlight from `from` downward, resuming from the cached parser state
-/// rather than re-parsing the file from the top, and stopping again as soon as
-/// the state matches the cache - past that point the existing spans still hold.
-/// Both vectors are edited in place, so an ordinary keystroke touches a couple
-/// of entries no matter how long the file is.
+/// Re-highlight from `from` down, resuming from the cached parser state, and
+/// stop once the state matches the cache - past that the existing spans hold.
+/// Both vectors are edited in place, so a keystroke touches a few entries
+/// however long the file.
 pub fn highlight_from(content: &[String], extension: &str, from: usize, spans: &mut Vec<Vec<Span<'static>>>, states: &mut Vec<LineState>) {
     highlight_through(content, extension, from, from, spans, states);
 }
 
-/// highlight_from for an edit that changed every line from `from` to
-/// `through` - Replace all, done in one go and highlighted once. The parse
-/// may not stop on meeting the cache before `through`: below a line the
-/// cache agrees with, the lines changed since still have to be read again.
+/// highlight_from for an edit that changed every line from `from` to `through` -
+/// Replace all, highlighted once. The parse must not stop on a cache match
+/// before `through`: the changed lines below still need reading.
 pub fn highlight_through(content: &[String], extension: &str, from: usize, through: usize, spans: &mut Vec<Vec<Span<'static>>>, states: &mut Vec<LineState>) {
     let ps = syntax_set();
     let hlr = highlighter();
@@ -79,8 +76,8 @@ pub fn highlight_through(content: &[String], extension: &str, from: usize, throu
     let fresh = || (ParseState::new(syntax), HighlightState::new(hlr, ScopeStack::new()));
 
     let mut start = from;
-    // Lines added or removed shift the cache; splice it back into alignment so
-    // index i again describes line i. The spliced slots get rewritten below.
+    // Added or removed lines shift the cache; splice it back so index i again
+    // describes line i. The spliced slots are rewritten below.
     let delta = content.len() as isize - states.len() as isize;
     if !states.is_empty() && states.len() == spans.len() {
         start = from.min(states.len() - 1);
@@ -101,7 +98,7 @@ pub fn highlight_through(content: &[String], extension: &str, from: usize, throu
         }
     }
 
-    // Anything we could not reconcile: start over from the top.
+    // Anything irreconcilable: start over from the top.
     let resumable = states.len() == content.len() && spans.len() == content.len();
     if !resumable {
         states.clear();
