@@ -450,10 +450,15 @@ impl Report {
             return None;
         };
         let written: Vec<(&PathBuf, &String)> = sums.iter().filter_map(|(name, sum)| sum.as_ref().ok().map(|hexes| (name, &hexes[algorithm.index()]))).collect();
+        // One file's own name, its bytes as they are, with the ending on.
         let name = match &written[..] {
             [] => return None,
-            [(single, _)] => format!("{}{}", single.file_name()?.to_string_lossy(), algorithm.extension()),
-            _ => algorithm.sums_file().to_string(),
+            [(single, _)] => {
+                let mut name = single.file_name()?.to_os_string();
+                name.push(algorithm.extension());
+                name
+            }
+            _ => std::ffi::OsString::from(algorithm.sums_file()),
         };
         let text = written.into_iter().flat_map(|(name, hex)| sums_line(hex, name)).collect();
         Some((base.join(name), text))

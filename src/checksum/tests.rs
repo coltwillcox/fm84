@@ -171,3 +171,19 @@ fn a_byte_order_mark_is_passed_over() {
     assert_eq!(not_understood, 0);
     assert_eq!(found.iter().map(|expected| expected.name.clone()).collect::<Vec<_>>(), [PathBuf::from("first.txt"), PathBuf::from("second.txt")]);
 }
+
+/// One file's checksum file is named after the file itself, its bytes as
+/// they are - a name that is not UTF-8 included.
+#[cfg(unix)]
+#[test]
+fn a_single_files_sums_are_named_with_its_own_bytes() {
+    use std::os::unix::ffi::OsStrExt;
+    let name = PathBuf::from(std::ffi::OsStr::from_bytes(b"caf\xe9.txt"));
+    let report = Report::Computed {
+        algorithm: Algorithm::Sha256,
+        base: PathBuf::from("/d"),
+        sums: vec![(name, Ok(Default::default()))],
+    };
+    let (file, _) = report.sums_file().unwrap();
+    assert_eq!(file.as_os_str().as_bytes(), b"/d/caf\xe9.txt.sha256");
+}
