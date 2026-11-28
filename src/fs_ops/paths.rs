@@ -22,6 +22,16 @@ pub fn nearest_existing_dir(path: &Path) -> Option<PathBuf> {
 /// as in a shell, and a path that is not absolute is taken from `base`, the
 /// directory the active panel is in - so a bare name copies beside the file.
 pub fn typed_path(text: &str, base: &Path) -> PathBuf {
+    // A `base` that is not UTF-8 is in the field near enough, as Ctrl+L
+    // opens on it: up to a separator, what was shown stands for it.
+    if base.to_str().is_none() {
+        let shown = base.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(shown.as_ref())
+            && (rest.is_empty() || rest.starts_with(std::path::is_separator) || shown.ends_with(std::path::is_separator))
+        {
+            return base.join(rest.trim_start_matches(std::path::is_separator));
+        }
+    }
     let home = || env::home_dir().unwrap_or_default();
     let path = match text.strip_prefix('~') {
         Some("") => home(),

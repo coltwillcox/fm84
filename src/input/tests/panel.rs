@@ -745,3 +745,30 @@ fn a_phone_drives_the_panel() {
     assert!(app_state.remote.is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Ctrl+L in a directory whose name is not UTF-8: Enter on the path as it
+/// opened stays there, and Tab and Enter go on into a directory inside it -
+/// the path shown near enough taken for the one it stands for.
+#[cfg(unix)]
+#[test]
+fn go_to_a_path_below_a_directory_not_named_in_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = std::env::temp_dir().join(format!("fm84-go-to-raw-{}", std::process::id())).join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    std::fs::create_dir_all(dir.join("inner")).unwrap();
+    let mut app_state = AppState::new();
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, dir.clone(), None);
+    let ctrl_l = |app_state: &mut AppState| handle_key(app_state, KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL));
+    ctrl_l(&mut app_state);
+    press(&mut app_state, KeyCode::Enter);
+    assert_eq!(app_state.error, None);
+    assert_eq!(app_state.left.dir, dir);
+    ctrl_l(&mut app_state);
+    press(&mut app_state, KeyCode::Char('i'));
+    press(&mut app_state, KeyCode::Tab);
+    press(&mut app_state, KeyCode::Enter);
+    assert_eq!(app_state.error, None);
+    assert_eq!(app_state.left.dir, dir.join("inner"));
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
