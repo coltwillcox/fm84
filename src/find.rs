@@ -10,6 +10,11 @@ pub struct Needle {
     fold: bool,
     /// A regular expression, smart case too.
     regex: Option<regex::Regex>,
+    /// For plain text, the term as a literal regex: it rules out a line far
+    /// faster than comparing character by character, which then only runs on
+    /// lines it lets through. Its case folding takes in at least what
+    /// `fold_char` does.
+    quick: Option<regex::Regex>,
 }
 
 /// Whether a term has a capital, which makes a search exact. In a regular
@@ -39,6 +44,7 @@ impl Needle {
             chars: Vec::new(),
             fold: false,
             regex: Some(built),
+            quick: None,
         }))
     }
 
@@ -68,12 +74,21 @@ impl Needle {
         }
         let fold = !term.chars().any(char::is_uppercase);
         let chars = term.chars().map(|c| if fold { fold_char(c) } else { c }).collect();
-        Some(Needle { chars, fold, regex: None })
+        // A replacement character also stands for bytes that are not UTF-8,
+        // which a lossy read turns into one: the literal would miss those.
+        let quick = (!term.contains(char::REPLACEMENT_CHARACTER)).then(|| regex::RegexBuilder::new(&regex::escape(term)).case_insensitive(fold).build().ok()).flatten();
+        Some(Needle { chars, fold, regex: None, quick })
     }
 
     /// Its length in characters.
     pub fn len(&self) -> usize {
         self.chars.len()
+    }
+
+    /// False when `text` cannot hold a match - quickly, for plain text; true
+    /// says only that it may.
+    pub fn might_match(&self, text: &str) -> bool {
+        self.quick.as_ref().is_none_or(|quick| quick.is_match(text))
     }
 
     /// Every match in `line`, as character ranges, left to right without
@@ -179,6 +194,25 @@ mod tests {
         let needle = Needle::new("README").unwrap();
         assert_eq!(needle.find_all("README and readme"), [(0, 6)]);
         assert!(Needle::new("").is_none());
+    }
+
+    /// The quick check lets through every line the full comparison matches,
+    /// and rules out one without the term.
+    #[test]
+    fn the_quick_check_misses_nothing() {
+        for (term, line, found) in [
+            ("k", "\u{212a}elvin", 1),
+            ("stra\u{df}e", "STRA\u{1e9e}E", 1),
+            ("x", "\u{130}x", 1),
+            ("\u{fffd}", "a\u{fffd}b", 1),
+            ("Ab", "ab AB Ab", 1),
+            ("ab", "ab AB Ab", 3),
+        ] {
+            let needle = Needle::new(term).unwrap();
+            assert!(needle.might_match(line), "{term} in {line}");
+            assert_eq!(needle.find_all(line).len(), found, "{term} in {line}");
+        }
+        assert!(!Needle::new("needle").unwrap().might_match("a haystack"));
     }
 
     #[test]
