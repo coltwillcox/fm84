@@ -1084,3 +1084,78 @@ fn f5_on_a_first_piece_joins() {
     assert_eq!(f5_on(&mut app_state, "lone.001"), (dst.join("lone.001"), false));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A `/` in F2's pattern sorts the selection into folders below its
+/// directory, made as needed; Ctrl+Z puts every file back and takes the
+/// folders away again.
+#[test]
+fn f2_sorts_the_selection_into_folders_by_a_pattern() {
+    let dir = std::env::temp_dir().join(format!("fm84-sort-into-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("txt")).unwrap();
+    for (name, body) in [("a.txt", "a"), ("b.txt", "b"), ("c.md", "c"), ("rs", "a file")] {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+    let mut app_state = AppState::new();
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, dir.clone(), Some("a.txt".as_ref()));
+    let set = |app_state: &mut AppState, text: &str| {
+        let Some(Dialog::MultiRename(rename)) = &mut app_state.dialog else { panic!("no dialog") };
+        rename.fields[0].set(text.to_string());
+    };
+    let problems = |app_state: &AppState| {
+        let Some(Dialog::MultiRename(rename)) = &app_state.dialog else { panic!("no dialog") };
+        rename.preview().into_iter().map(|(_, problem)| problem).collect::<Vec<_>>()
+    };
+    use crate::app::RenameProblem::{NotPlain, Taken, Twice};
+
+    app_state.left.selected = ["a.txt", "b.txt", "c.md"].iter().map(std::ffi::OsString::from).collect();
+    press(&mut app_state, KeyCode::F(2));
+    // Out of the directory, or through an empty folder: not plain.
+    set(&mut app_state, "../[N].[E]");
+    assert_eq!(problems(&app_state), [Some(NotPlain); 3]);
+    set(&mut app_state, "x//[N].[E]");
+    assert_eq!(problems(&app_state), [Some(NotPlain); 3]);
+    set(&mut app_state, "[E]/[N]");
+    assert_eq!(problems(&app_state), [None, None, None]);
+    // A file where a folder must go: taken.
+    set(&mut app_state, "rs/[N].[E]");
+    assert_eq!(problems(&app_state), [Some(Taken); 3]);
+
+    set(&mut app_state, "[E]/[N].[E]");
+    press(&mut app_state, KeyCode::Enter);
+    assert!(app_state.dialog.is_none() && app_state.error.is_none(), "{:?}", app_state.error);
+    assert_eq!(std::fs::read_to_string(dir.join("txt/a.txt")).unwrap(), "a");
+    assert_eq!(std::fs::read_to_string(dir.join("txt/b.txt")).unwrap(), "b");
+    assert_eq!(std::fs::read_to_string(dir.join("md/c.md")).unwrap(), "c");
+    assert!(!dir.join("a.txt").exists());
+
+    app_state.undo_last();
+    let started = std::time::Instant::now();
+    while app_state.workers.job.is_some() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "the undo never ended");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        app_state.poll_transfer();
+    }
+    assert_eq!(app_state.error, None);
+    for name in ["a.txt", "b.txt", "c.md"] {
+        assert!(dir.join(name).exists(), "{name} is back");
+    }
+    // The folder made is gone; the one already there stays.
+    assert!(!dir.join("md").exists());
+    assert!(dir.join("txt").is_dir());
+
+    // Two new names, one inside the other's.
+    app_state.left.selected = ["a.txt", "b.txt"].iter().map(std::ffi::OsString::from).collect();
+    press(&mut app_state, KeyCode::F(2));
+    {
+        let Some(Dialog::MultiRename(rename)) = &mut app_state.dialog else { panic!("no dialog") };
+        rename.fields[0].set("[N]".to_string());
+        rename.fields[1].set("b".to_string());
+        rename.fields[2].set("a/y".to_string());
+    }
+    // a as a file, and b into a folder a: the file is in the folder's way.
+    assert_eq!(problems(&app_state), [Some(Twice), None]);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}

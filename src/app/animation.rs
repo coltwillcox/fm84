@@ -212,7 +212,7 @@ impl AppState {
             .iter()
             .filter_map(|done| match done {
                 Done::Copied { to, .. } | Done::Moved { to, .. } => Some(to.clone()),
-                Done::Trashed { .. } => None,
+                Done::Trashed { .. } | Done::MadeDir { .. } => None,
             })
             .take(FLASH_MOST)
             .collect();

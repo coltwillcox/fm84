@@ -117,6 +117,9 @@ pub enum Done {
     /// Trashed from `from`, no earlier than `since` (in the trash's seconds).
     /// Undone by restoring it.
     Trashed { from: PathBuf, since: i64 },
+    /// A folder made for what was moved into it. Undone by removing it, only
+    /// if empty.
+    MadeDir { path: PathBuf },
 }
 
 /// A journal entry's job kind.
@@ -262,7 +265,18 @@ fn undo_renames(steps: &[Done], report: &mut dyn Progress) -> Result<Transfer, E
         }
     }
     rename_all(&back).map_err(|(_, error)| error)?;
+    remove_made_dirs(steps);
     Ok(if report.step(Step::Advanced(steps.len() as u64)) { Transfer::Done } else { Transfer::Cancelled })
+}
+
+/// Remove the folders `steps` made, innermost first, each only if nothing is
+/// in it - something put there since stays, and its folder with it.
+fn remove_made_dirs(steps: &[Done]) {
+    for step in steps.iter().rev() {
+        if let Done::MadeDir { path } = step {
+            let _ = std::fs::remove_dir(path);
+        }
+    }
 }
 
 /// Undo Ctrl+E's job in reverse: delete the copies, restore the renames
@@ -301,6 +315,10 @@ fn undo_each(steps: Vec<Done>, report: &mut dyn Progress) -> Result<Transfer, Er
                 } else {
                     Transfer::Done
                 }
+            }
+            Done::MadeDir { path } => {
+                let _ = std::fs::remove_dir(path);
+                Transfer::Done
             }
             Done::Trashed { from, since } => {
                 if !report.step(Step::Starting(&from)) {

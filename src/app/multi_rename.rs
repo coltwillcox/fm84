@@ -1,6 +1,8 @@
 //! F2 with a selection: rename every chosen entry by a pattern - `[N]` the
 //! name, `[E]` the extension, `[C]` a counter - then find and replace and a
 //! case change, with old and new names side by side before anything happens.
+//! A `/` in the new name sorts the entry into folders below its directory -
+//! `[Exif:year]/[Exif:month]/[N].[E]` - made as needed.
 
 use super::*;
 
@@ -153,7 +155,7 @@ impl MultiRename {
             .iter()
             .zip(&names)
             .zip(&changing)
-            .map(|((entry, name), &changing)| if changing { entry.path.with_file_name(name) } else { entry.path.clone() })
+            .map(|((entry, name), &changing)| if changing { target_of(&entry.path, name) } else { entry.path.clone() })
             .collect();
         // What moves away frees its name for another - compared as the
         // filesystem compares names, like the rest.
@@ -162,12 +164,18 @@ impl MultiRename {
         for target in &targets {
             *seen.entry(fold_for_fs(target)).or_default() += 1;
         }
+        // The folders the new names go into, below each entry's own
+        // directory: one that is also a new name, or a file already there,
+        // is in the way.
+        let folders: Vec<Vec<PathBuf>> = self.entries.iter().zip(&targets).map(|(entry, target)| new_folders(&entry.path, target)).collect();
+        let all_folders: HashSet<OsString> = folders.iter().flatten().map(|folder| fold_for_fs(folder)).collect();
         self.entries
             .iter()
             .zip(names)
             .zip(targets.iter().zip(changing))
             .zip(missing)
-            .map(|(((entry, name), (target, changing)), lacking)| {
+            .zip(&folders)
+            .map(|((((entry, name), (target, changing)), lacking), folders)| {
                 let problem = if !changing {
                     // Unchanged, it only blocks another.
                     (seen[&fold_for_fs(target)] > 1).then_some(RenameProblem::Twice)
@@ -175,11 +183,11 @@ impl MultiRename {
                     Some(RenameProblem::Unreadable)
                 } else if lacking {
                     Some(RenameProblem::NoMetadata)
-                } else if !crate::fs_ops::is_plain_name(&name) {
+                } else if !is_plain_relative(&name) {
                     Some(RenameProblem::NotPlain)
-                } else if seen[&fold_for_fs(target)] > 1 {
+                } else if seen[&fold_for_fs(target)] > 1 || all_folders.contains(&fold_for_fs(target)) {
                     Some(RenameProblem::Twice)
-                } else if !leaving.contains(&fold_for_fs(target)) && path_exists(target) && !crate::fs_ops::is_same_entry(&entry.path, target) {
+                } else if folders.iter().any(|folder| folder.symlink_metadata().is_ok_and(|metadata| !metadata.is_dir())) || (!leaving.contains(&fold_for_fs(target)) && path_exists(target) && !crate::fs_ops::is_same_entry(&entry.path, target)) {
                     Some(RenameProblem::Taken)
                 } else {
                     None
@@ -200,6 +208,61 @@ pub(super) fn fold_for_fs(path: &Path) -> OsString {
     } else {
         path.as_os_str().to_os_string()
     }
+}
+
+/// What divides a new name into folders: `/`, and on Windows `\` too, its
+/// own separator. Elsewhere `\` is a character a name may hold.
+const FOLDER_SEPARATORS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+
+/// Where `path` goes under its new `name`: beside itself, or - the name
+/// holding a separator - into folders below its directory.
+pub fn target_of(path: &Path, name: &str) -> PathBuf {
+    let mut target = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    target.extend(name.split(FOLDER_SEPARATORS));
+    target
+}
+
+/// A new name that stays where it should: one plain name, or plain names
+/// joined by separators into folders below the entry's directory - none
+/// empty, `.` or `..`.
+pub fn is_plain_relative(name: &str) -> bool {
+    name.split(FOLDER_SEPARATORS).all(crate::fs_ops::is_plain_name)
+}
+
+/// The folders between `path`'s directory and `target`, outermost first:
+/// none for a name beside it.
+fn new_folders(path: &Path, target: &Path) -> Vec<PathBuf> {
+    let Some(dir) = path.parent() else {
+        return Vec::new();
+    };
+    target
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| *folder != dir && folder.starts_with(dir))
+        .map(Path::to_path_buf)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect()
+}
+
+/// Make the folders `moves` go into that are not there yet. Returns those
+/// made, outermost first, for Ctrl+Z to take away again; the error comes with
+/// them, so what was made is still known.
+fn make_folders(moves: &[(PathBuf, PathBuf)]) -> Result<Vec<PathBuf>, (Vec<PathBuf>, std::io::Error)> {
+    let mut made: Vec<PathBuf> = Vec::new();
+    for (from, to) in moves {
+        for folder in new_folders(from, to) {
+            if folder.symlink_metadata().is_ok() {
+                continue;
+            }
+            match std::fs::create_dir(&folder) {
+                Ok(()) => made.push(folder),
+                Err(error) => return Err((made, error)),
+            }
+        }
+    }
+    Ok(made)
 }
 
 /// `old`'s name and extension: the extension follows the last dot, with none
@@ -409,15 +472,25 @@ impl AppState {
             .iter()
             .zip(&preview)
             .filter(|(entry, (name, _))| *name != entry.old)
-            .map(|(entry, (name, _))| (entry.path.clone(), entry.path.with_file_name(name)))
+            .map(|(entry, (name, _))| (entry.path.clone(), target_of(&entry.path, name)))
             .collect();
-        let result = rename_all(&moves);
+        let (made, result) = match make_folders(&moves) {
+            Ok(made) => (made, rename_all(&moves)),
+            Err((made, error)) => (made, Err((0, error))),
+        };
 
         let renamed = match &result {
             Ok(()) => moves.len(),
             Err((done, _)) => *done,
         };
-        self.journal_renames(&moves[..renamed]);
+        // Nothing moved in: the folders made for it go again at once.
+        let made = if renamed == 0 {
+            made.iter().rev().for_each(|folder| drop(std::fs::remove_dir(folder)));
+            Vec::new()
+        } else {
+            made
+        };
+        self.journal_renames_into(&moves[..renamed], made);
         for (from, to) in moves.iter().take(renamed) {
             if let Some(size) = self.dir_sizes.remove(from) {
                 self.dir_sizes.insert(to.clone(), size);
@@ -431,7 +504,8 @@ impl AppState {
         let landing = state.selected().and_then(|index| children.get(index)).map(|item| {
             let at = item.path_in(dir);
             let now = moves.iter().take(renamed).find(|(from, _)| *from == at).map(|(_, to)| to.clone()).unwrap_or(at);
-            now.strip_prefix(dir).map(|relative| relative.as_os_str().to_owned()).unwrap_or_else(|_| item.name_os.clone())
+            // Sorted into a folder, the cursor goes to the folder.
+            now.strip_prefix(dir).ok().and_then(|relative| relative.iter().next()).map(std::ffi::OsStr::to_os_string).unwrap_or_else(|| item.name_os.clone())
         });
         if result.is_ok() {
             self.clear_active_selections();
@@ -446,7 +520,13 @@ impl AppState {
 impl AppState {
     /// Journal the renames done, for Ctrl+Z.
     pub(crate) fn journal_renames(&mut self, moves: &[(PathBuf, PathBuf)]) {
-        let steps: Vec<Done> = moves
+        self.journal_renames_into(moves, Vec::new());
+    }
+
+    /// Journal the renames done, and the folders made for them - taken away
+    /// on Ctrl+Z if empty by then.
+    fn journal_renames_into(&mut self, moves: &[(PathBuf, PathBuf)], made: Vec<PathBuf>) {
+        let mut steps: Vec<Done> = moves
             .iter()
             .filter_map(|(from, to)| {
                 let mark = Mark::of(to, false)?;
@@ -455,6 +535,7 @@ impl AppState {
             .collect();
         self.scores.files_renamed += steps.len() as u64;
         self.scores.save();
+        steps.extend(made.into_iter().map(|path| Done::MadeDir { path }));
         self.journal(UndoKind::Rename, steps);
     }
 }
@@ -527,6 +608,24 @@ fn rename_through_scratch(moves: &[(PathBuf, PathBuf)]) -> Result<(), (usize, st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `/` makes folders everywhere; `\` only on Windows, where it is the
+    /// separator - elsewhere it is part of the name.
+    #[test]
+    fn a_separator_in_a_new_name_makes_folders() {
+        let file = Path::new("dir").join("photo.jpg");
+        assert_eq!(target_of(&file, "2026/03/photo.jpg"), Path::new("dir").join("2026").join("03").join("photo.jpg"));
+        assert!(is_plain_relative("2026/03/photo.jpg"));
+        assert!(!is_plain_relative("2026//photo.jpg") && !is_plain_relative("../photo.jpg") && !is_plain_relative("a/"));
+        if cfg!(windows) {
+            assert_eq!(target_of(&file, "2026\\03\\photo.jpg"), Path::new("dir").join("2026").join("03").join("photo.jpg"));
+            assert!(is_plain_relative("2026\\03/photo.jpg"));
+            assert!(!is_plain_relative("2026\\\\photo.jpg") && !is_plain_relative("..\\photo.jpg"));
+        } else {
+            assert_eq!(target_of(&file, "a\\b.jpg"), Path::new("dir").join("a\\b.jpg"));
+            assert!(is_plain_relative("a\\b.jpg"));
+        }
+    }
 
     fn named(old: &str, index: usize, pattern: &str) -> String {
         new_name(old, index, pattern, "", "", CaseChange::Unchanged)
