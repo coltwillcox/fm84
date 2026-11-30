@@ -904,6 +904,17 @@ impl AppState {
         }
     }
 
+    /// Whether the open dialog's field is a password, drawn as dots - and
+    /// never copied out of.
+    pub fn dialog_field_is_secret(&self) -> bool {
+        match &self.dialog {
+            Some(Dialog::Password(_)) => true,
+            Some(Dialog::Pack(form)) => matches!(form.focus, PACK_PASSWORD_ROW | PACK_AGAIN_ROW),
+            Some(Dialog::Lock(form)) => form.focus != LOCK_INTO_ROW,
+            _ => false,
+        }
+    }
+
     /// True while a popup covers the screen. What is behind must stay still: it
     /// is hidden, and the popup answers for it.
     pub fn popup_is_open(&self) -> bool {

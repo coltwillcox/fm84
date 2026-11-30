@@ -458,3 +458,68 @@ fn del_on_the_post_screen_is_setup_and_anything_else_skips_it() {
     assert!(!crate::input::setup_from_post(&mut app_state, &Event::Key(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE))));
     assert!(app_state.dialog.is_none());
 }
+
+/// F2's field, like every dialog's: Shift with the arrows, Home and End
+/// selects, Ctrl+A all of it; Ctrl+C and Ctrl+X copy and cut, Ctrl+V pastes
+/// (fm84's clipboard, as tests read no other), typing replaces the selection.
+#[test]
+fn a_fields_text_is_selected_copied_cut_and_pasted() {
+    let dir = std::env::temp_dir().join(format!("fm84-field-clip-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("notes.txt"), "").unwrap();
+    let mut app_state = AppState::new();
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, dir.clone(), Some("notes.txt".as_ref()));
+    let ctrl = |app_state: &mut AppState, c: char| handle_key(app_state, KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    let shift = |app_state: &mut AppState, code: KeyCode| handle_key(app_state, KeyEvent::new(code, KeyModifiers::SHIFT));
+
+    press(&mut app_state, KeyCode::F(2));
+    // The extension, selected from the end and copied.
+    for _ in 0..4 {
+        shift(&mut app_state, KeyCode::Left);
+    }
+    assert_eq!(app_state.dialog_input().unwrap().selected_text().as_deref(), Some(".txt"));
+    ctrl(&mut app_state, 'c');
+    assert_eq!(app_state.clipboard, ".txt");
+    assert!(matches!(app_state.dialog, Some(Dialog::Rename(_))), "the dialog stays");
+    // Typing replaces it; Left without Shift ends a selection at its start.
+    press(&mut app_state, KeyCode::Char('!'));
+    assert_eq!(app_state.dialog_input().unwrap().text, "notes!");
+    shift(&mut app_state, KeyCode::Home);
+    press(&mut app_state, KeyCode::Left);
+    let input = app_state.dialog_input().unwrap();
+    assert_eq!((input.cursor, input.selection()), (0, None));
+    // Pasted at the cursor, then all of it cut.
+    ctrl(&mut app_state, 'v');
+    assert_eq!(app_state.dialog_input().unwrap().text, ".txtnotes!");
+    ctrl(&mut app_state, 'a');
+    ctrl(&mut app_state, 'x');
+    assert_eq!(app_state.dialog_input().unwrap().text, "");
+    assert_eq!(app_state.clipboard, ".txtnotes!");
+    // Pasted over a selection, which it replaces.
+    app_state.clipboard = "renamed.md".to_string();
+    press(&mut app_state, KeyCode::Char('x'));
+    shift(&mut app_state, KeyCode::Left);
+    ctrl(&mut app_state, 'v');
+    assert_eq!(app_state.dialog_input().unwrap().text, "renamed.md");
+    press(&mut app_state, KeyCode::Enter);
+    assert!(dir.join("renamed.md").exists());
+
+    // A password is pasted into, but never copied out of.
+    app_state.dialog = Some(Dialog::Password(Box::new(crate::app::PasswordAsk {
+        archive: dir.join("x.zip"),
+        input: crate::app::TextInput::new(),
+        wrong: false,
+        then: Box::new(|_| {}),
+    })));
+    ctrl(&mut app_state, 'v');
+    ctrl(&mut app_state, 'a');
+    app_state.clipboard.clear();
+    ctrl(&mut app_state, 'c');
+    ctrl(&mut app_state, 'x');
+    assert_eq!(app_state.clipboard, "");
+    assert_eq!(app_state.dialog_input().unwrap().text, "renamed.md");
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}

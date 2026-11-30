@@ -139,6 +139,10 @@ fn handle_key(app_state: &mut AppState, key: KeyEvent) -> bool {
 
 /// Ctrl or Alt with a character.
 fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
+    // A dialog's field takes the usual text keys first.
+    if modifiers == KeyModifiers::CONTROL && field_clipboard_key(app_state, c) {
+        return;
+    }
     // Not behind a dialog or error: the covered view could not show the key's
     // effect. Nor in a panel during a job, about to be reread.
     let clear = app_state.dialog.is_none() && app_state.error.is_none();
@@ -424,7 +428,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
         Some(Dialog::Options { editing: Some(_) }) => match code {
             KeyCode::Esc => app_state.options_cancel_edit(),
             KeyCode::Enter => app_state.options_commit_edit(),
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::Options { editing: None }) => match code {
             KeyCode::Esc | KeyCode::F(11) => app_state.dialog = None,
@@ -445,21 +449,21 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
         Some(Dialog::Rename(_)) => match code {
             KeyCode::Esc | KeyCode::F(2) => app_state.dialog = None,
             KeyCode::Enter => handle_rename(app_state),
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::Create { .. }) => match code {
             KeyCode::Esc => app_state.dialog = None,
             KeyCode::F(7) => toggle_create(app_state, true),
             KeyCode::F(4) if key.modifiers.contains(KeyModifiers::SHIFT) => toggle_create(app_state, false),
             KeyCode::Enter => handle_create_confirm(app_state),
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::Delete { .. }) if yes => handle_delete_confirm(app_state),
         // Y and N type into the destination; only Enter and Esc answer.
         Some(Dialog::Transfer { .. }) => match code {
             KeyCode::Enter => handle_transfer_confirm(app_state),
             KeyCode::Esc => app_state.dialog = None,
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::Symlink { .. }) => match code {
             KeyCode::Enter => handle_symlink_confirm(app_state),
@@ -469,7 +473,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
                     *hard = !*hard;
                 }
             }
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::Checksums(_)) => checksums_key(app_state, code),
         Some(Dialog::DirEdit(_)) => dir_edit_key(app_state, code),
@@ -558,10 +562,10 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::PageUp => app_state.move_revision_cursor(-10),
             KeyCode::PageDown => app_state.move_revision_cursor(10),
             KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete => {
-                edit_text(app_state, code);
+                edit_text(app_state, key);
                 app_state.revisions_typed();
             }
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         // Up and Down move between the name and the options; on an option,
         // Space and the arrows change it, and on the name they type.
@@ -571,7 +575,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Esc => app_state.dialog = None,
             KeyCode::Up => move_pack_focus(app_state, false),
             KeyCode::Down => move_pack_focus(app_state, true),
-            _ if form.on_field() => edit_text(app_state, code),
+            _ if form.on_field() => edit_text(app_state, key),
             KeyCode::Char(' ') | KeyCode::Right => change_pack_option(app_state, true),
             KeyCode::Left => change_pack_option(app_state, false),
             _ => {}
@@ -582,17 +586,17 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Esc => app_state.dialog = None,
             KeyCode::Up | KeyCode::BackTab => move_lock_focus(app_state, false),
             KeyCode::Down | KeyCode::Tab => move_lock_focus(app_state, true),
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::Password(_)) => match code {
             KeyCode::Enter => app_state.confirm_password(),
             KeyCode::Esc => app_state.dialog = None,
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::Extract { .. }) => match code {
             KeyCode::Enter => handle_extract_confirm(app_state),
             KeyCode::Esc => app_state.dialog = None,
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::LargeFile(_)) if yes => app_state.confirm_large_file(),
         Some(Dialog::Delete { .. } | Dialog::LargeFile(_)) if no => app_state.dialog = None,
@@ -663,7 +667,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
                 KeyCode::Left if on_case => app_state.multi_rename_case(false),
                 KeyCode::Right | KeyCode::Char(' ') if on_case => app_state.multi_rename_case(true),
                 _ if on_case => {}
-                _ => edit_text(app_state, code),
+                _ => edit_text(app_state, key),
             }
         }
         Some(Dialog::Attributes(_)) => match code {
@@ -671,7 +675,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Enter => app_state.apply_attributes(),
             KeyCode::Tab | KeyCode::Down => app_state.attributes_switch_field(true),
             KeyCode::BackTab | KeyCode::Up => app_state.attributes_switch_field(false),
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::Bookmarks { .. }) => {
             let shift = key.modifiers.contains(KeyModifiers::SHIFT);
@@ -702,7 +706,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
         Some(Dialog::Mixtapes(list)) if list.naming.is_some() => match code {
             KeyCode::Esc => app_state.cancel_mixtape_name(),
             KeyCode::Enter => app_state.commit_mixtape_name(),
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         Some(Dialog::Mixtapes(_)) => match code {
             KeyCode::Esc => app_state.dialog = None,
@@ -802,10 +806,10 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::PageUp => app_state.move_palette_cursor(-10),
             KeyCode::PageDown => app_state.move_palette_cursor(10),
             KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete => {
-                edit_text(app_state, code);
+                edit_text(app_state, key);
                 app_state.palette_typed();
             }
-            _ => edit_text(app_state, code),
+            _ => edit_text(app_state, key),
         },
         // Typing narrows the list; arrows move through it.
         Some(Dialog::History(_)) => {
@@ -818,10 +822,10 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
                 KeyCode::PageUp => app_state.move_history_cursor(-page),
                 KeyCode::PageDown => app_state.move_history_cursor(page),
                 KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete => {
-                    edit_text(app_state, code);
+                    edit_text(app_state, key);
                     app_state.history_typed();
                 }
-                _ => edit_text(app_state, code),
+                _ => edit_text(app_state, key),
             }
         }
         Some(Dialog::Branches(_)) => match code {
@@ -853,7 +857,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
                 KeyCode::BackTab | KeyCode::Up => app_state.find_files_switch_field(false),
                 KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right if on_regex => app_state.find_files_toggle_regex(),
                 _ if on_regex => {}
-                _ => edit_text(app_state, code),
+                _ => edit_text(app_state, key),
             }
         }
         Some(Dialog::FindFiles(_)) => {
@@ -881,7 +885,7 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Char(c) if kind == PromptKind::GoToOffset && !c.is_ascii_hexdigit() && !matches!(c, 'x' | 'X' | 'h' | 'H') => {}
             KeyCode::Tab if kind == PromptKind::GoTo => app_state.complete_go_to(),
             _ => {
-                edit_text(app_state, code);
+                edit_text(app_state, key);
                 app_state.filter_typed();
             }
         },
@@ -892,20 +896,60 @@ fn dialog_key(app_state: &mut AppState, key: KeyEvent) -> bool {
 
 /// The keys that edit a dialog's text line: characters, Backspace and Delete,
 /// and cursor movement.
-fn edit_text(app_state: &mut AppState, code: KeyCode) {
+fn edit_text(app_state: &mut AppState, key: KeyEvent) {
     let Some(input) = app_state.dialog_input() else {
         return;
     };
-    match code {
+    let selecting = key.modifiers.contains(KeyModifiers::SHIFT);
+    match key.code {
         KeyCode::Char(c) => input.insert(c),
         KeyCode::Backspace => input.backspace(),
         KeyCode::Delete => input.delete_forward(),
-        KeyCode::Left => input.move_left(),
-        KeyCode::Right => input.move_right(),
-        KeyCode::Home => input.move_home(),
-        KeyCode::End => input.move_end(),
+        KeyCode::Left => input.move_left_selecting(selecting),
+        KeyCode::Right => input.move_right_selecting(selecting),
+        KeyCode::Home => input.move_home_selecting(selecting),
+        KeyCode::End => input.move_end_selecting(selecting),
         _ => {}
     }
+}
+
+/// Ctrl+A, Ctrl+C, Ctrl+X and Ctrl+V in a dialog's field: select it all, copy
+/// or cut the selection - to fm84's clipboard and, by the terminal, the
+/// system's - and paste the system clipboard, or fm84's where that cannot be
+/// read. A password is never copied out. True if the key was one of them.
+fn field_clipboard_key(app_state: &mut AppState, c: char) -> bool {
+    if app_state.error.is_some() || !matches!(c, 'a' | 'c' | 'x' | 'v') {
+        return false;
+    }
+    let secret = app_state.dialog_field_is_secret();
+    let Some(input) = app_state.dialog_input() else {
+        return false;
+    };
+    match c {
+        'a' => input.select_all(),
+        'c' | 'x' => {
+            let Some(text) = input.selected_text().filter(|_| !secret) else {
+                return true;
+            };
+            if c == 'x' {
+                input.delete_selection();
+            }
+            crate::utils::set_system_clipboard(&text);
+            app_state.clipboard = text;
+        }
+        _ => {
+            let text = crate::utils::read_system_clipboard(64 * 1024).filter(|text| !text.is_empty()).unwrap_or_else(|| app_state.clipboard.clone());
+            if let Some(input) = app_state.dialog_input() {
+                input.insert_text(&text);
+            }
+        }
+    }
+    // What narrows as it is typed narrows to this too.
+    app_state.filter_typed();
+    app_state.history_typed();
+    app_state.revisions_typed();
+    app_state.palette_typed();
+    true
 }
 
 /// Bracketed paste: the terminal delivers the system clipboard as one event
@@ -917,12 +961,11 @@ fn handle_paste(app_state: &mut AppState, text: &str) {
     }
     if let Some(input) = app_state.dialog_input() {
         // One line: a pasted newline would end it, so none go in.
-        for character in text.chars().filter(|character| !character.is_control()) {
-            input.insert(character);
-        }
+        input.insert_text(text);
         app_state.filter_typed();
         app_state.history_typed();
         app_state.revisions_typed();
+        app_state.palette_typed();
     } else if app_state.dialog.is_none() && app_state.is_editing() {
         app_state.editor_insert_text(text);
     }
