@@ -149,11 +149,12 @@ impl TextInput {
     /// other control characters are left out.
     pub fn insert_text(&mut self, text: &str) {
         self.delete_selection();
-        for character in text.chars().filter(|character| !character.is_control()) {
-            let idx = self.byte_index();
-            self.text.insert(idx, character);
-            self.cursor += 1;
-        }
+        // In one piece: a character at a time, each found from the start, took
+        // seconds for a long paste.
+        let line: String = text.chars().filter(|character| !character.is_control()).collect();
+        let idx = self.byte_index();
+        self.text.insert_str(idx, &line);
+        self.cursor += line.chars().count();
     }
 
     pub fn backspace(&mut self) {
@@ -319,6 +320,20 @@ mod tests {
         assert_eq!(input.selected_text().as_deref(), Some("héllo"));
         input.move_right_selecting(false);
         assert_eq!((input.cursor, input.selection()), (5, None));
+    }
+
+    /// A long paste goes in at once, not a character at a time - which took
+    /// seconds for 64 KiB.
+    #[test]
+    fn a_long_paste_goes_in_quickly() {
+        let mut input = typed("[]");
+        input.move_left_selecting(false);
+        let text = "é".repeat(256 * 1024);
+        let started = std::time::Instant::now();
+        input.insert_text(&text);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+        assert_eq!((input.text.len(), input.cursor), (text.len() + 2, 256 * 1024 + 1));
+        assert!(input.text.starts_with("[é") && input.text.ends_with("é]"));
     }
 
     #[test]
