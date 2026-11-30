@@ -2690,3 +2690,11 @@ msgstr un son montre sa forme d'onde
 
 msgid  a binary as its bytes, Tab hex/characters
 msgstr un binaire en octets, Tab hex/caractères
+
+# Ctrl+V in a panel: the clipboard as a file.
+
+msgid  Pasted as {name}
+msgstr Collé sous le nom {name}
+
+msgid  Nothing to paste: the clipboard is empty
+msgstr Rien à coller : le presse-papiers est vide

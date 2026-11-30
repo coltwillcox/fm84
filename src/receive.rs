@@ -215,22 +215,7 @@ fn save(stream: &mut TcpStream, request: &Request, name: &str, size: u64, id: u6
         return Err(error);
     }
     // A name free now, placed only if still free.
-    let mut tries = 0;
-    loop {
-        let target = if crate::fs_ops::path_exists(&wanted) {
-            crate::fs_ops::free_name_among(&wanted, crate::fs_ops::path_exists)
-        } else {
-            wanted.clone()
-        };
-        match crate::fs_ops::try_place(&temp, &target, false) {
-            Ok(()) => return Ok(target),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && tries < 5 => tries += 1,
-            Err(error) => {
-                let _ = std::fs::remove_file(&temp);
-                return Err(error);
-            }
-        }
-    }
+    crate::fs_ops::place_free(&temp, &wanted)
 }
 
 /// Decode `%XX` in a path to bytes; invalid UTF-8 is repaired.

@@ -2689,3 +2689,11 @@ msgstr ein Ton zeigt seine Wellenform
 
 msgid  a binary as its bytes, Tab hex/characters
 msgstr Binärdatei als Bytes, Tab Hex/Zeichen
+
+# Ctrl+V in a panel: the clipboard as a file.
+
+msgid  Pasted as {name}
+msgstr Eingefügt als {name}
+
+msgid  Nothing to paste: the clipboard is empty
+msgstr Nichts einzufügen: die Zwischenablage ist leer

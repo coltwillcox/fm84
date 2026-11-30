@@ -188,30 +188,7 @@ fn body(stream: &mut TcpStream, request: &crate::share::Request) -> Result<Strin
 /// Write `text` whole as NOTE in `dir`, or numbered beside one - never over it.
 /// Returns where it went.
 fn save(dir: &Path, text: &str) -> io::Result<PathBuf> {
-    let wanted = dir.join(NOTE);
-    let (temp, mut file) = crate::fs_ops::temp_beside(&wanted)?;
-    let written = file.write_all(text.as_bytes()).and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(error) = written {
-        let _ = std::fs::remove_file(&temp);
-        return Err(error);
-    }
-    let mut tries = 0;
-    loop {
-        let target = if crate::fs_ops::path_exists(&wanted) {
-            crate::fs_ops::free_name_among(&wanted, crate::fs_ops::path_exists)
-        } else {
-            wanted.clone()
-        };
-        match crate::fs_ops::try_place(&temp, &target, false) {
-            Ok(()) => return Ok(target),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && tries < 5 => tries += 1,
-            Err(error) => {
-                let _ = std::fs::remove_file(&temp);
-                return Err(error);
-            }
-        }
-    }
+    crate::fs_ops::write_new(&dir.join(NOTE), text.as_bytes())
 }
 
 /// The phone's page, in fm84's language and theme colours.

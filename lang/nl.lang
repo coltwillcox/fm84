@@ -2688,3 +2688,11 @@ msgstr een geluid toont zijn golfvorm
 
 msgid  a binary as its bytes, Tab hex/characters
 msgstr een binair bestand als bytes, Tab hex/tekens
+
+# Ctrl+V in a panel: the clipboard as a file.
+
+msgid  Pasted as {name}
+msgstr Geplakt als {name}
+
+msgid  Nothing to paste: the clipboard is empty
+msgstr Niets om te plakken: het klembord is leeg

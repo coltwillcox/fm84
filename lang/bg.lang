@@ -2688,3 +2688,11 @@ msgstr звукът показва вълната си
 
 msgid  a binary as its bytes, Tab hex/characters
 msgstr двоичен файл като байтове, Tab hex/знаци
+
+# Ctrl+V in a panel: the clipboard as a file.
+
+msgid  Pasted as {name}
+msgstr Поставено като {name}
+
+msgid  Nothing to paste: the clipboard is empty
+msgstr Няма какво да се постави: клипбордът е празен

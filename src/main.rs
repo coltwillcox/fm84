@@ -303,6 +303,7 @@ fn run(terminal: &mut Tui, left: Option<std::path::PathBuf>, right: Option<std::
         app_state.poll_receive();
         app_state.poll_null_modem();
         app_state.poll_phone_clipboard();
+        app_state.poll_paste();
         for key in app_state.poll_remote() {
             input::handle_remote_key(&mut app_state, key);
         }

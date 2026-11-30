@@ -311,6 +311,8 @@ fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
             // which reads as Ctrl+7.
             '/' | '_' | '7' if in_editor => app_state.editor_toggle_comment(),
             'v' if in_editor => app_state.editor_paste(),
+            // Ctrl+V in a panel: the clipboard as a new file there.
+            'v' if in_panel => app_state.paste_as_file(),
             // Ctrl+R rereads both panels from disk.
             'r' if !app_state.is_modal_open() => {
                 app_state.reload_panel(Side::Left, None);

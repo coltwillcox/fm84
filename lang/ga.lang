@@ -2806,3 +2806,11 @@ msgstr taispeánann fuaim a tonnchruth
 
 msgid  a binary as its bytes, Tab hex/characters
 msgstr comhad dénártha ina bhearta, Tab heics/carachtair
+
+# Ctrl+V in a panel: the clipboard as a file.
+
+msgid  Pasted as {name}
+msgstr Greamaithe mar {name}
+
+msgid  Nothing to paste: the clipboard is empty
+msgstr Dada le greamú: tá an ghearrthaisce folamh

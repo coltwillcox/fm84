@@ -2689,3 +2689,11 @@ msgstr звукот ја покажува својата бранова форм
 
 msgid  a binary as its bytes, Tab hex/characters
 msgstr бинарна датотека како бајти, Tab hex/знаци
+
+# Ctrl+V in a panel: the clipboard as a file.
+
+msgid  Pasted as {name}
+msgstr Залепено како {name}
+
+msgid  Nothing to paste: the clipboard is empty
+msgstr Нема што да се залепи: таблата со исечоци е празна

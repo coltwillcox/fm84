@@ -2728,3 +2728,11 @@ msgstr zvuk ukáže svou vlnu
 
 msgid  a binary as its bytes, Tab hex/characters
 msgstr binární soubor po bajtech, Tab hex/znaky
+
+# Ctrl+V in a panel: the clipboard as a file.
+
+msgid  Pasted as {name}
+msgstr Vloženo jako {name}
+
+msgid  Nothing to paste: the clipboard is empty
+msgstr Není co vložit: schránka je prázdná

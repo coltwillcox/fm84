@@ -50,6 +50,7 @@ mod night_drive;
 mod null_modem;
 mod open_with;
 mod palette;
+mod paste;
 mod phone_clipboard;
 mod post;
 mod preview;
@@ -74,8 +75,8 @@ mod viewing;
 
 pub use self::{
     animation::*, archives::*, attribute_form::*, basket::*, branches::*, dir_edit::*, dossier::*, duplicates::*, editing::*, explosion::*, filter::*, find_files::*, flat::*, ghosts::*, git_gutter::*, git_marks::*, git_stage::*, history::*,
-    info_column::*, jobs::*, listing::*, multi_rename::*, null_modem::*, open_with::*, palette::*, phone_clipboard::*, post::*, preview::*, receive::*, remote::*, selection::*, share::*, sync::*, tabs::*, text_input::*, tree::*, undo::*, user_menu::*,
-    viewing::*,
+    info_column::*, jobs::*, listing::*, multi_rename::*, null_modem::*, open_with::*, palette::*, paste::*, phone_clipboard::*, post::*, preview::*, receive::*, remote::*, selection::*, share::*, sync::*, tabs::*, text_input::*, tree::*, undo::*,
+    user_menu::*, viewing::*,
 };
 
 /// What the status bar prompt asks for: in the viewer or editor, a search term
@@ -430,6 +431,8 @@ pub struct AppState {
     pub undo: Vec<Undo>,
     /// Alt+W: a phone driving fm84, while running.
     pub remote: Option<Box<RemoteView>>,
+    /// Ctrl+V: the clipboard on its way into a file.
+    pub pasting: Option<Pasting>,
     /// Alt+B's mixtapes: named baskets kept across runs, one playing - the one
     /// Alt+B adds to.
     pub tapes: crate::options::Mixtapes,
@@ -855,6 +858,7 @@ impl AppState {
             stay_put: false,
             undo: Vec::new(),
             remote: None,
+            pasting: None,
             tapes: if cfg!(test) { crate::options::Mixtapes::default() } else { crate::options::Mixtapes::load() },
             jumps: if cfg!(test) { crate::options::Jumps::default() } else { crate::options::Jumps::load() },
             info_cache: HashMap::new(),

@@ -2689,3 +2689,11 @@ msgstr ένας ήχος δείχνει την κυματομορφή του
 
 msgid  a binary as its bytes, Tab hex/characters
 msgstr δυαδικό ως bytes, Tab hex/χαρακτήρες
+
+# Ctrl+V in a panel: the clipboard as a file.
+
+msgid  Pasted as {name}
+msgstr Επικολλήθηκε ως {name}
+
+msgid  Nothing to paste: the clipboard is empty
+msgstr Τίποτα για επικόλληση: το πρόχειρο είναι άδειο

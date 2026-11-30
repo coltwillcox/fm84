@@ -525,6 +525,37 @@ pub(crate) fn try_place(temp: &Path, dest: &Path, replacing: bool) -> Result<(),
     }
 }
 
+/// Place a complete temporary at `wanted`, or - something being there, or
+/// arriving meanwhile - beside it as `name (2)`, never over anything. Returns
+/// where it went; the temporary is removed if it could not be placed.
+pub fn place_free(temp: &Path, wanted: &Path) -> Result<PathBuf, Error> {
+    let mut tries = 0;
+    loop {
+        let target = if path_exists(wanted) { free_name(wanted) } else { wanted.to_path_buf() };
+        match try_place(temp, &target, false) {
+            Ok(()) => return Ok(target),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists && tries < 5 => tries += 1,
+            Err(error) => {
+                let _ = remove_file(temp);
+                return Err(error);
+            }
+        }
+    }
+}
+
+/// Write `bytes` whole as a new file at `wanted`, or numbered beside what is
+/// there - never over it. Returns where it went.
+pub fn write_new(wanted: &Path, bytes: &[u8]) -> Result<PathBuf, Error> {
+    let (temp, mut file) = temp_beside(wanted)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(error) = written {
+        let _ = remove_file(&temp);
+        return Err(error);
+    }
+    place_free(&temp, wanted)
+}
+
 /// Give a copy its source's access and modified times, as cp -p and file
 /// managers do. May fail, like permissions: some filesystems keep no such
 /// times, or refuse ours.

@@ -2689,3 +2689,11 @@ msgstr bir ses dalga biçimini gösterir
 
 msgid  a binary as its bytes, Tab hex/characters
 msgstr ikili dosya bayt olarak, Tab hex/karakter
+
+# Ctrl+V in a panel: the clipboard as a file.
+
+msgid  Pasted as {name}
+msgstr {name} olarak yapıştırıldı
+
+msgid  Nothing to paste: the clipboard is empty
+msgstr Yapıştırılacak bir şey yok: pano boş

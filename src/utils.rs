@@ -141,6 +141,13 @@ pub fn paste_commands(wayland: bool, x11: bool) -> Vec<&'static [&'static str]> 
 /// most `most` bytes of UTF-8. Still running by then, it is killed: a hung
 /// clipboard owner would otherwise block this.
 pub fn run_paste(command: &[&str], most: usize, wait: std::time::Duration) -> Option<String> {
+    let text = String::from_utf8(run_paste_bytes(command, most, wait)?).ok()?;
+    // PowerShell ends its output with its own line end.
+    Some(if cfg!(windows) { text.strip_suffix("\r\n").map(str::to_string).unwrap_or(text) } else { text })
+}
+
+/// As `run_paste`, the output as the bytes it is.
+pub fn run_paste_bytes(command: &[&str], most: usize, wait: std::time::Duration) -> Option<Vec<u8>> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let (program, args) = command.split_first()?;
@@ -158,12 +165,7 @@ pub fn run_paste(command: &[&str], most: usize, wait: std::time::Duration) -> Op
         match child.try_wait() {
             Ok(Some(status)) => {
                 let bytes = reader.join().ok()?;
-                if !status.success() || bytes.len() > most {
-                    return None;
-                }
-                let text = String::from_utf8(bytes).ok()?;
-                // PowerShell ends its output with its own line end.
-                return Some(if cfg!(windows) { text.strip_suffix("\r\n").map(str::to_string).unwrap_or(text) } else { text });
+                return (status.success() && bytes.len() <= most).then_some(bytes);
             }
             Ok(None) if started.elapsed() < wait => std::thread::sleep(std::time::Duration::from_millis(10)),
             _ => {
@@ -173,6 +175,61 @@ pub fn run_paste(command: &[&str], most: usize, wait: std::time::Duration) -> Op
             }
         }
     }
+}
+
+/// A picture on the system clipboard - a screenshot, an image copied in a
+/// browser - as its file's bytes and their ending, `png` most often. None if
+/// it holds none, it exceeds `most` bytes, or no tool reads it: on Wayland
+/// wl-paste, on X11 xclip, on macOS osascript.
+pub fn read_clipboard_image(most: usize) -> Option<(Vec<u8>, &'static str)> {
+    // Not from a test, which would read whatever its runner last copied.
+    if cfg!(test) {
+        return None;
+    }
+    let wait = std::time::Duration::from_secs(5);
+    let present = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let mut bytes = None;
+    if cfg!(target_os = "macos") {
+        let said = run_paste_bytes(&["osascript", "-e", "the clipboard as «class PNGf»"], most * 2 + 64, wait);
+        bytes = said.and_then(|said| applescript_data(&said));
+    }
+    if bytes.is_none() && present("WAYLAND_DISPLAY") {
+        let types = run_paste(&["wl-paste", "--list-types"], 64 * 1024, wait);
+        bytes = types.as_deref().and_then(image_type).and_then(|kind| run_paste_bytes(&["wl-paste", "--type", kind], most, wait));
+    }
+    if bytes.is_none() && present("DISPLAY") {
+        let types = run_paste(&["xclip", "-selection", "clipboard", "-out", "-target", "TARGETS"], 64 * 1024, wait);
+        bytes = types.as_deref().and_then(image_type).and_then(|kind| run_paste_bytes(&["xclip", "-selection", "clipboard", "-out", "-target", kind], most, wait));
+    }
+    let bytes = bytes?;
+    let ending = image_ending(&bytes)?;
+    Some((bytes, ending))
+}
+
+/// The picture type to ask for among the clipboard's offered `types`, one a
+/// line: PNG first, as screenshots come, then the other common ones, then any.
+pub fn image_type(types: &str) -> Option<&str> {
+    let offered: Vec<&str> = types.lines().map(str::trim).collect();
+    ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"]
+        .into_iter()
+        .find(|kind| offered.contains(kind))
+        .or_else(|| offered.into_iter().find(|kind| kind.starts_with("image/")))
+}
+
+/// The ending a picture's bytes call for, from what they are, not what the
+/// clipboard called them.
+pub fn image_ending(bytes: &[u8]) -> Option<&'static str> {
+    image::guess_format(bytes).ok()?.extensions_str().first().copied()
+}
+
+/// The bytes in osascript's answer for a picture: `«data PNGf89504E47…»`.
+pub fn applescript_data(said: &[u8]) -> Option<Vec<u8>> {
+    let said = std::str::from_utf8(said).ok()?.trim();
+    let hex = said.strip_prefix("«data ")?.strip_suffix('»')?.get(4..)?;
+    if hex.is_empty() || !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()).collect()
 }
 
 /// One word of an F11 command, with each `{}` replaced by `value`. Built as an
@@ -507,7 +564,7 @@ mod column_tests {
 
 #[cfg(test)]
 mod paste_tests {
-    use super::{paste_commands, run_paste};
+    use super::{applescript_data, image_ending, image_type, paste_commands, run_paste};
     use std::time::{Duration, Instant};
 
     /// Wayland's own program first, then X11's; neither without a display.
@@ -535,5 +592,29 @@ mod paste_tests {
         let started = Instant::now();
         assert_eq!(run_paste(&["sleep", "10"], 100, Duration::from_millis(200)), None);
         assert!(started.elapsed() < Duration::from_secs(5), "waited past its time");
+    }
+
+    /// Among what the clipboard offers, a picture: PNG first, then any.
+    #[test]
+    fn a_picture_is_asked_for_by_its_type() {
+        assert_eq!(image_type("text/plain\nimage/jpeg\nimage/png\n"), Some("image/png"));
+        assert_eq!(image_type("TARGETS\nimage/x-icon\n"), Some("image/x-icon"));
+        assert_eq!(image_type("text/plain\nUTF8_STRING\n"), None);
+    }
+
+    /// A picture's ending comes from its bytes.
+    #[test]
+    fn a_picture_is_named_for_what_it_is() {
+        assert_eq!(image_ending(b"\x89PNG\r\n\x1a\n...."), Some("png"));
+        assert_eq!(image_ending(b"\xff\xd8\xff\xe0...."), Some("jpg"));
+        assert_eq!(image_ending(b"plain text"), None);
+    }
+
+    /// osascript's way of printing a picture, read back as its bytes.
+    #[test]
+    fn a_picture_from_applescript_is_its_bytes() {
+        assert_eq!(applescript_data("«data PNGf89504E47»\n".as_bytes()), Some(vec![0x89, 0x50, 0x4e, 0x47]));
+        assert_eq!(applescript_data(b"\xc2\xabdata PNGf895\xc2\xbb"), None);
+        assert_eq!(applescript_data(b"some text"), None);
     }
 }
