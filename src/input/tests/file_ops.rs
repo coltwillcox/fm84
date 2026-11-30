@@ -1159,3 +1159,34 @@ fn f2_sorts_the_selection_into_folders_by_a_pattern() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A link to a directory is a folder to sort into, not a file in the way; a
+/// link to a file is in the way.
+#[cfg(unix)]
+#[test]
+fn f2_sorts_into_a_folder_reached_by_a_link() {
+    let dir = std::env::temp_dir().join(format!("fm84-sort-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("real")).unwrap();
+    std::fs::write(dir.join("a.txt"), "a").unwrap();
+    std::fs::write(dir.join("other"), "").unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("linked")).unwrap();
+    std::os::unix::fs::symlink(dir.join("other"), dir.join("to-file")).unwrap();
+    let mut app_state = AppState::new();
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, dir.clone(), Some("a.txt".as_ref()));
+    app_state.left.selected = ["a.txt"].iter().map(std::ffi::OsString::from).collect();
+    press(&mut app_state, KeyCode::F(2));
+    let problems = |app_state: &mut AppState, pattern: &str| {
+        let Some(Dialog::MultiRename(rename)) = &mut app_state.dialog else { panic!("no dialog") };
+        rename.fields[0].set(pattern.to_string());
+        rename.preview().into_iter().map(|(_, problem)| problem).collect::<Vec<_>>()
+    };
+    assert_eq!(problems(&mut app_state, "to-file/[N].[E]"), [Some(crate::app::RenameProblem::Taken)]);
+    assert_eq!(problems(&mut app_state, "linked/[N].[E]"), [None]);
+    press(&mut app_state, KeyCode::Enter);
+    assert!(app_state.error.is_none(), "{:?}", app_state.error);
+    assert_eq!(std::fs::read_to_string(dir.join("real/a.txt")).unwrap(), "a");
+    assert!(dir.join("linked").symlink_metadata().unwrap().file_type().is_symlink(), "the link stays a link");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

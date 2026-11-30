@@ -166,7 +166,7 @@ impl MultiRename {
         }
         // The folders the new names go into, below each entry's own
         // directory: one that is also a new name, or a file already there,
-        // is in the way.
+        // is in the way - not a link to a directory, which is gone into.
         let folders: Vec<Vec<PathBuf>> = self.entries.iter().zip(&targets).map(|(entry, target)| new_folders(&entry.path, target)).collect();
         let all_folders: HashSet<OsString> = folders.iter().flatten().map(|folder| fold_for_fs(folder)).collect();
         self.entries
@@ -187,7 +187,7 @@ impl MultiRename {
                     Some(RenameProblem::NotPlain)
                 } else if seen[&fold_for_fs(target)] > 1 || all_folders.contains(&fold_for_fs(target)) {
                     Some(RenameProblem::Twice)
-                } else if folders.iter().any(|folder| folder.symlink_metadata().is_ok_and(|metadata| !metadata.is_dir())) || (!leaving.contains(&fold_for_fs(target)) && path_exists(target) && !crate::fs_ops::is_same_entry(&entry.path, target)) {
+                } else if folders.iter().any(|folder| path_exists(folder) && !folder.is_dir()) || (!leaving.contains(&fold_for_fs(target)) && path_exists(target) && !crate::fs_ops::is_same_entry(&entry.path, target)) {
                     Some(RenameProblem::Taken)
                 } else {
                     None
