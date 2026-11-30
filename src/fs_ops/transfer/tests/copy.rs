@@ -468,3 +468,22 @@ fn keep_both_writes_beside_what_is_in_the_way() {
     assert_eq!(fs::read_to_string(onto.join("a.txt")).unwrap(), "old");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A name taken meanwhile: `try_place` keeps the temporary, to be placed under
+/// another name, where `place` lets it go.
+#[test]
+fn a_temporary_is_kept_to_place_again_when_its_name_was_taken() {
+    let dir = scratch("try-place");
+    let (temp, dest, other) = (dir.join("temp"), dir.join("taken"), dir.join("free"));
+    fs::write(&temp, "new").unwrap();
+    fs::write(&dest, "old").unwrap();
+    assert_eq!(try_place(&temp, &dest, false).unwrap_err().kind(), ErrorKind::AlreadyExists);
+    assert!(temp.exists());
+    try_place(&temp, &other, false).unwrap();
+    assert_eq!(fs::read_to_string(&other).unwrap(), "new");
+    fs::write(&temp, "new").unwrap();
+    assert!(place(&temp, &dest, false).is_err());
+    assert!(!temp.exists());
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "old");
+    fs::remove_dir_all(&dir).unwrap();
+}

@@ -222,7 +222,7 @@ fn save(stream: &mut TcpStream, request: &Request, name: &str, size: u64, id: u6
         } else {
             wanted.clone()
         };
-        match crate::fs_ops::place(&temp, &target, false) {
+        match crate::fs_ops::try_place(&temp, &target, false) {
             Ok(()) => return Ok(target),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists && tries < 5 => tries += 1,
             Err(error) => {

@@ -482,7 +482,7 @@ fn save(reader: &mut BufReader<TcpStream>, target: &Path, size: u64, modified: O
             How::New | How::KeepBoth if crate::fs_ops::path_exists(target) => (crate::fs_ops::free_name_among(target, crate::fs_ops::path_exists), false),
             How::New | How::KeepBoth => (target.to_path_buf(), false),
         };
-        match crate::fs_ops::place(&temp, &to, replacing) {
+        match crate::fs_ops::try_place(&temp, &to, replacing) {
             Ok(()) => return Ok(to),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists && tries < 5 => tries += 1,
             Err(error) => {

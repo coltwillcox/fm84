@@ -501,7 +501,17 @@ pub(super) fn write_beside<R: Read + ?Sized>(dest: &Path, reader: &mut R, report
 /// says something was there when writing began and may be overwritten. The
 /// temporary goes either way.
 pub(crate) fn place(temp: &Path, dest: &Path, replacing: bool) -> Result<(), Error> {
-    let placed = if replacing {
+    let placed = try_place(temp, dest, replacing);
+    if placed.is_err() {
+        let _ = remove_file(temp);
+    }
+    placed
+}
+
+/// As `place`, but a temporary that could not be placed is kept, to try it
+/// under another name when this one was taken meanwhile.
+pub(crate) fn try_place(temp: &Path, dest: &Path, replacing: bool) -> Result<(), Error> {
+    if replacing {
         // A rename replaces a link without following it, in one step. Clearing
         // it first lost the link whenever the rename then failed; that is kept
         // for where the rename refuses - Windows, over a link to a directory.
@@ -512,11 +522,7 @@ pub(crate) fn place(temp: &Path, dest: &Path, replacing: bool) -> Result<(), Err
         Err(Error::new(ErrorKind::AlreadyExists, t!("Destination already exists: {path}", path = dest.display())))
     } else {
         rename(temp, dest)
-    };
-    if placed.is_err() {
-        let _ = remove_file(temp);
     }
-    placed
 }
 
 /// Give a copy its source's access and modified times, as cp -p and file
