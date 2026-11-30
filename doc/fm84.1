@@ -1,5 +1,5 @@
 .\" Manual page for fm84. View with: man ./doc/fm84.1
-.TH FM84 1 "2026-11-28" "fm84 0.56.1" "User Commands"
+.TH FM84 1 "2026-11-30" "fm84 0.57.0" "User Commands"
 .SH NAME
 fm84 \- a synthwave dual\-pane TUI file manager
 .SH SYNOPSIS
@@ -348,7 +348,7 @@ F1 inside fm84 lists these too.
 .SS Panels
 .TP 18
 .B Up Down Left Right
-Move the cursor.
+Move the cursor; in the brief view, Left and Right go a column across.
 .TP
 .B Tab
 Switch panels.
@@ -698,6 +698,24 @@ under the cursor, to the clipboard, a line each; on
 the panel's own directory.
 Sent over OSC 52, which the terminal has to allow.
 .TP
+.B Ctrl+V
+Write what is on the clipboard as a new file in the panel's directory, or
+in the tree, the one under its cursor: a picture as itself, as
+.IR "pasted 2026\-11\-30 14\-05\-12.png" ,
+its ending from its bytes, or else the text as
+.IR .txt ;
+where the system's clipboard cannot be read, what was last copied in fm84.
+A name taken is numbered, never written over.
+Pictures are read with
+.BR wl\-paste (1)
+on Wayland,
+.BR xclip (1)
+on X11 and
+.BR osascript (1)
+on macOS; on Windows, text only.
+Ctrl+Z takes it back.
+Not inside an archive, the trash or a commit.
+.TP
 .B Ctrl+F3 Ctrl+F4 Ctrl+F5 Ctrl+F6
 Sort both panels by name, extension, date or size;
 the same key again reverses the order.
@@ -748,6 +766,8 @@ counting from 10 by fives in three digits;
 .B [Exif:date]
 when a photograph was taken, with
 .BR [Exif:day] ,
+.BR [Exif:year] ,
+.BR [Exif:month] ,
 .BR [Exif:time] ,
 .B [Exif:make]
 and
@@ -773,6 +793,21 @@ first, so none is written over.
 Where a drive takes two names for one that the table told apart \- a FAT
 stick on Linux taking ax and Ax for the same \- the second is refused and
 named, and the first stays.
+A
+.B /
+in the pattern sorts the entries into folders below their directory, made as
+needed, as
+.B [Exif:year]/[Exif:month]/[N].[E]
+does photographs; on Windows
+.B \e
+too.
+Only the pattern makes folders: a
+.B /
+in a tag or date becomes
+.BR \- .
+A folder already there, or a link to one, is gone into; a file where a
+folder would be, or another new name there, is marked.
+Ctrl+Z puts everything back and removes the folders made, while empty.
 .TP
 .B Shift+F2
 Compare the panels' directories, as in Total Commander, and select in each
@@ -942,6 +977,15 @@ Options.
 .B F12
 Preview the file under the cursor in the other panel.
 .TP
+.B Alt+F12
+The brief view: the panel's names alone, with their icons, down a column and
+on into the next, as many columns as fit names of the usual length; a longer
+name is cut in the middle.
+Left and Right go a column across, PageUp and PageDown every column shown,
+and a click lands on the entry under it.
+Again for the full view.
+Each panel keeps its own, for the next run too.
+.TP
 .B Alt+F7 Ctrl+F7
 Find files by name and, if asked, by content, size and age, down from the
 active panel's directory.
@@ -1021,6 +1065,20 @@ numbered on past any already taken.
 .TP
 .B D
 Delete for good, when the trash will not take an entry.
+.SS Text fields
+In the rename field, a path, a pattern, Find, and every dialog's text:
+.TP 18
+.B Shift+Left Shift+Right Shift+Home Shift+End
+Select text; typing, Backspace, Delete or a paste replace it.
+.TP
+.B Ctrl+A
+Select all of it.
+.TP
+.B Ctrl+X Ctrl+C Ctrl+V
+Cut, copy and paste: to fm84's clipboard and over OSC 52 to the terminal's,
+and from the system's clipboard, or fm84's where that cannot be read.
+A paste is one line.
+A password is never copied out of.
 .SS Viewer
 .TP 18
 .B X

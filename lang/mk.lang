@@ -2697,3 +2697,17 @@ msgstr Залепено како {name}
 
 msgid  Nothing to paste: the clipboard is empty
 msgstr Нема што да се залепи: таблата со исечоци е празна
+
+# F1: sorting into folders, the brief view, pasting as a file, and a field's keys.
+
+msgid  / in the pattern sorts into folders
+msgstr / во шаблонот распределува во папки
+
+msgid  Alt+F12 names alone, in columns
+msgstr Alt+F12 само имиња, во колони
+
+msgid  Ctrl+V - Paste the clipboard as a file
+msgstr Ctrl+V - Залепи ја таблата со исечоци како датотека
+
+msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
+msgstr Во поле: Shift+стрелки, Ctrl+A/X/C/V

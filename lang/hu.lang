@@ -2698,3 +2698,17 @@ msgstr Beillesztve ezen a néven: {name}
 
 msgid  Nothing to paste: the clipboard is empty
 msgstr Nincs mit beilleszteni: a vágólap üres
+
+# F1: sorting into folders, the brief view, pasting as a file, and a field's keys.
+
+msgid  / in the pattern sorts into folders
+msgstr / a mintában mappákba rendez
+
+msgid  Alt+F12 names alone, in columns
+msgstr Alt+F12 csak a nevek, oszlopokban
+
+msgid  Ctrl+V - Paste the clipboard as a file
+msgstr Ctrl+V - A vágólap beillesztése fájlként
+
+msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
+msgstr Mezőben: Shift+nyilak, Ctrl+A/X/C/V

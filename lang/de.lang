@@ -2697,3 +2697,17 @@ msgstr Eingefügt als {name}
 
 msgid  Nothing to paste: the clipboard is empty
 msgstr Nichts einzufügen: die Zwischenablage ist leer
+
+# F1: sorting into folders, the brief view, pasting as a file, and a field's keys.
+
+msgid  / in the pattern sorts into folders
+msgstr / im Muster sortiert in Ordner
+
+msgid  Alt+F12 names alone, in columns
+msgstr Alt+F12 nur Namen, in Spalten
+
+msgid  Ctrl+V - Paste the clipboard as a file
+msgstr Strg+V - Zwischenablage als Datei einfügen
+
+msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
+msgstr In einem Feld: Umschalt+Pfeile, Strg+A/X/C/V

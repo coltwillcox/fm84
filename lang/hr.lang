@@ -2736,3 +2736,17 @@ msgstr Zalijepljeno kao {name}
 
 msgid  Nothing to paste: the clipboard is empty
 msgstr Nema što zalijepiti: međuspremnik je prazan
+
+# F1: sorting into folders, the brief view, pasting as a file, and a field's keys.
+
+msgid  / in the pattern sorts into folders
+msgstr / u uzorku razvrstava u mape
+
+msgid  Alt+F12 names alone, in columns
+msgstr Alt+F12 samo nazivi, u stupcima
+
+msgid  Ctrl+V - Paste the clipboard as a file
+msgstr Ctrl+V - Zalijepi međuspremnik kao datoteku
+
+msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
+msgstr U polju: Shift+strelice, Ctrl+A/X/C/V

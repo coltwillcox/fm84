@@ -15,7 +15,7 @@
 
 💜 *A synthwave-infused dual-pane TUI file manager, forged in Rust* 💜
 
-**Version 0.56.1** ▀▄▀▄ *Neon Dreams Edition*
+**Version 0.57.0** ▀▄▀▄ *Neon Dreams Edition*
 
 </div>
 
@@ -112,6 +112,8 @@ Built with 💜 in **Rust** using **Ratatui** + **Crossterm**.
 - 💽 **Room checked first** - a copy that will not fit asks before it writes a byte, not halfway through
 - ✔️ **Verify copies** - an F11 option that reads each copied file back from the disk and checks it, for USB sticks and network mounts
 - 🏷️ **Multi-rename** - F2 on a selection, by `[N]`, `[E]`, `[C]` patterns with find, replace and case - and `[Exif:date]`, `[Tag:artist]`, `[Pdf:title]` from inside the files
+- 📂 **Sort into folders** - a `/` in F2's pattern files the selection into folders made as needed: `[Exif:year]/[Exif:month]/[N].[E]` by date, `[Tag:artist]/[Tag:album]/…` by album
+- 📥 **Paste as a file** - Ctrl+V writes the clipboard into the panel's directory: a screenshot as a `.png`, text as a `.txt`
 - 🔗 **Links** - Alt+F5 symbolic, Tab in its dialog for hard
 - 🔐 **Attributes** - Alt+A for permissions, owner, group and time
 - 🔒 **Floppy lock** - Alt+L encrypts what is chosen with a password in the age format, safe to share or carry on a stick; on `.age` files it opens them
@@ -120,6 +122,7 @@ Built with 💜 in **Rust** using **Ratatui** + **Crossterm**.
 - 🔄 **Synchronize** - Alt+S plans a two-way sync, row by row, before anything runs
 - 🧾 **User menu** - Alt+M runs commands of your own with `{file}`, `{files}`, `{dir}`
 - ✅ **Selection** - Space, `+` / `-` by pattern, `*` to invert; Ctrl+C / Alt+C copy paths or names
+- ✂️ **Fields edit as text does** - in a rename, a path or any dialog, Shift+arrows select, Ctrl+A all, Ctrl+X / C / V cut, copy and paste
 - 📂 **Directory sizes** - Space on one, Alt+Shift+Enter on all, counted in the background as `du` counts
 - 🗺️ **Space map** - after Alt+Shift+Enter, a bar behind each row shows what takes the space, as ncdu does
 - 🧱 **Space map screen** - Alt+U draws the directory as neon blocks by size, a treemap to walk with the arrows and Enter
@@ -135,6 +138,7 @@ Built with 💜 in **Rust** using **Ratatui** + **Crossterm**.
 - 👀 **Live** - reread when the directory changes on disk; slow or dead mounts never freeze fm84
 - 🌳 **Directory tree** - Alt+F10 turns a panel into its drive's tree, ncd-style, opened and closed with the arrows; Enter sends the other panel there
 - 🧱 **Columns** - Name, Ext, Size, Modified, Attributes; Ctrl+F3…F6 or a click on a heading sorts
+- 📰 **Brief view** - Alt+F12 shows names alone, in as many columns as fit, as Total Commander's brief view; kept per panel
 - 🧮 **Info column** - filled by your own commands per extension: a picture's size, a song's length, a PDF's pages
 - 🎨 **File colours** - by extension from a `colors` file of your own, with bold, italic and a second colour for light themes
 - 🔎 **Detail lines** - full name, exact size, timestamp, owner, mode and link target under the panels
@@ -225,7 +229,7 @@ fm84 ~/Music /mnt       # left in ~/Music, right in /mnt
 fm84 --shell-init bash  # print cd84 for bash (or zsh, fish, powershell)
 fm84 --choosedir FILE   # on quitting, write the active panel's directory to FILE
 fm84 --help             # usage, and where the config lives
-fm84 --version          # fm84 0.56.1
+fm84 --version          # fm84 0.57.0
 ```
 
 📖 `man ./doc/fm84.1` reads the manual page from a checkout; the release archives carry `fm84.1` beside the binary, for `/usr/local/share/man/man1`.
@@ -322,5 +326,5 @@ Released under the [MIT License](https://github.com/coltwillcox/fm84/blob/master
 <p align="center">
   <strong>💜 FM84 💜</strong><br>
   <em>Where every file operation feels like a synth drop</em><br>
-  <code>▀▄▀▄▀▄ v0.56.1 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.57.0 ▄▀▄▀▄▀</code>
 </p>

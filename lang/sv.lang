@@ -2697,3 +2697,17 @@ msgstr Inklistrat som {name}
 
 msgid  Nothing to paste: the clipboard is empty
 msgstr Inget att klistra in: urklippet är tomt
+
+# F1: sorting into folders, the brief view, pasting as a file, and a field's keys.
+
+msgid  / in the pattern sorts into folders
+msgstr / i mönstret sorterar i mappar
+
+msgid  Alt+F12 names alone, in columns
+msgstr Alt+F12 bara namn, i kolumner
+
+msgid  Ctrl+V - Paste the clipboard as a file
+msgstr Ctrl+V - Klistra in urklippet som fil
+
+msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
+msgstr I ett fält: Shift+pilar, Ctrl+A/X/C/V

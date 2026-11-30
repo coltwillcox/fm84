@@ -6,9 +6,9 @@ Every key, by where it works. [USAGE.md](USAGE.md) says what each does in full; 
 
 | Key | Action |
 |-----|--------|
-| `↑` `↓` `←` `→` | Navigate |
+| `↑` `↓` `←` `→` | Navigate; in the brief view `←` `→` go a column across |
 | `Home` / `End` | Jump to first / last item |
-| `PageUp` / `PageDown` | Page navigation |
+| `PageUp` / `PageDown` | Page navigation; in the brief view, every column shown |
 | `Tab` | Switch panels |
 | `Enter` | Open directory, go into an archive, or open a file |
 | `Shift+Enter` / `Ctrl+O` | Open as the system would, or with the program set for the extension (an archive too) |
@@ -30,6 +30,7 @@ Every key, by where it works. [USAGE.md](USAGE.md) says what each does in full; 
 | `[a-z0-9]` | Quick search |
 | `Ctrl+S` | Filter the panel by a pattern, as it is typed (`Esc` puts back the one there was) |
 | `Ctrl+B` | Flat view: every file under the directory in one list; again to go back |
+| `Alt+F12` | Brief view: names alone, in as many columns as fit; again for the full one. Kept for each panel |
 | `Ctrl+E` | The names as text in the editor: edit a line to rename, delete it to delete, duplicate it to copy; saving shows the plan (`Enter` runs it, `Esc` back to the lines) |
 | `Ctrl+Z` | Undo the last rename, copy, move or move to the trash |
 | `Esc` | Clear search / close dialogs, the Viewer and the Editor / stop directory sizing / stop waiting on a directory that has not answered |
@@ -47,6 +48,7 @@ Every key, by where it works. [USAGE.md](USAGE.md) says what each does in full; 
 | `Alt+Shift+Enter` / `Alt+Enter` | Size every directory in the panel, and map the space each entry takes |
 | `Alt+U` | The space map as a screen of blocks by size |
 | `Ctrl+C` / `Alt+C` | Copy full paths / names to the clipboard |
+| `Ctrl+V` | Paste the clipboard as a new file in the panel's directory: a picture as itself, text as a `.txt` |
 | `Alt+B` | Put what is chosen on the mixtape playing; on a tape shown, take it off |
 | `Alt+Shift+B` | List the mixtapes; with one shown, go back |
 
@@ -55,7 +57,7 @@ Every key, by where it works. [USAGE.md](USAGE.md) says what each does in full; 
 | Key | Action |
 |-----|--------|
 | `F1` | Help |
-| `F2` | Rename; with a selection, rename them all by a pattern |
+| `F2` | Rename; with a selection, rename them all by a pattern - a `/` in it sorts them into folders |
 | `Shift+F2` | Compare directories: select what differs in each panel |
 | `F3` | View file |
 | `F4` | Edit file (built-in, or the editor set under F11) |
@@ -197,6 +199,16 @@ On the phone, Alt+W's pad: `▲` `▼` `◀` `▶` the arrows, `PgUp` / `PgDn`, 
 | `R` / `C` | Check again / go on anyway, when the target has not the room |
 | `P` / `S` | Split into pieces / skip, a file too big for where it goes in one |
 | `D` | Delete permanently, when the trash will not take an entry |
+
+## ⌨️ Text fields (rename, paths, Find, every dialog)
+
+| Key | Action |
+|-----|--------|
+| `Shift`+`←` `→` `Home` `End` | Select text |
+| `Ctrl+A` | Select all |
+| `Ctrl+X` / `Ctrl+C` / `Ctrl+V` | Cut / copy / paste - never copied out of a password |
+
+Typing, `Backspace`, `Delete` and a paste replace what is selected.
 
 ## 🎨 Viewer
 

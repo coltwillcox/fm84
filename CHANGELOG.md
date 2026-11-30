@@ -6,6 +6,20 @@ All notable changes to FM84 will be documented in this file.
 
 ---
 
+## [0.57.0] - 2026-11-30
+
+### ✨ Added
+- 📰 **Brief view** - **Alt+F12** shows the panel as Total Commander's brief view: each entry its icon and name alone, down a column and on into the next, three or four times as many on screen. Columns are as wide as nine names in ten need, so one long name does not take a column of its own - at least two where the panel has room, up to eight - and a name too long for its column keeps its start and its end around `…`, where names in one directory differ. **←**/**→** go a column across, **PageUp**/**PageDown** every column shown, and it scrolls a column at a time, only as far as brings the cursor's into view; a click lands on the entry under it, in any column. Colours, the selection, git marks, F2 typed over the name, the space map's bars inside each cell and F11's Animation - the cursor sliding across and down, entries appearing down the columns, a copy's new ones glowing - all as in the full view. **Alt+F12** again for the columns; each panel keeps its own, for the next run too
+- 📂 **Sort into folders** - a `/` in F2's pattern sorts what is chosen into folders below its directory, made as they are needed: `[Exif:year]/[Exif:month]/[N].[E]` files a camera's photos by date, `[Tag:artist]/[Tag:album]/[Tag:track] [Tag:title].[E]` an album, `[E]/[N].[E]` everything by its kind; on Windows `\` does as well. Only the pattern makes folders - a `/` in a tag becomes `-`. A folder already there, or a link to one, is gone into; the table marks a name whose folder would have to be where a file is or another new name is. **Ctrl+Z** puts everything back and takes away the folders made, while nothing else is in them
+- 📅 **`[Exif:year]` and `[Exif:month]`** - the year and month a photograph was taken, on their own, for F2's pattern
+- 📥 **Paste as a file** - **Ctrl+V** in a panel writes what is on the clipboard as a new file in its directory: a picture - a screenshot, an image copied in a browser - as itself, `pasted 2026-11-30 14-05-12.png`, its ending from what its bytes are; otherwise the text, as `.txt`, or what was last copied in fm84 where the system's clipboard cannot be read. Never over anything, the cursor landing on it, and **Ctrl+Z** takes it back. Pictures are read by `wl-paste` on Wayland, `xclip` on X11 and `osascript` on macOS; Windows pastes text only. On a thread of its own, so a clipboard that does not answer holds nothing up
+- ✂️ **Fields edit as text does** - the rename field, a path, a pattern, Find and every dialog's text: **Shift** with the arrows, **Home** or **End** selects, **Ctrl+A** all of it, and typing or a paste replaces what is selected. **Ctrl+C** and **Ctrl+X** copy and cut, to fm84's clipboard and the terminal's; **Ctrl+V** pastes the system clipboard. A password is pasted into, never copied out of. A paste into the command palette or a list's filter narrows it, as typing does
+
+### 🐛 Fixed
+- 🐌 **A long paste into a field** - the terminal's paste into a field went in a character at a time, each found from the start: 64 KiB took seconds, and a large one froze fm84 for minutes. It goes in at once
+- 🔤 **Keep both with a name not in UTF-8** - a copy kept beside one of the same name, or a file from a phone or another fm84 numbered past one, was named with replacement characters in place of the name's own bytes; it keeps them
+- 📥 **A name taken while a file came in** - a file from a phone, a phone's note or a file from another fm84 whose name was taken the moment it was to go in was meant to go beside it as `name (2)`, but was lost instead; it goes beside it
+
 ## [0.56.1] - 2026-11-28
 
 ### 🛠️ Changed
