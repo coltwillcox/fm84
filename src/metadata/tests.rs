@@ -53,6 +53,7 @@ fn a_photographs_exif_is_read_from_jpeg_png_and_webp() {
     let fields = read_bytes("photo.jpg", &jpeg);
     assert_eq!(field(&fields, "exif:date"), Some("2026-03-14 18.02.11"));
     assert_eq!(field(&fields, "exif:day"), Some("2026-03-14"));
+    assert_eq!((field(&fields, "exif:year"), field(&fields, "exif:month")), (Some("2026"), Some("03")));
     assert_eq!(field(&fields, "exif:time"), Some("18.02.11"));
     assert_eq!(field(&fields, "exif:make"), Some("Canon"));
     assert_eq!(field(&fields, "exif:model"), Some("R5"));

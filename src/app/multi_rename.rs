@@ -611,6 +611,19 @@ mod tests {
 
     /// `/` makes folders everywhere; `\` only on Windows, where it is the
     /// separator - elsewhere it is part of the name.
+    /// A photograph's year and month, each a token, sort it into dated
+    /// folders.
+    #[test]
+    fn a_photograph_sorts_into_its_year_and_month() {
+        let metadata = |key: &str| match key {
+            "exif:year" => Some("2026".to_string()),
+            "exif:month" => Some("03".to_string()),
+            _ => None,
+        };
+        let name = new_name_with("IMG_1.jpg", 0, "[Exif:year]/[Exif:month]/[N].[E]", "", "", CaseChange::Unchanged, &metadata);
+        assert_eq!(name, "2026/03/IMG_1.jpg");
+    }
+
     #[test]
     fn a_separator_in_a_new_name_makes_folders() {
         let file = Path::new("dir").join("photo.jpg");

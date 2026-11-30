@@ -13,7 +13,22 @@ pub type Fields = HashMap<&'static str, String>;
 
 /// Every field with a token. Anything else is no token, and stays in the
 /// pattern as written.
-pub const KNOWN: [&str; 12] = ["exif:date", "exif:day", "exif:time", "exif:make", "exif:model", "tag:artist", "tag:title", "tag:album", "tag:track", "tag:year", "pdf:title", "pdf:author"];
+pub const KNOWN: [&str; 14] = [
+    "exif:date",
+    "exif:day",
+    "exif:year",
+    "exif:month",
+    "exif:time",
+    "exif:make",
+    "exif:model",
+    "tag:artist",
+    "tag:title",
+    "tag:album",
+    "tag:track",
+    "tag:year",
+    "pdf:title",
+    "pdf:author",
+];
 
 /// The head of a file read for metadata: EXIF sits at a JPEG's start, and an
 /// ID3 tag before the music.
@@ -175,6 +190,9 @@ fn tiff(bytes: &[u8], fields: &mut Fields) {
     if let Some((day, time)) = taken.or(made).or(changed).as_deref().and_then(exif_date) {
         put(fields, "exif:date", &format!("{day} {time}"));
         put(fields, "exif:day", &day);
+        // Each on its own, for F2 to sort photographs into folders by.
+        put(fields, "exif:year", &day[..4]);
+        put(fields, "exif:month", &day[5..7]);
         put(fields, "exif:time", &time);
     }
 }
