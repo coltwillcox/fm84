@@ -418,6 +418,19 @@ fn a_free_name_is_numbered_before_its_ending() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A name that is not UTF-8 is numbered with its own bytes, not with
+/// replacement characters for them.
+#[cfg(unix)]
+#[test]
+fn a_free_name_keeps_bytes_that_are_not_utf8() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let dir = scratch("free-name-bytes");
+    let name = std::ffi::OsString::from_vec(b"caf\xe9.txt".to_vec());
+    let free = free_name(&dir.join(&name));
+    assert_eq!(free.file_name().unwrap().as_bytes(), b"caf\xe9 (2).txt");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Keep both writes the new one beside what is in the way, which stays as it
 /// was: a file, a link, files merged into a directory, and a move - whose
 /// source is then removed.

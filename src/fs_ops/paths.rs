@@ -177,20 +177,31 @@ pub fn free_name(path: &Path) -> PathBuf {
 
 /// As `free_name`, skipping every name `taken` says is used.
 pub fn free_name_among(path: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
-    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let lower = name.to_lowercase();
-    let double = [".tar.gz", ".tar.zst", ".tar.xz", ".tar.bz2"].into_iter().find(|ending| lower.ends_with(ending) && lower.len() > ending.len());
+    // On the name's own bytes, so one that is not UTF-8 keeps them; the
+    // endings looked for are ASCII, so it is split only beside ASCII.
+    let name = path.file_name().unwrap_or_default().as_encoded_bytes();
+    let double = [".tar.gz", ".tar.zst", ".tar.xz", ".tar.bz2"]
+        .into_iter()
+        .find(|ending| name.len() > ending.len() && name[name.len() - ending.len()..].eq_ignore_ascii_case(ending.as_bytes()));
     let split = match double {
         Some(ending) => name.len() - ending.len(),
-        None => match name.rfind('.') {
+        None => match name.iter().rposition(|&byte| byte == b'.') {
             Some(0) | None => name.len(),
             Some(dot) => dot,
         },
     };
-    // Not split mid-character - a lower case shorter than its original.
-    let split = if name.is_char_boundary(split) { split } else { name.len() };
     let (stem, ending) = name.split_at(split);
-    (2u64..).map(|number| path.with_file_name(format!("{stem} ({number}){ending}"))).find(|candidate| !taken(candidate)).expect("some number is free")
+    (2u64..)
+        .map(|number| {
+            let mut numbered = stem.to_vec();
+            numbered.extend_from_slice(format!(" ({number})").as_bytes());
+            numbered.extend_from_slice(ending);
+            // SAFETY: the bytes of an OsStr split beside an ASCII byte and
+            // joined with ASCII text.
+            path.with_file_name(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(&numbered) })
+        })
+        .find(|candidate| !taken(candidate))
+        .expect("some number is free")
 }
 
 /// True if anything occupies this path, including a dangling symlink, which
