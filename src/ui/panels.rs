@@ -567,11 +567,14 @@ pub(super) fn render_file_tables(f: &mut ratatui::Frame<'_>, chunk: Rect, app_st
         // which draws its own rows.
         if app_state.options.brief[side as usize] && app_state.panel(side).tree.is_none() {
             f.render_widget(block, area);
-            let grid = draw_brief(f, inner, app_state, side, cursor_style);
+            let grid = brief_layout(inner, app_state, side, drawn.brief[side as usize]);
+            let moving = brief_motion(app_state, side, &grid, &mut drawn.motion, now);
+            draw_brief(f, inner, &grid, app_state, side, moving.own_cursor().then_some(cursor_style));
+            draw_brief_space_map(f, &grid, app_state, side);
+            animate_brief(f, app_state, side, &grid, &moving, cursor_style, now);
             if !covered {
                 drawn.sort_headers.push((Rect { height: 1, ..inner }, SortKey::Name));
             }
-            drawn.motion.forget_cursor(side);
             offsets[side as usize] = grid.start;
             drawn.brief[side as usize] = Some(grid);
         } else {
@@ -636,9 +639,10 @@ const BRIEF_MOST_COLUMNS: u16 = 8;
 /// The brief view's layout in `area` - the panel inside its border, heading
 /// first - for `total` entries with the cursor on `selected`, most names at
 /// most `widest` columns: as many columns as fit names that long, filled top to
-/// bottom then left to right, and scrolled a column at a time to keep the
-/// cursor's column near the middle, as the full view keeps its row.
-pub(super) fn brief_grid(area: Rect, total: usize, selected: usize, widest: usize) -> BriefGrid {
+/// bottom then left to right. It starts where it was last drawn, from
+/// `previous`, and scrolls only as far as brings the cursor's column into
+/// view.
+pub(super) fn brief_grid(area: Rect, total: usize, selected: usize, widest: usize, previous: usize) -> BriefGrid {
     let entries = Rect {
         y: area.y.saturating_add(1),
         height: area.height.saturating_sub(1),
@@ -653,7 +657,8 @@ pub(super) fn brief_grid(area: Rect, total: usize, selected: usize, widest: usiz
     let rows = usize::from(entries.height).max(1);
     let columns = usize::from(columns);
     let all_columns = total.div_ceil(rows);
-    let first = (selected / rows).saturating_sub((columns - 1) / 2).min(all_columns.saturating_sub(columns));
+    let cursor = selected / rows;
+    let first = (previous / rows).clamp(cursor.saturating_sub(columns - 1), cursor).min(all_columns.saturating_sub(columns));
     BriefGrid {
         area: entries,
         rows,
@@ -686,10 +691,9 @@ pub(super) fn cut_middle(text: &str, room: usize) -> String {
     format!("{head}…{}", tail.into_iter().rev().collect::<String>())
 }
 
-/// Alt+F12's brief view of `side` in `inner`: each entry its icon and name,
-/// coloured as in the full view, in columns with lines between; the cursor's
-/// cell in `cursor`, or the rename field there.
-fn draw_brief(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: &AppState, side: Side, cursor: Style) -> BriefGrid {
+/// `side`'s brief view laid out in `inner`, for its entries and cursor,
+/// scrolled on from `previous`, its last.
+fn brief_layout(inner: Rect, app_state: &AppState, side: Side, previous: Option<BriefGrid>) -> BriefGrid {
     let panel = app_state.panel(side);
     let selected = panel.state.selected().unwrap_or(0);
     // Wide enough for nine names in ten, so one long name does not take a
@@ -702,7 +706,39 @@ fn draw_brief(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: &AppState, sid
         let at = (lengths.len() * 9 / 10).min(lengths.len() - 1);
         *lengths.select_nth_unstable(at).1
     };
-    let grid = brief_grid(inner, panel.children.len(), selected, widest);
+    brief_grid(inner, panel.children.len(), selected, widest, previous.map_or(0, |grid| grid.start))
+}
+
+/// Alt+Shift+Enter's space map in the brief view: each entry's bar across its
+/// own cell, in proportion to its size against the largest - not on the
+/// cursor's, whose colour is the cursor.
+fn draw_brief_space_map(f: &mut ratatui::Frame<'_>, grid: &BriefGrid, app_state: &AppState, side: Side) {
+    let Some(map) = app_state.space_map(side) else {
+        return;
+    };
+    let panel = app_state.panel(side);
+    let cursor = panel.state.selected();
+    let bar = Style::default().bg(crate::display::space_bar());
+    for slot in 0..grid.shown(panel.children.len()) {
+        let index = grid.start + slot;
+        if Some(index) == cursor {
+            continue;
+        }
+        let cell = grid.cell(slot);
+        let cells = map.bar(index, cell.width);
+        if cells > 0 {
+            f.buffer_mut().set_style(Rect { width: cells, ..cell }, bar);
+        }
+    }
+}
+
+/// Alt+F12's brief view of `side` in `inner`, laid out as `grid`: each entry
+/// its icon and name, coloured as in the full view, in columns with lines
+/// between; the cursor's cell in `cursor` - None while the animation slides
+/// it - or the rename field there.
+fn draw_brief(f: &mut ratatui::Frame<'_>, inner: Rect, grid: &BriefGrid, app_state: &AppState, side: Side, cursor: Option<Style>) {
+    let panel = app_state.panel(side);
+    let selected = panel.state.selected().unwrap_or(0);
     let width = grid.column_width;
     let arrow = if app_state.options.sort_descending { " ↓" } else { " ↑" };
     let heading = if app_state.options.sort_key == SortKey::Name { format!("{}{arrow}", t!("Name")) } else { t!("Name").to_string() };
@@ -796,12 +832,11 @@ fn draw_brief(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: &AppState, sid
                 spans.push(Span::styled(suffix, bracket_style));
             }
             f.render_widget(Paragraph::new(Line::from(spans)), cell);
-            if under_cursor {
+            if let Some(cursor) = cursor.filter(|_| under_cursor) {
                 f.buffer_mut().set_style(cell, cursor);
             }
         }
     }
-    grid
 }
 
 /// F11's full-height column lines: each column separator continued through the

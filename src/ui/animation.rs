@@ -4,7 +4,7 @@
 //! does the timing; this only paints.
 
 use super::*;
-use crate::app::{Motion, PopupKind, ease_out};
+use crate::app::{BriefGrid, Motion, PopupKind, ease_out};
 use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 use std::time::Instant;
@@ -86,6 +86,77 @@ pub(super) fn animate_panel(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: 
             blank(buffer, row_area(row));
         }
         let beam = row_area(moving.shown.saturating_sub(1));
+        tint(buffer, beam, palette().title, 0.35, true);
+        for x in beam.left()..beam.right() {
+            buffer[(x, beam.y)].set_fg(palette().title);
+        }
+    }
+}
+
+/// How a side's brief view is to be drawn, worked out beforehand.
+pub(super) struct BriefMotion {
+    /// How many entries are up, in order down the columns.
+    shown: usize,
+    /// The cell, column then row, the sliding cursor is in, the view drawn
+    /// without its own; None when it has arrived.
+    bar: Option<(u16, u16)>,
+}
+
+impl BriefMotion {
+    /// Whether the view draws its own cursor this frame.
+    pub(super) fn own_cursor(&self) -> bool {
+        self.bar.is_none()
+    }
+}
+
+/// How `side`'s brief view, laid out as `grid`, animates this frame - as
+/// `panel_motion` for the full view.
+pub(super) fn brief_motion(app_state: &AppState, side: Side, grid: &BriefGrid, motion: &mut Motion, now: Instant) -> BriefMotion {
+    let panel = app_state.panel(side);
+    let entries = grid.shown(panel.children.len());
+    if !app_state.options.animation {
+        return BriefMotion { shown: entries, bar: None };
+    }
+    let shown = motion.booted_rows(side, &panel.dir, entries, now);
+    let renaming = app_state.active_side == side && matches!(app_state.dialog, Some(Dialog::Rename(_)));
+    let Some(selected) = panel.state.selected().filter(|&selected| !renaming && (grid.start..grid.start + entries).contains(&selected)) else {
+        motion.forget_cursor(side);
+        return BriefMotion { shown, bar: None };
+    };
+    let slot = selected - grid.start;
+    let to = ((slot / grid.rows) as u16, (slot % grid.rows) as u16);
+    let (across, down) = motion.cursor_cell(side, to, now);
+    let at = (across.round() as u16, down.round() as u16);
+    BriefMotion { shown, bar: (at != to).then_some(at) }
+}
+
+/// The animations over `side`'s brief view, just drawn as `grid`: the sliding
+/// cursor, a job's new entries glowing, and entries still appearing - as
+/// `animate_panel` does for the full view, cell by cell.
+pub(super) fn animate_brief(f: &mut ratatui::Frame<'_>, app_state: &AppState, side: Side, grid: &BriefGrid, moving: &BriefMotion, cursor: Style, now: Instant) {
+    if !app_state.options.animation {
+        return;
+    }
+    let panel = app_state.panel(side);
+    let entries = grid.shown(panel.children.len());
+    let buffer = f.buffer_mut();
+    if let Some((across, down)) = moving.bar {
+        buffer.set_style(grid.cell(usize::from(across) * grid.rows + usize::from(down)), cursor);
+    }
+    if let Some(flash) = &app_state.flash
+        && let Some(glow) = flash.glow(now)
+    {
+        for (slot, child) in panel.children.iter().skip(grid.start).take(entries).enumerate() {
+            if !child.is_parent() && flash.paths.contains(&child.path_in(&panel.dir)) {
+                tint(buffer, grid.cell(slot), palette().title, glow * 0.7, glow > 0.5);
+            }
+        }
+    }
+    if moving.shown < entries {
+        for slot in moving.shown..entries {
+            blank(buffer, grid.cell(slot));
+        }
+        let beam = grid.cell(moving.shown.saturating_sub(1));
         tint(buffer, beam, palette().title, 0.35, true);
         for x in beam.left()..beam.right() {
             buffer[(x, beam.y)].set_fg(palette().title);

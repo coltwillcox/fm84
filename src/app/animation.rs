@@ -95,6 +95,10 @@ pub struct Motion {
     /// entries.
     cursor_rows: [Option<u16>; 2],
     slides: [Option<Slide>; 2],
+    /// In the brief view, the cell each side's cursor was last drawn in -
+    /// column then row - and its slide there, across and down.
+    cursor_cells: [Option<(u16, u16)>; 2],
+    cell_slides: [Option<(Slide, Slide)>; 2],
     /// The directory each side last appeared in, so a new one boots.
     booted: [Option<PathBuf>; 2],
     boots: [Option<Boot>; 2],
@@ -116,6 +120,9 @@ impl Motion {
     /// where it was last drawn, possibly between rows, or `to` itself when
     /// there is nothing to slide from, as in a newly entered directory.
     pub fn cursor_row(&mut self, side: Side, to: u16, now: Instant) -> f64 {
+        // From the brief view, nothing to slide from.
+        self.cursor_cells[side as usize] = None;
+        self.cell_slides[side as usize] = None;
         let last = self.cursor_rows[side].replace(to);
         match (last, self.slides[side]) {
             // Moved again mid-slide: start from wherever it got to.
@@ -136,11 +143,40 @@ impl Motion {
         }
     }
 
+    /// As `cursor_row`, in the brief view's columns: the cell - column, then
+    /// row - to draw `side`'s cursor in, now that it is at `to`, sliding across
+    /// and down at once from where it was last drawn.
+    pub fn cursor_cell(&mut self, side: Side, to: (u16, u16), now: Instant) -> (f64, f64) {
+        let side = side as usize;
+        // From the full view, nothing to slide from.
+        self.cursor_rows[side] = None;
+        self.slides[side] = None;
+        let last = self.cursor_cells[side].replace(to);
+        match (last, self.cell_slides[side]) {
+            (Some(last), Some((across, down))) if last != to => {
+                self.cell_slides[side] = Some((Slide { from: across.at(now), to: to.0, started: now }, Slide { from: down.at(now), to: to.1, started: now }));
+            }
+            (Some(last), None) if last != to => {
+                self.cell_slides[side] = Some((Slide { from: f64::from(last.0), to: to.0, started: now }, Slide { from: f64::from(last.1), to: to.1, started: now }));
+            }
+            _ => {}
+        }
+        match self.cell_slides[side] {
+            Some((across, down)) if !across.done(now) => (across.at(now), down.at(now)),
+            _ => {
+                self.cell_slides[side] = None;
+                (f64::from(to.0), f64::from(to.1))
+            }
+        }
+    }
+
     /// The cursor was drawn somewhere not to slide from - another directory, a
     /// tree, a rename - so the next move starts fresh.
     pub fn forget_cursor(&mut self, side: Side) {
         self.cursor_rows[side] = None;
         self.slides[side] = None;
+        self.cursor_cells[side] = None;
+        self.cell_slides[side] = None;
     }
 
     /// How many of `side`'s `rows` are up, the panel now in `dir`: all, unless

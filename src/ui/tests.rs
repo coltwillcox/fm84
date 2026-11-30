@@ -2639,17 +2639,22 @@ fn the_brief_view_lays_names_out_in_columns() {
 #[test]
 fn the_brief_grid_fits_its_columns_and_follows_the_cursor() {
     let area = Rect::new(0, 0, 59, 11);
-    let grid = brief_grid(area, 100, 0, 8);
+    let grid = brief_grid(area, 100, 0, 8, 0);
     assert_eq!((grid.rows, grid.columns, grid.column_width, grid.start), (10, 3, 19, 0));
-    // Short names, more columns; long ones, fewer - one at the least.
-    assert_eq!(brief_grid(Rect::new(0, 0, 119, 11), 100, 0, 3).columns, 7);
-    assert_eq!(brief_grid(area, 100, 0, 30).columns, 2, "two at least, where they fit");
-    assert_eq!(brief_grid(Rect::new(0, 0, 10, 11), 100, 0, 8).columns, 1);
-    // The cursor in the fifth column: it is the middle of three.
-    assert_eq!(brief_grid(area, 100, 45, 8).start, 30);
-    // Near the end, the last columns fill the view.
-    assert_eq!(brief_grid(area, 100, 99, 8).start, 70);
-    assert_eq!(brief_grid(area, 5, 4, 8).start, 0);
+    // Short names, more columns; long ones, fewer - two at least, where they
+    // fit, and one where not.
+    assert_eq!(brief_grid(Rect::new(0, 0, 119, 11), 100, 0, 3, 0).columns, 7);
+    assert_eq!(brief_grid(area, 100, 0, 30, 0).columns, 2);
+    assert_eq!(brief_grid(Rect::new(0, 0, 10, 11), 100, 0, 8, 0).columns, 1);
+    // Within view, it stays; past its right edge, the cursor's column comes
+    // in last, and past its left, first.
+    assert_eq!(brief_grid(area, 100, 25, 8, 0).start, 0);
+    assert_eq!(brief_grid(area, 100, 45, 8, 0).start, 20);
+    assert_eq!(brief_grid(area, 100, 45, 8, 20).start, 20);
+    assert_eq!(brief_grid(area, 100, 15, 8, 20).start, 10);
+    // Never past the last column, nor scrolled with nothing to scroll.
+    assert_eq!(brief_grid(area, 100, 99, 8, 90).start, 70);
+    assert_eq!(brief_grid(area, 5, 4, 8, 30).start, 0);
     assert_eq!(grid.entry_at(20, 3), Some(12));
     assert_eq!(grid.entry_at(20, 0), None, "the heading");
 }
@@ -2661,4 +2666,104 @@ fn a_long_name_is_cut_in_the_middle() {
     assert_eq!(cut_middle("short.txt", 12), "short.txt");
     assert_eq!(cut_middle("a-rather-long-file-name-03.txt", 15), "a-rathe…-03.txt");
     assert_eq!(display_width(&cut_middle("日本語のファイル名.txt", 9)), 9);
+}
+
+/// The brief view's space map: each entry's bar inside its own cell, sized
+/// against the largest, none behind the cursor's.
+#[test]
+fn the_space_map_draws_a_bar_in_each_brief_cell() {
+    let dir = std::env::temp_dir().join(format!("fm84-brief-space-map-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("big"), vec![0u8; 4000]).unwrap();
+    std::fs::write(dir.join("small"), vec![0u8; 1000]).unwrap();
+    std::fs::write(dir.join("under"), vec![0u8; 3000]).unwrap();
+    let mut app_state = AppState::new();
+    app_state.options = Options::default();
+    app_state.options.brief = [true, false];
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, dir.clone(), Some("under".as_ref()));
+    let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+    app_state.size_all_dirs();
+    render_ui(&mut terminal, &mut app_state);
+    let grid = app_state.drawn.brief[0].unwrap();
+    let index = |name: &str| app_state.left.children.iter().position(|child| child.name_full == name).unwrap();
+    let bar = |terminal: &Terminal<ratatui::backend::TestBackend>, name: &str| {
+        let cell = grid.cell(index(name) - grid.start);
+        (cell.left()..cell.right()).filter(|&x| terminal.backend().buffer()[(x, cell.y)].bg == crate::display::space_bar()).count() as u16
+    };
+    let (big, small) = (bar(&terminal, "big"), bar(&terminal, "small"));
+    assert_eq!(big, grid.column_width, "the largest fills its cell");
+    assert_eq!(small, (big + 2) / 4, "a quarter of the largest");
+    assert_eq!(bar(&terminal, "under"), 0, "the cursor's cell is the cursor's");
+    // Nothing spills past a cell into the next column.
+    let right = grid.cell(index("big") - grid.start).right();
+    assert_ne!(terminal.backend().buffer()[(right, grid.cell(index("big") - grid.start).y)].bg, crate::display::space_bar());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// F11's Animation in the brief view: entries appearing in turn down the
+/// columns, the cursor sliding across and down to its cell, a copy's new
+/// entries glowing.
+#[test]
+fn animation_moves_the_brief_view_too() {
+    use crate::app::{BOOT, FLASH, Flash, SLIDE};
+    let dir = std::env::temp_dir().join(format!("fm84-brief-animation-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in 0..60 {
+        std::fs::write(dir.join(format!("file{n:02}")), "x").unwrap();
+    }
+    let mut app_state = AppState::new();
+    app_state.options = Options::default();
+    app_state.options.brief = [true, false];
+    crate::display::apply(&app_state.options);
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, dir.clone(), None);
+    app_state.open_dir(Side::Right, dir.clone(), None);
+    let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+    let mut draw = |app_state: &mut AppState| {
+        render_ui(&mut terminal, app_state);
+        terminal.backend().buffer().clone()
+    };
+    let wait = |length: std::time::Duration| std::thread::sleep(length + std::time::Duration::from_millis(30));
+    let text = |buffer: &ratatui::buffer::Buffer, cell: Rect| (cell.left()..cell.right()).map(|x| buffer[(x, cell.y)].symbol()).collect::<String>();
+    let lit = |buffer: &ratatui::buffer::Buffer, cell: Rect| buffer[(cell.x + 4, cell.y)].bg == palette().selected_background;
+
+    app_state.options.animation = true;
+    let booting = draw(&mut app_state);
+    let grid = app_state.drawn.brief[0].unwrap();
+    let last = grid.shown(app_state.left.children.len()) - 1;
+    assert!(!text(&booting, grid.cell(last)).contains("file"), "the last entry not up yet");
+    wait(BOOT);
+    let up = draw(&mut app_state);
+    assert!(text(&up, grid.cell(last)).contains("file"), "all up");
+    assert!(lit(&up, grid.cell(0)), "the cursor on .. to begin with");
+
+    // A column across and five down: on the way, then there.
+    let to = grid.rows + 5;
+    app_state.left.state.select(Some(to));
+    let sliding = draw(&mut app_state);
+    assert!(!lit(&sliding, grid.cell(to)), "not there at once");
+    assert!((0..to).any(|slot| lit(&sliding, grid.cell(slot))), "somewhere on the way");
+    wait(SLIDE);
+    let there = draw(&mut app_state);
+    assert!(lit(&there, grid.cell(to)) && !lit(&there, grid.cell(0)));
+
+    // A copy's new entries glow briefly.
+    app_state.flash = Some(Flash {
+        paths: std::collections::HashSet::from([dir.join("file03")]),
+        started: std::time::Instant::now(),
+    });
+    let glowing = draw(&mut app_state);
+    let (copied, beside) = (grid.cell(4), grid.cell(5));
+    assert!(text(&glowing, copied).contains("file03"));
+    assert_ne!(glowing[(copied.x + 4, copied.y)].bg, glowing[(beside.x + 4, beside.y)].bg, "the copy's cell lit");
+    wait(FLASH);
+    let faded = draw(&mut app_state);
+    assert_eq!(faded[(copied.x + 4, copied.y)].bg, faded[(beside.x + 4, beside.y)].bg, "and faded out");
+
+    app_state.options = Options::default();
+    crate::display::apply(&app_state.options);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

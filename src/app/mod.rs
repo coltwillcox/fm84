@@ -609,6 +609,18 @@ pub struct BriefGrid {
 }
 
 impl BriefGrid {
+    /// How many entries show, of `total`.
+    pub fn shown(&self, total: usize) -> usize {
+        total.saturating_sub(self.start).min(self.rows * self.columns)
+    }
+
+    /// The cell of the `slot`th entry shown, counted down each column then
+    /// across.
+    pub fn cell(&self, slot: usize) -> Rect {
+        let (across, down) = (slot / self.rows, slot % self.rows);
+        Rect::new(self.area.x + across as u16 * (self.column_width + 1), self.area.y + down as u16, self.column_width, 1).intersection(self.area)
+    }
+
     /// The entry drawn at `column`, `row` on screen, if that is inside the
     /// entries' area. It may be past the last entry.
     pub fn entry_at(&self, column: u16, row: u16) -> Option<usize> {
