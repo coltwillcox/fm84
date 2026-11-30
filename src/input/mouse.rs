@@ -408,9 +408,15 @@ fn handle_mouse_click(app_state: &mut AppState, column: u16, row: u16) {
         return;
     }
 
-    // The offset the panel was drawn with, not a second guess.
-    let start = app_state.drawn.table_starts[clicked];
-    let actual_index = start + clicked_table_row;
+    // The offset the panel was drawn with, not a second guess - and in the
+    // brief view, the column clicked as well as the row.
+    let actual_index = match app_state.drawn.brief[clicked as usize] {
+        Some(grid) => match grid.entry_at(column, row) {
+            Some(index) => index,
+            None => return,
+        },
+        None => app_state.drawn.table_starts[clicked] + clicked_table_row,
+    };
 
     // Select the row if in bounds.
     if actual_index < total {

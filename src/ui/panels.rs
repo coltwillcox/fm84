@@ -2,6 +2,7 @@
 //! path bar, file tables, and F12's preview.
 
 use super::*;
+use crate::app::BriefGrid;
 use ratatui::style::Color;
 
 /// The columns beside Name. Name is never dropped, so it is not listed.
@@ -549,76 +550,68 @@ pub(super) fn render_file_tables(f: &mut ratatui::Frame<'_>, chunk: Rect, app_st
     let viewport_height = chunks[0].height.saturating_sub(1) as usize;
 
     let header = make_header_row(&columns, &app_state.options);
-
-    // Build only the left panel's visible rows.
     let field = name_width(&app_state.options, chunks[0].width);
     let now = std::time::Instant::now();
-    let (rows_left, offset_left) = build_viewport_rows(app_state, Side::Left, viewport_height, &columns, field);
-    let moving_left = panel_motion(app_state, Side::Left, offset_left, rows_left.len(), &mut drawn.motion, now);
-    let mut state_left_view = TableState::default();
-    state_left_view.select(app_state.left.state.selected().map(|s| s.saturating_sub(offset_left)).filter(|_| moving_left.table_cursor()));
 
     let block_left = Block::default().borders(Borders::LEFT).border_type(crate::display::border_type()).border_style(style_border());
     let block_right = Block::default().borders(Borders::RIGHT).border_type(crate::display::border_type()).border_style(style_border());
     // Where each heading lands, laid out as the table lays out columns, for
     // click-to-sort. Not under the preview, which covers one panel.
     drawn.sort_headers.clear();
-    for (area, block, side) in [(chunks[0], &block_left, Side::Left), (chunks[2], &block_right, Side::Right)] {
-        if app_state.preview.is_some() && side != app_state.active_side {
-            continue;
-        }
+    let mut offsets = [0; 2];
+    for (area, block, side) in [(chunks[0], block_left, Side::Left), (chunks[2], block_right, Side::Right)] {
         let inner = block.inner(area);
-        let cells = Layout::horizontal(widths.clone()).spacing(1).split(Rect { height: 1, ..inner });
-        // The icon and Name both sort by name; then a spacer and a column each.
-        let name = cells[0].union(cells[1]);
-        drawn.sort_headers.push((name, SortKey::Name));
-        for (index, column) in columns.iter().enumerate() {
-            if let Some(key) = column.sort_key() {
-                drawn.sort_headers.push((cells[3 + 2 * index], key));
+        let cursor_style = table_style(app_state.active_side == side);
+        let covered = app_state.preview.is_some() && side != app_state.active_side;
+        // Alt+F12's brief view: names alone, in columns. Not over the tree,
+        // which draws its own rows.
+        if app_state.options.brief[side as usize] && app_state.panel(side).tree.is_none() {
+            f.render_widget(block, area);
+            let grid = draw_brief(f, inner, app_state, side, cursor_style);
+            if !covered {
+                drawn.sort_headers.push((Rect { height: 1, ..inner }, SortKey::Name));
             }
+            drawn.motion.forget_cursor(side);
+            offsets[side as usize] = grid.start;
+            drawn.brief[side as usize] = Some(grid);
+        } else {
+            if !covered {
+                let cells = Layout::horizontal(widths.clone()).spacing(1).split(Rect { height: 1, ..inner });
+                // The icon and Name both sort by name; then a spacer and a
+                // column each.
+                let name = cells[0].union(cells[1]);
+                drawn.sort_headers.push((name, SortKey::Name));
+                for (index, column) in columns.iter().enumerate() {
+                    if let Some(key) = column.sort_key() {
+                        drawn.sort_headers.push((cells[3 + 2 * index], key));
+                    }
+                }
+            }
+            let (rows, offset) = build_viewport_rows(app_state, side, viewport_height, &columns, field);
+            let moving = panel_motion(app_state, side, offset, rows.len(), &mut drawn.motion, now);
+            let mut state_view = TableState::default();
+            state_view.select(app_state.panel(side).state.selected().map(|s| s.saturating_sub(offset)).filter(|_| moving.table_cursor()));
+            let entries = rows.len() as u16;
+            let table = Table::new(rows, widths.clone()).block(block).header(header.clone()).row_highlight_style(cursor_style).column_spacing(1);
+            f.render_stateful_widget(table, area, &mut state_view);
+            draw_full_height_lines(f, inner, entries, &widths, app_state);
+            draw_space_map(f, inner, app_state, side, offset);
+            drawn.tree_rows[side] = draw_tree(f, inner, app_state, side);
+            animate_panel(f, inner, app_state, side, &moving, cursor_style, now);
+            offsets[side as usize] = offset;
+            drawn.brief[side as usize] = None;
+        }
+        if side == Side::Left {
+            // Cache the separator string by height.
+            let separator_height = chunks[0].height;
+            if drawn.cached_separator_height != separator_height {
+                drawn.cached_separator_height = separator_height;
+                drawn.cached_separator = "│\n".repeat(separator_height.saturating_sub(1) as usize) + "│";
+            }
+            let separator_vertical = Paragraph::new(Text::raw(&drawn.cached_separator)).style(style_border());
+            f.render_widget(separator_vertical, chunks[1]);
         }
     }
-
-    let inner_left = block_left.inner(chunks[0]);
-    let entries_left = rows_left.len() as u16;
-    let table_left = Table::new(rows_left, widths.clone())
-        .block(block_left)
-        .header(header.clone())
-        .row_highlight_style(table_style(app_state.active_side.is_left()))
-        .column_spacing(1);
-    f.render_stateful_widget(table_left, chunks[0], &mut state_left_view);
-    draw_full_height_lines(f, inner_left, entries_left, &widths, app_state);
-    draw_space_map(f, inner_left, app_state, Side::Left, offset_left);
-    drawn.tree_rows[Side::Left] = draw_tree(f, inner_left, app_state, Side::Left);
-    animate_panel(f, inner_left, app_state, Side::Left, &moving_left, table_style(app_state.active_side.is_left()), now);
-
-    // Cache the separator string by height.
-    let separator_height = chunks[0].height;
-    if drawn.cached_separator_height != separator_height {
-        drawn.cached_separator_height = separator_height;
-        drawn.cached_separator = "│\n".repeat(separator_height.saturating_sub(1) as usize) + "│";
-    }
-    let separator_vertical = Paragraph::new(Text::raw(&drawn.cached_separator)).style(style_border());
-    f.render_widget(separator_vertical, chunks[1]);
-
-    // Build only the right panel's visible rows.
-    let (rows_right, offset_right) = build_viewport_rows(app_state, Side::Right, viewport_height, &columns, field);
-    let moving_right = panel_motion(app_state, Side::Right, offset_right, rows_right.len(), &mut drawn.motion, now);
-    let mut state_right_view = TableState::default();
-    state_right_view.select(app_state.right.state.selected().map(|s| s.saturating_sub(offset_right)).filter(|_| moving_right.table_cursor()));
-
-    let inner_right = block_right.inner(chunks[2]);
-    let entries_right = rows_right.len() as u16;
-    let table_right = Table::new(rows_right, widths.clone())
-        .block(block_right)
-        .header(header)
-        .row_highlight_style(table_style(!app_state.active_side.is_left()))
-        .column_spacing(1);
-    f.render_stateful_widget(table_right, chunks[2], &mut state_right_view);
-    draw_full_height_lines(f, inner_right, entries_right, &widths, app_state);
-    draw_space_map(f, inner_right, app_state, Side::Right, offset_right);
-    drawn.tree_rows[Side::Right] = draw_tree(f, inner_right, app_state, Side::Right);
-    animate_panel(f, inner_right, app_state, Side::Right, &moving_right, table_style(!app_state.active_side.is_left()), now);
 
     // The preview takes over the panel without the cursor.
     if let Some(preview) = &app_state.preview {
@@ -628,9 +621,187 @@ pub(super) fn render_file_tables(f: &mut ratatui::Frame<'_>, chunk: Rect, app_st
 
     // Give the real geometry to the mouse handlers.
     drawn.table_areas = [chunks[0], chunks[2]];
-    drawn.table_starts = [offset_left, offset_right];
+    drawn.table_starts = offsets;
 
     chunks[0].height
+}
+
+/// The narrowest a brief view's column gets: an icon and a dozen letters of a
+/// name.
+const BRIEF_MIN_WIDTH: u16 = 16;
+
+/// The most columns a brief view splits into, however wide the panel.
+const BRIEF_MOST_COLUMNS: u16 = 8;
+
+/// The brief view's layout in `area` - the panel inside its border, heading
+/// first - for `total` entries with the cursor on `selected`, most names at
+/// most `widest` columns: as many columns as fit names that long, filled top to
+/// bottom then left to right, and scrolled a column at a time to keep the
+/// cursor's column near the middle, as the full view keeps its row.
+pub(super) fn brief_grid(area: Rect, total: usize, selected: usize, widest: usize) -> BriefGrid {
+    let entries = Rect {
+        y: area.y.saturating_add(1),
+        height: area.height.saturating_sub(1),
+        ..area
+    };
+    // The icon, a space and the name, brackets included - but two columns
+    // at least where they fit, the longer names cut.
+    let half = area.width.div_ceil(2).saturating_sub(1).max(BRIEF_MIN_WIDTH);
+    let wanted = u16::try_from(widest + 5).unwrap_or(u16::MAX).clamp(BRIEF_MIN_WIDTH, half);
+    let columns = ((area.width + 1) / wanted.saturating_add(1)).clamp(1, BRIEF_MOST_COLUMNS);
+    let column_width = ((area.width + 1) / columns).saturating_sub(1);
+    let rows = usize::from(entries.height).max(1);
+    let columns = usize::from(columns);
+    let all_columns = total.div_ceil(rows);
+    let first = (selected / rows).saturating_sub((columns - 1) / 2).min(all_columns.saturating_sub(columns));
+    BriefGrid {
+        area: entries,
+        rows,
+        columns,
+        column_width,
+        start: first * rows,
+    }
+}
+
+/// `text` in at most `room` columns: whole if it fits, else its start and its
+/// end around an ellipsis - where names in one directory most often differ.
+pub(super) fn cut_middle(text: &str, room: usize) -> String {
+    if display_width(text) <= room {
+        return text.to_string();
+    }
+    if room < 3 {
+        return cut_to_width(text, room);
+    }
+    let tail_room = (room - 1) / 2;
+    let head = cut_to_width(text, room - 1 - tail_room);
+    let mut tail: Vec<char> = Vec::new();
+    let mut used = 0;
+    for character in text.chars().rev() {
+        used += char_display_width(character);
+        if used > tail_room {
+            break;
+        }
+        tail.push(character);
+    }
+    format!("{head}…{}", tail.into_iter().rev().collect::<String>())
+}
+
+/// Alt+F12's brief view of `side` in `inner`: each entry its icon and name,
+/// coloured as in the full view, in columns with lines between; the cursor's
+/// cell in `cursor`, or the rename field there.
+fn draw_brief(f: &mut ratatui::Frame<'_>, inner: Rect, app_state: &AppState, side: Side, cursor: Style) -> BriefGrid {
+    let panel = app_state.panel(side);
+    let selected = panel.state.selected().unwrap_or(0);
+    // Wide enough for nine names in ten, so one long name does not take a
+    // column each. By bytes, cheap however long the listing: as wide as the
+    // name or wider.
+    let mut lengths: Vec<usize> = panel.children.iter().map(|child| child.name_full.len()).collect();
+    let widest = if lengths.is_empty() {
+        0
+    } else {
+        let at = (lengths.len() * 9 / 10).min(lengths.len() - 1);
+        *lengths.select_nth_unstable(at).1
+    };
+    let grid = brief_grid(inner, panel.children.len(), selected, widest);
+    let width = grid.column_width;
+    let arrow = if app_state.options.sort_descending { " ↓" } else { " ↑" };
+    let heading = if app_state.options.sort_key == SortKey::Name { format!("{}{arrow}", t!("Name")) } else { t!("Name").to_string() };
+    let rename_input = match &app_state.dialog {
+        Some(Dialog::Rename(input)) if app_state.active_side == side => Some(input),
+        _ => None,
+    };
+    let git = app_state.git_status(side);
+    let ghosts = app_state.flat(side).is_some_and(|flat| flat.kind == crate::app::FeedKind::Ghosts);
+    let icon_style = app_state.options.icon_style;
+
+    for across in 0..grid.columns {
+        let x = inner.x + across as u16 * (width + 1);
+        let column = Rect { x, width, ..grid.area };
+        // Over the names, past the icons.
+        let heading_at = Rect {
+            x: x + 3.min(width),
+            y: inner.y,
+            width: width.saturating_sub(3),
+            height: 1.min(inner.height),
+        };
+        f.render_widget(Paragraph::new(Span::styled(cut_to_width(&heading, usize::from(heading_at.width)), style_columns())), heading_at);
+        // The line after each column but the last, the panel's full height.
+        if across + 1 < grid.columns {
+            let buffer = f.buffer_mut();
+            for y in inner.top()..inner.bottom() {
+                buffer[(x + width, y)].set_symbol("│").set_style(style_border());
+            }
+        }
+        for down in 0..grid.rows.min(usize::from(column.height)) {
+            let index = grid.start + across * grid.rows + down;
+            let Some(child) = panel.children.get(index) else {
+                break;
+            };
+            let cell = Rect { y: column.y + down as u16, height: 1, ..column };
+            let is_selected = panel.selected.contains(&child.name_os);
+            let icon = if ghosts && !child.is_parent() { ghost_icon(icon_style) } else { row_icon(child.is_dir, icon_style) };
+            let (file_color, modifiers) = if child.is_dir { (palette().directory, Modifier::empty()) } else { crate::display::file_style(child.leaf(), &child.extension) };
+            let text_color = if is_selected { palette().selected_marker } else { file_color };
+            let mut text_style = Style::default().fg(text_color).add_modifier(modifiers);
+            if ghosts && !child.is_parent() {
+                text_style = text_style.add_modifier(Modifier::DIM);
+            }
+            let bracket_style = if is_selected { Style::default().fg(palette().selected_marker) } else { Style::default().fg(palette().directory_bracket) };
+            let (prefix, suffix) = if child.is_dir && app_state.options.dir_brackets { ("[", "]") } else { ("", "") };
+            // The icon in two cells and a space, as in the full view, and a
+            // space kept before the line.
+            let room = usize::from(width).saturating_sub(4 + prefix.len() + suffix.len());
+
+            // Deleted for good: the cell bursting, in place of its name.
+            if let Some(explosion) = app_state.explosion.as_ref().filter(|explosion| explosion.side == side && explosion.names.contains(&child.name_os)) {
+                let colours = [palette().selected_marker, palette().rename_background, palette().directory];
+                let (progress, frame) = (explosion.progress(), explosion.started.elapsed().as_millis() as u64 / 100);
+                let spans: Vec<Span<'static>> = crate::app::blast(usize::from(width), progress, index as u64 * 16, frame)
+                    .into_iter()
+                    .map(|(glyph, colour)| Span::styled(glyph.to_string(), Style::default().fg(colours[usize::from(colour)])))
+                    .collect();
+                f.render_widget(Paragraph::new(Line::from(spans)), cell);
+                continue;
+            }
+
+            let mut spans = vec![Span::styled(icon, text_style)];
+            let icon_width = display_width(icon);
+            spans.push(Span::raw(" ".repeat(3usize.saturating_sub(icon_width))));
+            spans.push(Span::styled(prefix, bracket_style));
+            let under_cursor = index == selected;
+            match rename_input.filter(|_| under_cursor) {
+                Some(input) => spans.extend(input.cursor_spans_within(room, text_style, text_style.add_modifier(FIELD_CURSOR))),
+                None => {
+                    let mark = git.and_then(|git| git.mark(&child.name_os, child.is_dir)).map(git_mark);
+                    let name = printable_name(&child.name_full);
+                    match mark {
+                        // The mark at the cell's far end, the name cut to
+                        // leave it a space.
+                        Some((letter, color)) => {
+                            let name = cut_middle(&name, room.saturating_sub(2));
+                            let used = display_width(&name);
+                            spans.push(Span::styled(name, text_style));
+                            spans.push(Span::styled(suffix, bracket_style));
+                            spans.push(Span::raw(" ".repeat(room.saturating_sub(used + 1))));
+                            spans.push(Span::styled(letter, Style::default().fg(color).add_modifier(Modifier::BOLD)));
+                        }
+                        None => {
+                            spans.push(Span::styled(cut_middle(&name, room), text_style));
+                            spans.push(Span::styled(suffix, bracket_style));
+                        }
+                    }
+                }
+            }
+            if rename_input.is_some_and(|_| under_cursor) {
+                spans.push(Span::styled(suffix, bracket_style));
+            }
+            f.render_widget(Paragraph::new(Line::from(spans)), cell);
+            if under_cursor {
+                f.buffer_mut().set_style(cell, cursor);
+            }
+        }
+    }
+    grid
 }
 
 /// F11's full-height column lines: each column separator continued through the

@@ -71,6 +71,8 @@ pub(super) fn panel_key(app_state: &mut AppState, key: KeyEvent) {
         KeyCode::F(9) if drive_chord => open_extract_all(app_state),
         KeyCode::F(9) => open_terminal(app_state),
         KeyCode::F(11) => app_state.dialog = Some(Dialog::Options { editing: None }),
+        // Alt+F12: names alone, in as many columns as fit, or back.
+        KeyCode::F(12) if key.modifiers.contains(KeyModifiers::ALT) => app_state.toggle_brief(),
         KeyCode::F(12) => app_state.show_preview = !app_state.show_preview,
         // Back and forward through this tab's history, as in a browser.
         KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => app_state.travel(true),
@@ -102,14 +104,24 @@ pub(super) fn panel_key(app_state: &mut AppState, key: KeyEvent) {
         }),
         KeyCode::PageDown if control => app_state.cycle_tab(true),
         KeyCode::PageUp if control => app_state.cycle_tab(false),
+        // In the brief view, Left and Right go a column across, and a page
+        // is every column shown.
+        KeyCode::Left | KeyCode::Right if key.modifiers.is_empty() => {
+            if let Some(grid) = app_state.drawn.brief[side as usize] {
+                let forward = key.code == KeyCode::Right;
+                move_cursor(app_state, |state, len| {
+                    state.select(state.selected().map(|at| if forward { (at + grid.rows).min(len.saturating_sub(1)) } else { at.saturating_sub(grid.rows) }));
+                });
+            }
+        }
         KeyCode::PageDown => {
-            let page_size = app_state.drawn.page_size as usize;
+            let page_size = brief_page(app_state).unwrap_or(app_state.drawn.page_size as usize);
             move_cursor(app_state, |state, len| {
                 state.select(state.selected().map(|selected| (selected + page_size).min(len.saturating_sub(1))));
             })
         }
         KeyCode::PageUp => {
-            let page_size = app_state.drawn.page_size as usize;
+            let page_size = brief_page(app_state).unwrap_or(app_state.drawn.page_size as usize);
             move_cursor(app_state, |state, _len| {
                 state.select(state.selected().map(|selected| selected.saturating_sub(page_size)));
             })
@@ -125,6 +137,12 @@ pub(super) fn panel_key(app_state: &mut AppState, key: KeyEvent) {
         KeyCode::Enter => enter_directory_panel(app_state),
         _ => {}
     }
+}
+
+/// The active panel's page in the brief view: every entry its columns show.
+/// None in the full view.
+fn brief_page(app_state: &AppState) -> Option<usize> {
+    app_state.drawn.brief[app_state.active_side as usize].map(|grid| grid.rows * grid.columns)
 }
 
 /// Move the active panel's cursor - not over a loading panel, whose rows are

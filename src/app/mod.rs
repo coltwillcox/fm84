@@ -593,6 +593,33 @@ pub struct Panel {
     pub tree: Option<Tree>,
 }
 
+/// A panel in the brief view, as drawn: entries run down each column, then on
+/// to the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BriefGrid {
+    /// Where the entries are, below the heading.
+    pub area: Rect,
+    /// Entries down a column, and columns across.
+    pub rows: usize,
+    pub columns: usize,
+    /// A column's width, without the line after it.
+    pub column_width: u16,
+    /// The first entry shown.
+    pub start: usize,
+}
+
+impl BriefGrid {
+    /// The entry drawn at `column`, `row` on screen, if that is inside the
+    /// entries' area. It may be past the last entry.
+    pub fn entry_at(&self, column: u16, row: u16) -> Option<usize> {
+        if !self.area.contains(ratatui::layout::Position::new(column, row)) {
+            return None;
+        }
+        let across = usize::from((column - self.area.x) / (self.column_width + 1)).min(self.columns - 1);
+        Some(self.start + across * self.rows + usize::from(row - self.area.y))
+    }
+}
+
 /// What the last frame drew, where, and with how much room: written while
 /// drawing, read by keys and mouse, which would otherwise recompute the layout.
 #[derive(Default)]
@@ -637,6 +664,9 @@ pub struct Drawn {
     /// The entry each side's table starts at - its drawn offset, from which
     /// clicks are counted.
     pub table_starts: [usize; 2],
+    /// Each side's brief view as last drawn, when it shows one - for keys
+    /// and clicks to find entries among its columns.
+    pub brief: [Option<BriefGrid>; 2],
     /// Where each side's tree drew its rows, if shown, and the first row's
     /// index - for clicks to find their directory.
     pub tree_rows: [Option<(Rect, usize)>; 2],

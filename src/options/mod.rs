@@ -277,6 +277,9 @@ pub struct Options {
     pub full_height_lines: bool,
     /// Directory names drawn in brackets, `[src]`.
     pub dir_brackets: bool,
+    /// Alt+F12's brief view, left panel then right: names alone, in as many
+    /// columns as fit.
+    pub brief: [bool; 2],
     /// Mark each entry's git status - modified, staged, untracked, ignored,
     /// conflicted - after its name.
     pub git_marks: bool,
@@ -385,6 +388,7 @@ impl Default for Options {
             column_info: false,
             full_height_lines: false,
             dir_brackets: true,
+            brief: [false; 2],
             git_marks: true,
             date_format: DateFormat::Short,
             size_units: SizeUnits::Binary,

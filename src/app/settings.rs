@@ -72,6 +72,16 @@ impl AppState {
 
     /// Save a change, and reload the panels if it changes their contents. A
     /// failed write still keeps the change for this run.
+    /// Alt+F12: the active panel between its full view and the brief one -
+    /// names alone, in columns - kept for the next run.
+    pub fn toggle_brief(&mut self) {
+        let side = self.active_side as usize;
+        self.options.brief[side] = !self.options.brief[side];
+        if let Err(e) = self.options.save() {
+            self.display_error(t!("Cannot save options: {e}", e));
+        }
+    }
+
     fn options_changed(&mut self, row: OptionRow) {
         crate::display::apply(&self.options);
         crate::i18n::apply(self.options.language);

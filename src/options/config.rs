@@ -88,6 +88,8 @@ impl Options {
                 "column_info" => options.column_info = flag(options.column_info),
                 "full_height_lines" => options.full_height_lines = flag(options.full_height_lines),
                 "dir_brackets" => options.dir_brackets = flag(options.dir_brackets),
+                "brief_left" => options.brief[0] = flag(options.brief[0]),
+                "brief_right" => options.brief[1] = flag(options.brief[1]),
                 "git_marks" => options.git_marks = flag(options.git_marks),
                 "date_format" => {
                     options.date_format = match value {
@@ -260,6 +262,9 @@ impl Options {
              full_height_lines = {}\n\
              # Directories as [name].\n\
              dir_brackets = {}\n\
+             # Alt+F12: names alone, in as many columns as fit.\n\
+             brief_left = {}\n\
+             brief_right = {}\n\
              # M modified, S staged, ? untracked, ! ignored, U in conflict.\n\
              git_marks = {}\n\
              # short, iso or relative.\n\
@@ -347,6 +352,8 @@ impl Options {
             self.column_info,
             self.full_height_lines,
             self.dir_brackets,
+            self.brief[0],
+            self.brief[1],
             self.git_marks,
             date_format,
             size_units,

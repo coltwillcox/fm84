@@ -2557,3 +2557,108 @@ fn the_timeline_marks_minutes_past_one() {
     assert!(line.starts_with("┆0:00") && line.contains("┆0:59") && line.ends_with("3:05┆"), "{line}");
     assert_eq!(line.chars().count(), 50);
 }
+
+/// Alt+F12's brief view: the names in columns down then across, the cursor's
+/// column kept in view; Left and Right go a column across, and a click lands
+/// on the entry under it, in any column.
+#[test]
+fn the_brief_view_lays_names_out_in_columns() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let dir = std::env::temp_dir().join(format!("fm84-brief-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for at in 0..150 {
+        std::fs::write(dir.join(format!("file{at:03}.txt")), "").unwrap();
+    }
+    let mut app_state = AppState::new();
+    app_state.options = Options::default();
+    app_state.options.icon_style = IconStyle::Plain;
+    app_state.active_side = Side::Left;
+    app_state.open_dir(Side::Left, dir.clone(), None);
+    app_state.open_dir(Side::Right, dir.clone(), None);
+    let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+    let mut draw = |app_state: &mut AppState| {
+        render_ui(&mut terminal, app_state);
+        let buffer = terminal.backend().buffer().clone();
+        (0..30).map(|y| (0..60).map(|x| buffer[(x, y)].symbol()).collect::<String>()).collect::<Vec<String>>()
+    };
+    let key = |app_state: &mut AppState, code: KeyCode, modifiers: KeyModifiers| crate::input::handle_key_for_tests(app_state, KeyEvent::new(code, modifiers));
+
+    key(&mut app_state, KeyCode::F(12), KeyModifiers::ALT);
+    assert_eq!(app_state.options.brief, [true, false]);
+    draw(&mut app_state);
+    let grid = app_state.drawn.brief[0].expect("the left panel is brief");
+    assert!(app_state.drawn.brief[1].is_none());
+    assert_eq!(grid.columns, 3, "{grid:?}");
+    let screen = draw(&mut app_state);
+    // ".." then the files, down the first column and on into the second, on
+    // one row with lines between.
+    let first = screen.iter().find(|row| row.contains("..")).unwrap_or_else(|| panic!("the first row drawn: {screen:#?}"));
+    assert!(first.matches('│').count() >= 3, "{first}");
+    let next = format!("file{:03}.txt", grid.rows - 1);
+    assert!(first.contains(&next), "{first} holds {next}");
+
+    // Right goes a column across, Left back.
+    key(&mut app_state, KeyCode::Right, KeyModifiers::NONE);
+    assert_eq!(app_state.left.state.selected(), Some(grid.rows));
+    key(&mut app_state, KeyCode::Left, KeyModifiers::NONE);
+    assert_eq!(app_state.left.state.selected(), Some(0));
+    // A page is every column shown; the cursor's column scrolls into view.
+    key(&mut app_state, KeyCode::PageDown, KeyModifiers::NONE);
+    let cursor = (grid.rows * grid.columns).min(150);
+    assert_eq!(app_state.left.state.selected(), Some(cursor));
+    draw(&mut app_state);
+    let scrolled = app_state.drawn.brief[0].unwrap();
+    assert!(scrolled.start > 0 && scrolled.start.is_multiple_of(scrolled.rows), "{scrolled:?}");
+    assert!((scrolled.start..scrolled.start + scrolled.rows * scrolled.columns).contains(&cursor));
+
+    // A click on the second column's third row.
+    let (x, y) = (grid.area.x + grid.column_width + 2, grid.area.y + 2);
+    crate::input::handle_mouse_for_tests(
+        &mut app_state,
+        crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(app_state.left.state.selected(), Some(scrolled.start + scrolled.rows + 2));
+
+    // And back to the full view, with its columns.
+    key(&mut app_state, KeyCode::F(12), KeyModifiers::ALT);
+    let screen = draw(&mut app_state);
+    assert!(app_state.drawn.brief[0].is_none());
+    assert!(screen.iter().any(|row| row.contains("Size")), "{screen:#?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The brief view's columns: as many as fit, none narrower than its least;
+/// scrolled a column at a time, the cursor's near the middle and never
+/// past the last.
+#[test]
+fn the_brief_grid_fits_its_columns_and_follows_the_cursor() {
+    let area = Rect::new(0, 0, 59, 11);
+    let grid = brief_grid(area, 100, 0, 8);
+    assert_eq!((grid.rows, grid.columns, grid.column_width, grid.start), (10, 3, 19, 0));
+    // Short names, more columns; long ones, fewer - one at the least.
+    assert_eq!(brief_grid(Rect::new(0, 0, 119, 11), 100, 0, 3).columns, 7);
+    assert_eq!(brief_grid(area, 100, 0, 30).columns, 2, "two at least, where they fit");
+    assert_eq!(brief_grid(Rect::new(0, 0, 10, 11), 100, 0, 8).columns, 1);
+    // The cursor in the fifth column: it is the middle of three.
+    assert_eq!(brief_grid(area, 100, 45, 8).start, 30);
+    // Near the end, the last columns fill the view.
+    assert_eq!(brief_grid(area, 100, 99, 8).start, 70);
+    assert_eq!(brief_grid(area, 5, 4, 8).start, 0);
+    assert_eq!(grid.entry_at(20, 3), Some(12));
+    assert_eq!(grid.entry_at(20, 0), None, "the heading");
+}
+
+/// A name too long for its column keeps its start and end, where names in a
+/// directory differ.
+#[test]
+fn a_long_name_is_cut_in_the_middle() {
+    assert_eq!(cut_middle("short.txt", 12), "short.txt");
+    assert_eq!(cut_middle("a-rather-long-file-name-03.txt", 15), "a-rathe…-03.txt");
+    assert_eq!(display_width(&cut_middle("日本語のファイル名.txt", 9)), 9);
+}
