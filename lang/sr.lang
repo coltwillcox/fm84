@@ -2749,3 +2749,11 @@ msgstr Ctrl+V - Nalepi klipbord kao datoteku
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr U polju: Shift+strelice, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Odakle je preuzimanje došlo
+
+msgid  from
+msgstr sa

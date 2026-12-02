@@ -2749,3 +2749,11 @@ msgstr Ctrl+V - Налепи клипборд као датотеку
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr У пољу: Shift+стрелице, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Одакле је преузимање дошло
+
+msgid  from
+msgstr са

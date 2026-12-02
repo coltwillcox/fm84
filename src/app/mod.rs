@@ -726,7 +726,7 @@ impl Drawn {
 /// The UI's helper threads, and how long it waits on them.
 pub struct Workers {
     /// Where the detail lines are gathered.
-    detail_worker: Latest<(PathBuf, bool), Option<Description>>,
+    detail_worker: Latest<(PathBuf, bool, bool), Option<Description>>,
     /// Where the preview is gathered.
     preview_worker: Latest<(PathBuf, bool), Preview>,
     /// Watches mounts for drives coming and going. Dropping it stops it.
@@ -871,7 +871,7 @@ impl AppState {
                 pack_leave_out: String::new(),
             },
             workers: Workers {
-                detail_worker: Latest::new(|(path, is_dir): &(PathBuf, bool)| crate::fs_ops::describe(path, *is_dir)),
+                detail_worker: Latest::new(|(path, is_dir, origin): &(PathBuf, bool, bool)| crate::fs_ops::describe(path, *is_dir, *origin)),
                 preview_worker: Latest::new(|(path, is_dir): &(PathBuf, bool)| read_preview(path, *is_dir)),
                 _watch_mounts: crate::background::watch_mounts(crate::constants::REFRESH_INTERVAL, watch_sender.clone()),
                 watch_sender,

@@ -2711,3 +2711,11 @@ msgstr Ctrl+V - Incolla gli appunti come file
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr In un campo: Maiusc+frecce, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Da dove viene un download
+
+msgid  from
+msgstr da

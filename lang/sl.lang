@@ -2790,3 +2790,11 @@ msgstr Ctrl+V - Prilepi odložišče kot datoteko
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr V polju: Shift+puščice, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Od kod je prenos prišel
+
+msgid  from
+msgstr iz

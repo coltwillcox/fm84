@@ -2712,3 +2712,11 @@ msgstr Ctrl+V - A vágólap beillesztése fájlként
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr Mezőben: Shift+nyilak, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Honnan jött egy letöltés
+
+msgid  from
+msgstr innen:

@@ -2710,3 +2710,11 @@ msgstr Ctrl+V - Поставяне на клипборда като файл
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr В поле: Shift+стрелки, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Откъде е изтеглен файлът
+
+msgid  from
+msgstr от

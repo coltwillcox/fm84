@@ -2711,3 +2711,11 @@ msgstr Ctrl+V - Panoyu dosya olarak yapıştır
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr Bir alanda: Shift+oklar, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr İndirmenin geldiği yer
+
+msgid  from
+msgstr kaynak:

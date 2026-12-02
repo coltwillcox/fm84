@@ -2711,3 +2711,11 @@ msgstr Ctrl+V - Colar a área de transferência como arquivo
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr Num campo: Shift+setas, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr De onde veio uma transferência
+
+msgid  from
+msgstr de

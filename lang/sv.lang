@@ -2711,3 +2711,11 @@ msgstr Ctrl+V - Klistra in urklippet som fil
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr I ett fält: Shift+pilar, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Var en nedladdning kom ifrån
+
+msgid  from
+msgstr från

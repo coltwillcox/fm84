@@ -61,6 +61,8 @@ pub struct CursorDetail {
     pub owner: String,
     pub attributes: String,
     pub link: Option<String>,
+    /// The address a download came from, shown when F11 asks for it.
+    pub origin: Option<String>,
     /// Requested, not yet in: only the name is known.
     pub(super) awaiting: bool,
 }
@@ -102,7 +104,7 @@ impl AppState {
         if self.cursor_detail.as_ref().is_none_or(|detail| detail.path != path) {
             let (name, awaiting) = match target {
                 Some((path, name, is_dir)) => {
-                    self.workers.detail_worker.ask((path, is_dir));
+                    self.workers.detail_worker.ask((path, is_dir, self.options.download_origin));
                     wait = self.workers.detail_wait;
                     (name, true)
                 }
@@ -116,6 +118,7 @@ impl AppState {
                 owner: String::new(),
                 attributes: String::new(),
                 link: None,
+                origin: None,
                 awaiting,
             });
         }
@@ -123,7 +126,7 @@ impl AppState {
         if !self.cursor_detail.as_ref().is_some_and(|detail| detail.awaiting) {
             return;
         }
-        let Some(((path, _), described)) = self.workers.detail_worker.answer(wait) else {
+        let Some(((path, _, _), described)) = self.workers.detail_worker.answer(wait) else {
             return;
         };
         let date_format = self.options.date_format;
@@ -138,6 +141,7 @@ impl AppState {
         detail.modified = described.as_ref().and_then(|described| described.modified).map(|at| crate::utils::format_exact(at, date_format)).unwrap_or_default();
         detail.owner = described.as_ref().map(|described| described.owner.clone()).unwrap_or_default();
         detail.attributes = described.as_ref().map(|described| described.attributes.clone()).unwrap_or_default();
+        detail.origin = described.as_ref().and_then(|described| described.origin.clone());
         detail.link = described.and_then(|described| described.link);
     }
 

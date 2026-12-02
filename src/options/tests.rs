@@ -17,6 +17,7 @@ fn a_saved_file_reads_back_the_same() {
         dir_brackets: false,
         brief: [false, true],
         git_marks: false,
+        download_origin: true,
         date_format: DateFormat::Relative,
         size_units: SizeUnits::Decimal,
         confirm_delete: false,

@@ -91,6 +91,7 @@ impl Options {
                 "brief_left" => options.brief[0] = flag(options.brief[0]),
                 "brief_right" => options.brief[1] = flag(options.brief[1]),
                 "git_marks" => options.git_marks = flag(options.git_marks),
+                "download_origin" => options.download_origin = flag(options.download_origin),
                 "date_format" => {
                     options.date_format = match value {
                         "short" => DateFormat::Short,
@@ -267,6 +268,9 @@ impl Options {
              brief_right = {}\n\
              # M modified, S staged, ? untracked, ! ignored, U in conflict.\n\
              git_marks = {}\n\
+             # The address a download came from, in the detail lines, as the browser\n\
+             # kept it on the file.\n\
+             download_origin = {}\n\
              # short, iso or relative.\n\
              date_format = {}\n\
              # binary (KiB) or decimal (kB).\n\
@@ -355,6 +359,7 @@ impl Options {
             self.brief[0],
             self.brief[1],
             self.git_marks,
+            self.download_origin,
             date_format,
             size_units,
             self.confirm_delete,

@@ -394,6 +394,14 @@ pub(super) fn render_detail(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
         if left >= 4 {
             second.push(Span::styled(format!("{arrow}{}", tail_of(link, left)), style_dir()));
         }
+    } else if let Some(origin) = detail.origin.as_ref().filter(|_| app_state.options.download_origin) {
+        // Cut from the end, unlike a name: the site is at the front, and it is
+        // what is asked.
+        let from = format!("{gap}{} ", t!("from"));
+        let left = room.saturating_sub(cost(&owner) + display_width(&from));
+        if left >= 8 {
+            second.push(Span::styled(format!("{from}{}", head_of(origin, left)), style_dir()));
+        }
     }
 
     for (offset, row_spans) in [(0, first), (1, second)] {
@@ -426,6 +434,30 @@ pub(super) fn tail_of(text: &str, room: usize) -> String {
     }
     kept.reverse();
     format!("...{}", kept.into_iter().collect::<String>())
+}
+
+/// The first `room` columns of a text, marking the cut - for an address,
+/// whose site is at the front.
+pub(super) fn head_of(text: &str, room: usize) -> String {
+    let text = &printable_name(text);
+    if display_width(text) <= room {
+        return text.to_string();
+    }
+    if room <= 3 {
+        return ".".repeat(room);
+    }
+
+    let mut kept = String::new();
+    let mut used = 3; // the dots standing in for what was cut
+    for character in text.chars() {
+        let width = display_width(&character.to_string()).max(1);
+        if used + width > room {
+            break;
+        }
+        used += width;
+        kept.push(character);
+    }
+    format!("{kept}...")
 }
 
 /// The F-key hints along the bottom border, centred with dashes between, as

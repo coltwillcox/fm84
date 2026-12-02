@@ -2750,3 +2750,11 @@ msgstr Ctrl+V - Vložit schránku jako soubor
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr V poli: Shift+šipky, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Odkud stažený soubor pochází
+
+msgid  from
+msgstr z

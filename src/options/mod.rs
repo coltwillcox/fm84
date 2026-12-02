@@ -283,6 +283,9 @@ pub struct Options {
     /// Mark each entry's git status - modified, staged, untracked, ignored,
     /// conflicted - after its name.
     pub git_marks: bool,
+    /// The address a download came from, as the browser kept it on the file,
+    /// in the detail lines.
+    pub download_origin: bool,
     pub date_format: DateFormat,
     pub size_units: SizeUnits,
     pub confirm_delete: bool,
@@ -390,6 +393,7 @@ impl Default for Options {
             dir_brackets: true,
             brief: [false; 2],
             git_marks: true,
+            download_origin: false,
             date_format: DateFormat::Short,
             size_units: SizeUnits::Binary,
             confirm_delete: true,

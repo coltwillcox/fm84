@@ -2711,3 +2711,11 @@ msgstr Strg+V - Zwischenablage als Datei einfügen
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr In einem Feld: Umschalt+Pfeile, Strg+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Woher ein Download stammt
+
+msgid  from
+msgstr von

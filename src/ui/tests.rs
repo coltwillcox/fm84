@@ -2767,3 +2767,38 @@ fn animation_moves_the_brief_view_too() {
     crate::display::apply(&app_state.options);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Where a download came from, in the detail lines while F11 asks for it - cut
+/// from the end, so the site stays - and a link's target over it.
+#[test]
+fn the_detail_lines_say_where_a_download_came_from() {
+    let dir = std::env::temp_dir().join(format!("fm84-origin-ui-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("paper.pdf"), "x").unwrap();
+
+    let mut app_state = AppState::new();
+    app_state.options = Options::default();
+    app_state.open_dir(Side::Left, dir.clone(), Some("paper.pdf".as_ref()));
+    app_state.refresh_cursor_detail();
+    let url = format!("https://example.com/{}/paper.pdf", "deep/".repeat(40));
+    app_state.cursor_detail.as_mut().unwrap().origin = Some(url);
+    let screen = |app_state: &mut AppState| {
+        let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        render_ui(&mut terminal, app_state);
+        let buffer = terminal.backend().buffer().clone();
+        (0..30).map(|y| (0..100).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>()).collect::<Vec<_>>()
+    };
+
+    assert!(!screen(&mut app_state).iter().any(|row| row.contains("example.com")), "off by default");
+    app_state.options.download_origin = true;
+    let rows = screen(&mut app_state);
+    let row = rows.iter().find(|row| row.contains("from https://example.com/deep/")).expect("the origin is shown");
+    assert!(row.contains("..."), "a long address cut: {row}");
+
+    app_state.cursor_detail.as_mut().unwrap().link = Some("/elsewhere/paper.pdf".to_string());
+    let rows = screen(&mut app_state);
+    assert!(rows.iter().any(|row| row.contains("/elsewhere/paper.pdf")) && !rows.iter().any(|row| row.contains("example.com")), "the link instead");
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}

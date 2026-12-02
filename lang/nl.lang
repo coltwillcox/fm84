@@ -2710,3 +2710,11 @@ msgstr Ctrl+V - Klembord plakken als bestand
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr In een veld: Shift+pijlen, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Waar een download vandaan kwam
+
+msgid  from
+msgstr van

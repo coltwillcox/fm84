@@ -2711,3 +2711,11 @@ msgstr Ctrl+V - Επικόλληση του προχείρου ως αρχείο
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr Σε πεδίο: Shift+βέλη, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Από πού ήρθε μια λήψη
+
+msgid  from
+msgstr από

@@ -2750,3 +2750,11 @@ msgstr Ctrl+V - Lipește clipboardul ca fișier
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr Într-un câmp: Shift+săgeți, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr De unde provine o descărcare
+
+msgid  from
+msgstr de la

@@ -2750,3 +2750,11 @@ msgstr Ctrl+V - Wklej schowek jako plik
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr W polu: Shift+strzałki, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Skąd pochodzi pobrany plik
+
+msgid  from
+msgstr z

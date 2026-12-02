@@ -18,6 +18,7 @@ pub enum OptionRow {
     FullHeightLines,
     DirBrackets,
     GitMarks,
+    DownloadOrigin,
     DateFormat,
     SizeUnits,
     ConfirmDelete,
@@ -59,7 +60,7 @@ pub enum OptionRow {
     ImagePrefetch,
 }
 
-pub const OPTION_ROWS: [OptionRow; 52] = [
+pub const OPTION_ROWS: [OptionRow; 53] = [
     OptionRow::ShowHidden,
     OptionRow::SortKey,
     OptionRow::SortDirection,
@@ -73,6 +74,7 @@ pub const OPTION_ROWS: [OptionRow; 52] = [
     OptionRow::FullHeightLines,
     OptionRow::DirBrackets,
     OptionRow::GitMarks,
+    OptionRow::DownloadOrigin,
     OptionRow::DateFormat,
     OptionRow::SizeUnits,
     OptionRow::ConfirmDelete,
@@ -130,6 +132,7 @@ impl OptionRow {
             OptionRow::FullHeightLines => t!("Full-height column lines"),
             OptionRow::DirBrackets => t!("Directory brackets"),
             OptionRow::GitMarks => t!("Git marks"),
+            OptionRow::DownloadOrigin => t!("Where a download came from"),
             OptionRow::DateFormat => t!("Date format"),
             OptionRow::SizeUnits => t!("Size units"),
             OptionRow::ConfirmDelete => t!("Confirm delete"),
@@ -222,6 +225,7 @@ impl Options {
             OptionRow::FullHeightLines => on_off(self.full_height_lines),
             OptionRow::DirBrackets => on_off(self.dir_brackets),
             OptionRow::GitMarks => on_off(self.git_marks),
+            OptionRow::DownloadOrigin => on_off(self.download_origin),
             OptionRow::DateFormat => match self.date_format {
                 DateFormat::Short => "dd/mm/yy",
                 DateFormat::Iso => "yyyy-mm-dd",
@@ -363,6 +367,7 @@ impl Options {
             OptionRow::FullHeightLines => self.full_height_lines = !self.full_height_lines,
             OptionRow::DirBrackets => self.dir_brackets = !self.dir_brackets,
             OptionRow::GitMarks => self.git_marks = !self.git_marks,
+            OptionRow::DownloadOrigin => self.download_origin = !self.download_origin,
             OptionRow::DateFormat => {
                 let formats = [DateFormat::Short, DateFormat::Iso, DateFormat::Relative];
                 self.date_format = step(&formats, self.date_format, forward);

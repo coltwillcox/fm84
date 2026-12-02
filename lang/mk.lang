@@ -2711,3 +2711,11 @@ msgstr Ctrl+V - Залепи ја таблата со исечоци како д
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr Во поле: Shift+стрелки, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Од каде е преземена датотеката
+
+msgid  from
+msgstr од

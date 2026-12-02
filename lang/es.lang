@@ -2712,3 +2712,11 @@ msgstr Ctrl+V - Pegar el portapapeles como archivo
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr En un campo: Mayús+flechas, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr De dónde vino una descarga
+
+msgid  from
+msgstr de

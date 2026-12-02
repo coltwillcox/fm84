@@ -2710,3 +2710,11 @@ msgstr Ctrl+V - Lim inn utklippstavlen som fil
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr I et felt: Shift+piler, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Hvor en nedlasting kom fra
+
+msgid  from
+msgstr fra

@@ -2712,3 +2712,11 @@ msgstr Ctrl+V - Coller le presse-papiers en fichier
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr Dans un champ : Maj+flèches, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr D'où vient un téléchargement
+
+msgid  from
+msgstr de

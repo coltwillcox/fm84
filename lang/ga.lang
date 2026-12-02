@@ -2828,3 +2828,11 @@ msgstr Ctrl+V - Greamaigh an ghearrthaisce mar chomhad
 
 msgid  In a field: Shift+arrows, Ctrl+A/X/C/V
 msgstr I réimse: Shift+saigheada, Ctrl+A/X/C/V
+
+# Where a download came from, in the detail lines.
+
+msgid  Where a download came from
+msgstr Cá as ar tháinig íoslódáil
+
+msgid  from
+msgstr ó

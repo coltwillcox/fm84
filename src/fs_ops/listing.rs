@@ -493,6 +493,7 @@ fn describe_in_archive(path: &Path) -> Option<Description> {
             .collect::<Vec<_>>()
             .join(" "),
         link: entry.link.as_ref().map(|target| target.display().to_string()),
+        origin: None,
     })
 }
 
@@ -650,12 +651,15 @@ pub struct Description {
     /// A symlink's target - shown nowhere else, and the one thing worth knowing
     /// about a link.
     pub link: Option<String>,
+    /// The address a download came from, as the browser kept it on the file.
+    pub origin: Option<String>,
 }
 
 /// Look up one entry. Costs a stat, a readlink for links, and the owner's name -
 /// so it runs when the cursor moves, not while drawing, and on its own
-/// thread, where a dead mount blocks nothing.
-pub fn describe(path: &Path, is_dir: bool) -> Option<Description> {
+/// thread, where a dead mount blocks nothing. With `origin`, where a download
+/// came from too, which may read a browser's history.
+pub fn describe(path: &Path, is_dir: bool, origin: bool) -> Option<Description> {
     let Ok(metadata) = fs::symlink_metadata(path) else {
         return describe_in_archive(path);
     };
@@ -673,6 +677,7 @@ pub fn describe(path: &Path, is_dir: bool) -> Option<Description> {
         // The link's own bits, as ls -l writes them, not the target's.
         attributes: format_attributes(&metadata, is_dir, is_symlink),
         link: is_symlink.then(|| fs::read_link(path).ok()).flatten().map(|target| target.display().to_string()),
+        origin: (origin && !is_dir).then(|| download_origin(path)).flatten(),
     })
 }
 
