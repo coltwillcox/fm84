@@ -6,6 +6,11 @@ All notable changes to FM84 will be documented in this file.
 
 ---
 
+## [0.58.0] - 2026-12-02
+
+### ✨ Added
+- 🌐 **Where a download came from** - an F11 option, **Where a download came from**, under Panels and off to start with, that says in the detail lines the address a file was downloaded from: `from https://example.com/paper.pdf`, cut at its end so the site stays. A blob: or data: address, which lived only in a browser's tab, gives way to the page it was taken from. On Linux from `user.xdg.origin.url`, as Chromium and its kin, `wget --xattr` and `curl --xattr` keep it; on macOS from Finder's *Where from*, which Safari, Chrome and Firefox write; on Windows from the `Zone.Identifier` every browser writes beside a download. Firefox and its kin - Zen, LibreWolf, Floorp, Waterfox - write nothing on Linux, so their history is asked instead, as installed, as a Flatpak or a Snap: copied with its log, since the browser holds it locked and its newest downloads wait in the log, read by `sqlite3` in a directory only you can enter, and removed. Read again only when a history changes, and no sooner than five seconds after; without `sqlite3`, not at all. A link's target is shown over it, and everything is read on the detail lines' own thread, so a slow history holds nothing up
+
 ## [0.57.0] - 2026-11-30
 
 ### ✨ Added

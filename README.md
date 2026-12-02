@@ -15,7 +15,7 @@
 
 💜 *A synthwave-infused dual-pane TUI file manager, forged in Rust* 💜
 
-**Version 0.57.0** ▀▄▀▄ *Neon Dreams Edition*
+**Version 0.58.0** ▀▄▀▄ *Neon Dreams Edition*
 
 </div>
 
@@ -142,6 +142,7 @@ Built with 💜 in **Rust** using **Ratatui** + **Crossterm**.
 - 🧮 **Info column** - filled by your own commands per extension: a picture's size, a song's length, a PDF's pages
 - 🎨 **File colours** - by extension from a `colors` file of your own, with bold, italic and a second colour for light themes
 - 🔎 **Detail lines** - full name, exact size, timestamp, owner, mode and link target under the panels
+- 🌐 **Where a download came from** - an F11 option: the address a file was downloaded from, in the detail lines, from what the browser marked on it or, for Firefox and Zen on Linux, its history
 - 📊 **Status bar** - selection, disk usage and a clickable F-key bar
 - 🛡️ **Any name** - not-UTF-8 names work as themselves, escape sequences in names are drawn harmless
 
@@ -229,7 +230,7 @@ fm84 ~/Music /mnt       # left in ~/Music, right in /mnt
 fm84 --shell-init bash  # print cd84 for bash (or zsh, fish, powershell)
 fm84 --choosedir FILE   # on quitting, write the active panel's directory to FILE
 fm84 --help             # usage, and where the config lives
-fm84 --version          # fm84 0.57.0
+fm84 --version          # fm84 0.58.0
 ```
 
 📖 `man ./doc/fm84.1` reads the manual page from a checkout; the release archives carry `fm84.1` beside the binary, for `/usr/local/share/man/man1`.
@@ -326,5 +327,5 @@ Released under the [MIT License](https://github.com/coltwillcox/fm84/blob/master
 <p align="center">
   <strong>💜 FM84 💜</strong><br>
   <em>Where every file operation feels like a synth drop</em><br>
-  <code>▀▄▀▄▀▄ v0.57.0 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.58.0 ▄▀▄▀▄▀</code>
 </p>

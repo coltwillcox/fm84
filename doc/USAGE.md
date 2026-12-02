@@ -195,6 +195,11 @@ Everything fm84 does, in full. The [README](../README.md) has the short version,
 ## 🔎 Detail Lines
 - 📋 **Two lines under the panels** - what the columns have no room for: the whole name however long, the exact byte count, the timestamp to the second, `owner:group`, the permission bits, and where a symlink points
 - ✂️ **Narrow terminals** - whole fields are given up from the right rather than cut mid-figure, and the name shortens from the front so the extension survives
+- 🌐 **Where a download came from** - with F11's **Where a download came from** on, the second line ends with the address the file was downloaded from, `from https://example.com/paper.pdf`, cut at its end rather than its start, since the site is what is asked. A blob: or data: address - one that lived only in the browser's tab - gives way to the page it was taken from. A symlink's target is shown in its place. Read from what the browser marked on the file:
+  - **Linux** - `user.xdg.origin.url` and `user.xdg.referrer.url`, written by Chrome, Chromium, Brave, Vivaldi and Edge, and by `wget --xattr` and `curl --xattr`
+  - **macOS** - `com.apple.metadata:kMDItemWhereFroms`, Finder's *Where from*, written by Safari, Chrome and Firefox
+  - **Windows** - the `Zone.Identifier` stream beside the file, its `HostUrl`, written by every browser. NTFS keeps it; a FAT or exFAT stick does not
+- 🦊 **Firefox's history** - Firefox and the browsers built on it - Zen, LibreWolf, Floorp, Waterfox - mark nothing on Linux, so for a file with no mark the history of each of their profiles is asked: under the home directory as installed, as a Flatpak or a Snap; on macOS under `Library/Application Support`, on Windows under `%APPDATA%`. A running browser holds its history locked, and its newest downloads wait in its log, so the history is copied with its log into a directory only you can enter, read there by `sqlite3`, and removed. It is read again only when a history changes, and no sooner than five seconds after the last look; without `sqlite3` - Windows has none of its own - not at all. A download from a private window, or one whose history has been cleared, has nothing to say. All of it on the detail lines' own thread, so the name shows at once and the address follows
 
 ## 🎨 Viewer (F3)
 - 🖼️ **Bordered frame** with filename title bar
@@ -278,6 +283,7 @@ Grouped under four headings, in a popup no taller than the panels: the list scro
 - ┃ **Full-height column lines** - the lines between the columns down to the bottom of the panel, through the heading too; off by default
 - 📁 **Directory brackets** - a directory drawn as `[src]`; off, as `src`. On by default
 - 🏷️ **Git marks** - what git says of each entry, at the end of its name; on by default
+- 🌐 **Where a download came from** - the address a file was downloaded from, in the detail lines, as under Detail Lines; off by default
 - 📅 **Date format** - `dd/mm/yy`, `yyyy-mm-dd`, or relative (`3 h ago`)
 - 📏 **Size units** - KiB (1024) or kB (1000), everywhere a size is shown
 

@@ -1,5 +1,5 @@
 .\" Manual page for fm84. View with: man ./doc/fm84.1
-.TH FM84 1 "2026-11-30" "fm84 0.57.0" "User Commands"
+.TH FM84 1 "2026-12-02" "fm84 0.58.0" "User Commands"
 .SH NAME
 fm84 \- a synthwave dual\-pane TUI file manager
 .SH SYNOPSIS
@@ -1235,7 +1235,7 @@ in F11 turns it off.
 .SH OPTIONS DIALOG
 F11 opens the options, changed in place with Enter, Space, Left or Right and
 saved as they change.
-Among them: hidden files, sort order, columns, git marks, date format and size units;
+Among them: hidden files, sort order, columns, git marks, where a download came from, date format and size units;
 confirmations, delete to trash, what to do when a destination exists,
 verifying copies, the terminal and editor commands, remembering directories; the theme, icons,
 clock, and the cursor's shape and whether it blinks; tab width, line numbers,
@@ -1259,6 +1259,19 @@ off leaves the screen's edges blank, what is written on them staying and
 the lines inside running out to the side.
 .B Null modem asks first
 has Alt+Shift+N ask before taking files from another fm84; on to start with.
+.B Where a download came from
+ends the second line under the panels with the address a file was
+downloaded from, off to start with: on Linux from
+.IR user.xdg.origin.url ,
+on macOS from
+.IR com.apple.metadata:kMDItemWhereFroms ,
+on Windows from the
+.I Zone.Identifier
+stream; a blob: or data: address gives way to the page it was taken from.
+Firefox and its kin mark nothing on Linux, so their profiles' history is
+copied with its log into a private directory, read there by
+.BR sqlite3 (1)
+and removed; without it, nothing is shown.
 E on the
 .B Theme
 row edits the
