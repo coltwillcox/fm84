@@ -171,18 +171,71 @@ fn mount_icon(kind: crate::fs_ops::MountKind, style: IconStyle) -> &'static str 
         return match kind {
             MountKind::Home => "~",
             MountKind::Disk => "D",
+            MountKind::Ssd => "S",
+            MountKind::Hdd => "H",
+            MountKind::Boot => "B",
+            MountKind::Temp => "T",
             MountKind::Removable => "U",
             MountKind::Network => "N",
+            MountKind::Cloud => "C",
             MountKind::Optical => "O",
         };
     }
     match kind {
         MountKind::Home => ICON_HOME,
         MountKind::Disk => ICON_DRIVE,
+        MountKind::Ssd => ICON_SSD,
+        MountKind::Hdd => ICON_HDD,
+        MountKind::Boot => ICON_BOOT,
+        MountKind::Temp => ICON_TEMP,
         MountKind::Removable => ICON_REMOVABLE,
         MountKind::Network => ICON_NETWORK,
+        MountKind::Cloud => ICON_CLOUD,
         MountKind::Optical => ICON_OPTICAL,
     }
+}
+
+/// The mark after an encrypted drive's name: a lock, or with plain icons `*`.
+fn lock_icon(style: IconStyle) -> &'static str {
+    if style == IconStyle::Plain { "*" } else { ICON_LOCK }
+}
+
+/// The names the drive strip gives its mounts: each mount point's own name,
+/// and where two share one - /mnt/data and /media/data - its parent's before
+/// it, mnt/data.
+fn drive_names(mounts: &[crate::fs_ops::Mount]) -> Vec<String> {
+    mounts
+        .iter()
+        .map(|mount| {
+            let shared = mounts.iter().filter(|other| other.label == mount.label).count() > 1;
+            let parent = mount.path.parent().and_then(Path::file_name).filter(|_| shared);
+            let name = match parent {
+                Some(parent) => format!("{}/{}", parent.to_string_lossy(), mount.label),
+                None => mount.label.clone(),
+            };
+            printable_name(&name)
+        })
+        .collect()
+}
+
+/// A name cut to `most` columns, its end given up for `…` - or to one, its
+/// first letter, as a drive letter.
+pub(super) fn cut_name(name: &str, most: usize) -> String {
+    if display_width(name) <= most {
+        return name.to_string();
+    }
+    if most <= 1 {
+        return name.chars().next().map(String::from).unwrap_or_default();
+    }
+    let mut width = 0;
+    let kept: String = name
+        .chars()
+        .take_while(|&character| {
+            width += UnicodeWidthChar::width(character).unwrap_or(0);
+            width < most
+        })
+        .collect();
+    format!("{kept}…")
 }
 
 /// The mark beside a row in Alt+Shift+G's ghost hunt: a ghost, or with plain
@@ -276,36 +329,71 @@ pub(super) fn drive_strip(app_state: &AppState, side: Side, area: Rect) -> (Line
 
     let icon_style = app_state.options.icon_style;
     let spill = if icon_style.is_wide() { " " } else { "" };
-    let items = app_state
-        .mounts
-        .iter()
-        .enumerate()
-        .map(|(index, mount)| {
-            // A colour block marks this panel's mount, and a brighter one the
-            // candidate while choosing - drawn like a panel's cursor row, with
-            // its foreground and pair of backgrounds. Every slot is equally
-            // wide, so switching drives moves only the block, and all of it is
-            // clickable. Nerd Font glyphs count as one cell but most fonts draw
-            // them across two, so there each icon gets a blank cell to spill
-            // into - otherwise it sits half a cell right of centre. Mono fonts
-            // and plain letters fit in one.
-            let style = if Some(index) == picking {
-                Style::new().fg(palette().selected_foreground).bg(palette().selected_background)
-            } else if Some(index) == current {
-                Style::new().fg(palette().selected_foreground).bg(palette().selected_background_inactive)
-            } else {
-                style_dir_dark()
-            };
-            Span::styled(format!("  {}  {}", mount_icon(mount.kind, icon_style), spill), style)
-        })
-        .collect();
+    let names = drive_names(&app_state.mounts);
+    let focus = picking.or(current);
+
+    // A colour block marks this panel's mount, and a brighter one the
+    // candidate while choosing - drawn like a panel's cursor row, with its
+    // foreground and pair of backgrounds. A drive nearly full has its icon in
+    // amber, outside the block. Nerd Font glyphs count as one cell but most
+    // fonts draw them across two, so there each icon gets a blank cell to
+    // spill into - otherwise it sits half a cell right of centre. Mono fonts
+    // and plain letters fit in one.
+    let style_of = |index: usize| {
+        if Some(index) == picking {
+            Style::new().fg(palette().selected_foreground).bg(palette().selected_background)
+        } else if Some(index) == current {
+            Style::new().fg(palette().selected_foreground).bg(palette().selected_background_inactive)
+        } else if app_state.mounts[index].full {
+            Style::new().fg(crate::display::drive_led_colors().1)
+        } else {
+            style_dir_dark()
+        }
+    };
+    // Each slot its icon and name, the names cut to `most` columns; None for
+    // icons alone.
+    let slots = |most: Option<usize>| -> Vec<Span<'static>> {
+        app_state
+            .mounts
+            .iter()
+            .enumerate()
+            .map(|(index, mount)| {
+                let icon = mount_icon(mount.kind, icon_style);
+                let text = match most {
+                    Some(most) => {
+                        let lock = if mount.encrypted { format!(" {}{spill}", lock_icon(icon_style)) } else { String::new() };
+                        format!(" {icon}{spill} {}{lock} ", cut_name(&names[index], most))
+                    }
+                    None => format!("  {icon}  {spill}"),
+                };
+                Span::styled(text, style_of(index))
+            })
+            .collect()
+    };
+    let width_of = |items: &[Span<'static>]| items.iter().map(|item| display_width(&item.content)).collect::<Vec<_>>();
+    let room = area.width as usize;
+
+    // The names whole where they fit; else all cut to one length, as long as
+    // fits beside the focused drive's name in full; else icons alone, with
+    // that name after them, as before.
+    let longest = names.iter().map(|name| display_width(name)).max().unwrap_or(0);
+    let focused_name = focus.and_then(|index| names.get(index)).map(|name| format!(" {name}")).unwrap_or_default();
+    let whole = slots(Some(longest));
+    let (items, named) = if Strip::fits(&width_of(&whole), room) {
+        (whole, false)
+    } else {
+        let beside = room.saturating_sub(display_width(&focused_name));
+        let cut = (1..longest).rev().map(|most| slots(Some(most))).find(|items| Strip::fits(&width_of(items), beside));
+        match cut {
+            Some(items) => (items, true),
+            None => (slots(None), true),
+        }
+    };
 
     let mut strip = app_state.drive_strips[side].clone();
-    let mut spans = lay_strip(&mut strip, area, items, picking.or(current));
-
-    // Name the candidate if any, else this panel's drive.
-    if let Some(mount) = picking.or(current).and_then(|index| app_state.mounts.get(index)) {
-        spans.push(Span::styled(format!(" {}", printable_name(&mount.label)), style_columns()));
+    let mut spans = lay_strip(&mut strip, area, items, focus);
+    if named && !focused_name.is_empty() {
+        spans.push(Span::styled(focused_name, style_columns()));
     }
     (Line::from(spans), strip)
 }

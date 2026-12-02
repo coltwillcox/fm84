@@ -44,6 +44,13 @@ pub const ICON_HOME: &str = "";
 pub const ICON_REMOVABLE: &str = "";
 pub const ICON_NETWORK: &str = "";
 pub const ICON_OPTICAL: &str = "";
+// A chip for a solid-state disk, a platter for a spinning one.
+pub const ICON_SSD: &str = "\u{f035b}";
+pub const ICON_HDD: &str = "\u{f02ca}";
+pub const ICON_BOOT: &str = "\u{f013}";
+pub const ICON_TEMP: &str = "\u{f254}";
+pub const ICON_CLOUD: &str = "\u{f0c2}";
+pub const ICON_LOCK: &str = "\u{f023}";
 
 // Editor undo steps kept. Each holds only the lines it replaced, so this is
 // bounded by the edits, not the file size.

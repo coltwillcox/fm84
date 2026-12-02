@@ -40,7 +40,7 @@ impl Post {
             .iter()
             .filter(|mount| mount.kind != MountKind::Home)
             .map(|mount| {
-                let size = (mount.kind != MountKind::Network).then(|| crate::fs_ops::disk_usage(&mount.path).map(|(_, total)| total)).flatten();
+                let size = (!matches!(mount.kind, MountKind::Network | MountKind::Cloud)).then(|| crate::fs_ops::disk_usage(&mount.path).map(|(_, total)| total)).flatten();
                 (crate::utils::printable_name(&mount.path.to_string_lossy()), size)
             })
             .collect();
@@ -122,6 +122,8 @@ mod tests {
             path: PathBuf::from(path),
             label: String::new(),
             kind,
+            encrypted: false,
+            full: false,
         }
     }
 

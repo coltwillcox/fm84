@@ -63,6 +63,8 @@ fn a_crowded_drive_strip_scrolls() {
             path: format!("/mnt/{index}").into(),
             label: format!("d{index}"),
             kind: MountKind::Disk,
+            encrypted: false,
+            full: false,
         })
         .collect();
     let area = Rect::new(0, 0, 30, 1);
@@ -2801,4 +2803,56 @@ fn the_detail_lines_say_where_a_download_came_from() {
     assert!(rows.iter().any(|row| row.contains("/elsewhere/paper.pdf")) && !rows.iter().any(|row| row.contains("example.com")), "the link instead");
 
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Drives named in the strip: whole where they fit, all cut to one length where
+/// not - the drive in use named in full after them - and icons alone at the
+/// last. Names shared by two mounts take their parent's; an encrypted drive
+/// is marked, and a nearly full one drawn in amber.
+#[test]
+fn the_drive_strip_names_its_drives_as_room_allows() {
+    use crate::fs_ops::{Mount, MountKind};
+    let mut app_state = AppState::new();
+    app_state.options = Options::default();
+    app_state.options.icon_style = IconStyle::Plain;
+    let mount = |path: &str, label: &str, kind, encrypted, full| Mount {
+        path: path.into(),
+        label: label.to_string(),
+        kind,
+        encrypted,
+        full,
+    };
+    app_state.mounts = vec![
+        mount("/", "/", MountKind::Ssd, true, false),
+        mount("/boot", "boot", MountKind::Boot, false, false),
+        mount("/media/data", "data", MountKind::Removable, false, false),
+        mount("/mnt/data", "data", MountKind::Hdd, false, false),
+        mount("/mnt/grimlock", "grimlock", MountKind::Hdd, false, false),
+        mount("/mnt/laserbeak", "laserbeak", MountKind::Ssd, false, true),
+        mount("/mnt/pcloud", "pcloud", MountKind::Cloud, false, false),
+    ];
+    app_state.left.dir = "/mnt/grimlock".into();
+    let strip = |app_state: &AppState, width: u16| {
+        let (line, _) = drive_strip(app_state, Side::Left, Rect::new(0, 0, width, 1));
+        let text: String = line.spans.iter().map(|span| span.content.to_string()).collect();
+        (text, line)
+    };
+
+    let (wide, line) = strip(&app_state, 120);
+    for slot in [" S / * ", " B boot ", " U media/data ", " H mnt/data ", " H grimlock ", " S laserbeak ", " C pcloud "] {
+        assert!(wide.contains(slot), "{slot:?} in {wide:?}");
+    }
+    assert_eq!(wide.matches("grimlock").count(), 1, "named in its slot, not again after: {wide:?}");
+    let laserbeak = line.spans.iter().find(|span| span.content.contains("laserbeak")).unwrap();
+    assert_eq!(laserbeak.style.fg, Some(crate::display::drive_led_colors().1), "nearly full, in amber");
+
+    let (cut, _) = strip(&app_state, 60);
+    assert!(cut.contains('…') && cut.ends_with(" grimlock"), "cut, the drive in use after: {cut:?}");
+    assert!(cut.contains(" S / * "), "a short name stays whole: {cut:?}");
+
+    // Cut to one column, a name is its first letter, as a drive letter.
+    assert_eq!((cut_name("grimlock", 3), cut_name("grimlock", 1), cut_name("/", 1)), ("gr…".to_string(), "g".to_string(), "/".to_string()));
+
+    let (narrow, _) = strip(&app_state, 40);
+    assert!(narrow.contains("  H  ") && !narrow.contains('…') && narrow.ends_with(" grimlock"), "icons alone: {narrow:?}");
 }
