@@ -120,13 +120,18 @@ fn a_history_says_where_files_came_from() {
         .unwrap();
     assert!(made.success());
 
-    let downloads = read_histories(std::slice::from_ref(&database)).unwrap();
+    let downloads = read_histories(std::slice::from_ref(&database), &std::env::temp_dir()).unwrap();
     assert_eq!(downloads.len(), 2);
     assert_eq!(downloads[Path::new("/tmp/a.pdf")], "https://new.example/a.pdf");
     assert_eq!(downloads[Path::new("/tmp/b c.zip")], "https://example.com/b%20c.zip");
     assert!(!std::env::temp_dir().join(format!("fm84-history-{}", std::process::id())).exists());
 
-    assert_eq!(read_histories(&[]), Some(HashMap::new()));
+    assert_eq!(read_histories(&[], &std::env::temp_dir()), Ok(HashMap::new()));
+
+    // Nowhere to copy to is not the same as no sqlite3: it is asked again.
+    let not_a_dir = dir.join("not a directory");
+    fs::write(&not_a_dir, "").unwrap();
+    assert_eq!(read_histories(std::slice::from_ref(&database), &not_a_dir), Err(Unread::NoRoom));
     fs::remove_dir_all(&dir).unwrap();
 }
 

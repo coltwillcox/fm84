@@ -292,9 +292,12 @@ fn from_history(path: &Path) -> Option<String> {
     if kept.as_ref().is_some_and(|history| history.stamps == stamps) {
         return None;
     }
-    let (downloads, no_reader) = match read_histories(&databases) {
-        Some(downloads) => (downloads, false),
-        None => (HashMap::new(), true),
+    let (downloads, no_reader, stamps) = match read_histories(&databases, &std::env::temp_dir()) {
+        Ok(downloads) => (downloads, false, stamps),
+        Err(Unread::NoReader) => (HashMap::new(), true, stamps),
+        // Nowhere to copy them: what was read before kept, and tried again at
+        // the next look, as though the histories had changed.
+        Err(Unread::NoRoom) => (kept.take().map(|history| history.downloads).unwrap_or_default(), false, Stamps::new()),
     };
     let url = lookup(&downloads, path);
     *kept = Some(History {
@@ -341,19 +344,28 @@ fn log_of(database: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Why the histories could not be read.
+#[derive(Debug, PartialEq)]
+enum Unread {
+    /// No sqlite3 to read them with - not to be had by asking again.
+    NoReader,
+    /// No directory of our own to copy them into, under `temp`.
+    NoRoom,
+}
+
 /// The downloads in all the databases, by the file each was saved to. A
 /// running browser holds its history locked, and a read past the lock misses
 /// what is still in the log - the newest downloads. So each is copied with its
-/// log into a directory only this user can enter, read there and removed.
-/// None when there is no sqlite3 to read them with.
-fn read_histories(databases: &[PathBuf]) -> Option<HashMap<PathBuf, String>> {
+/// log into a directory under `temp` only this user can enter, read there and
+/// removed.
+fn read_histories(databases: &[PathBuf], temp: &Path) -> Result<HashMap<PathBuf, String>, Unread> {
     let mut rows: Vec<(i64, PathBuf, String)> = Vec::new();
     if databases.is_empty() {
-        return Some(HashMap::new());
+        return Ok(HashMap::new());
     }
-    let scratch = std::env::temp_dir().join(format!("fm84-history-{}", std::process::id()));
+    let scratch = temp.join(format!("fm84-history-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch);
-    private_dir(&scratch).ok()?;
+    private_dir(&scratch).map_err(|_| Unread::NoRoom)?;
     let copy = scratch.join("places.sqlite");
     let mut reader = true;
     for database in databases {
@@ -373,10 +385,10 @@ fn read_histories(databases: &[PathBuf]) -> Option<HashMap<PathBuf, String>> {
     }
     let _ = fs::remove_dir_all(&scratch);
     if !reader {
-        return None;
+        return Err(Unread::NoReader);
     }
     rows.sort_by_key(|(added, _, _)| *added);
-    Some(rows.into_iter().map(|(_, file, url)| (file, url)).collect())
+    Ok(rows.into_iter().map(|(_, file, url)| (file, url)).collect())
 }
 
 #[cfg(unix)]
