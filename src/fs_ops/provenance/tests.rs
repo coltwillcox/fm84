@@ -67,8 +67,19 @@ fn a_file_address_becomes_its_path() {
 /// left out.
 #[test]
 fn sqlite_rows_become_downloads() {
-    let output = b"2\x1ffile:///tmp/a.pdf\x1fhttps://example.com/a.pdf\x1e1\x1ffile:///tmp/b.png\x1fblob:https://example.com/9\x1e3\x1fnot a file\x1fhttps://example.com/\x1e";
-    assert_eq!(parse_downloads(output), [(2, PathBuf::from("/tmp/a.pdf"), "https://example.com/a.pdf".to_string())]);
+    let output = b"2\x1ffile:///tmp/a.pdf\x1fhttps://example.com/a.pdf\x1f{\"state\":1,\"deleted\":false,\"endTime\":9,\"fileSize\":1273}\x1e\
+        1\x1ffile:///tmp/b.png\x1fblob:https://example.com/9\x1f\x1e\
+        3\x1fnot a file\x1fhttps://example.com/\x1f\x1e\
+        4\x1ffile:///tmp/gone.zip\x1fhttps://example.com/gone.zip\x1f{\"deleted\": true, \"fileSize\": 5}\x1e\
+        5\x1ffile:///tmp/old.zip\x1fhttps://example.com/old.zip\x1f\x1e";
+    let download = |url: &str, size| Download { url: url.to_string(), size };
+    assert_eq!(
+        parse_downloads(output),
+        [
+            (2, PathBuf::from("/tmp/a.pdf"), download("https://example.com/a.pdf", Some(1273))),
+            (5, PathBuf::from("/tmp/old.zip"), download("https://example.com/old.zip", None)),
+        ]
+    );
 }
 
 /// Every profile with a history, in each place a browser keeps them.
@@ -104,26 +115,36 @@ fn a_history_says_where_files_came_from() {
     }
     let dir = scratch("places");
     let database = dir.join("places.sqlite");
+    let at = |name: &str| format!("file://{}/{name}", dir.display());
     let made = Command::new("sqlite3")
         .arg(&database)
-        .arg(
+        .arg(format!(
             "PRAGMA journal_mode = WAL;
              CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT);
              CREATE TABLE moz_anno_attributes (id INTEGER PRIMARY KEY, name TEXT);
              CREATE TABLE moz_annos (id INTEGER PRIMARY KEY, place_id INTEGER, anno_attribute_id INTEGER, content TEXT, dateAdded INTEGER);
              INSERT INTO moz_anno_attributes VALUES (1, 'downloads/destinationFileURI'), (2, 'downloads/metaData');
-             INSERT INTO moz_places VALUES (1, 'https://old.example/a.pdf'), (2, 'https://new.example/a.pdf'), (3, 'https://example.com/b%20c.zip');
-             INSERT INTO moz_annos VALUES (1, 2, 1, 'file:///tmp/a.pdf', 20), (2, 1, 1, 'file:///tmp/a.pdf', 10), (3, 3, 1, 'file:///tmp/b%20c.zip', 30), (4, 3, 2, '{}', 30);",
-        )
+             INSERT INTO moz_places VALUES (1, 'https://old.example/a.pdf'), (2, 'https://new.example/a.pdf'), (3, 'https://example.com/b%20c.zip'), (4, 'https://example.com/swapped.txt');
+             INSERT INTO moz_annos VALUES (1, 2, 1, '{a}', 20), (2, 1, 1, '{a}', 10), (3, 3, 1, '{b}', 30), (4, 3, 2, '{{\"state\":1,\"deleted\":false,\"fileSize\":3}}', 30),
+                 (5, 4, 1, '{swapped}', 40), (6, 4, 2, '{{\"state\":1,\"deleted\":false,\"fileSize\":100}}', 40);",
+            a = at("a.pdf"),
+            b = at("b%20c.zip"),
+            swapped = at("swapped.txt"),
+        ))
         .stdout(Stdio::null())
         .status()
         .unwrap();
     assert!(made.success());
+    fs::write(dir.join("a.pdf"), "any size").unwrap();
+    fs::write(dir.join("b c.zip"), "abc").unwrap();
+    // Another file of the name since, not the 100 bytes downloaded.
+    fs::write(dir.join("swapped.txt"), "other").unwrap();
 
     let downloads = read_histories(std::slice::from_ref(&database), &std::env::temp_dir()).unwrap();
-    assert_eq!(downloads.len(), 2);
-    assert_eq!(downloads[Path::new("/tmp/a.pdf")], "https://new.example/a.pdf");
-    assert_eq!(downloads[Path::new("/tmp/b c.zip")], "https://example.com/b%20c.zip");
+    assert_eq!(downloads.len(), 3);
+    assert_eq!(lookup(&downloads, &dir.join("a.pdf")).as_deref(), Some("https://new.example/a.pdf"));
+    assert_eq!(lookup(&downloads, &dir.join("b c.zip")).as_deref(), Some("https://example.com/b%20c.zip"));
+    assert_eq!(lookup(&downloads, &dir.join("swapped.txt")), None);
     assert!(!std::env::temp_dir().join(format!("fm84-history-{}", std::process::id())).exists());
 
     assert_eq!(read_histories(&[], &std::env::temp_dir()), Ok(HashMap::new()));

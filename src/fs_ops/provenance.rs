@@ -245,13 +245,23 @@ const PROFILE_ROOTS: &[&str] = &[
 #[cfg(windows)]
 const PROFILE_ROOTS: &[&str] = &["Mozilla/Firefox/Profiles", "zen/Profiles", "librewolf/Profiles", "Floorp/Profiles", "Waterfox/Profiles"];
 
-/// Each finished download: the file it was saved to, as a file: address, and
-/// the address it came from - oldest first, so a file saved over again ends
-/// with its last source.
-const DOWNLOADS_QUERY: &str = "SELECT a.dateAdded, a.content, h.url FROM moz_annos a \
+/// Each finished download: the file it was saved to, as a file: address, the
+/// address it came from, and what Firefox noted of it when done - its size,
+/// and whether it was deleted from the browser's list.
+const DOWNLOADS_QUERY: &str = "SELECT a.dateAdded, a.content, h.url, m.content FROM moz_annos a \
      JOIN moz_anno_attributes n ON n.id = a.anno_attribute_id \
      JOIN moz_places h ON h.id = a.place_id \
+     LEFT JOIN moz_annos m ON m.place_id = a.place_id \
+     AND m.anno_attribute_id = (SELECT id FROM moz_anno_attributes WHERE name = 'downloads/metaData') \
      WHERE n.name = 'downloads/destinationFileURI'";
+
+/// A download as the history has it.
+#[derive(Clone, Debug, PartialEq)]
+struct Download {
+    url: String,
+    /// Its size when done, where Firefox noted it.
+    size: Option<u64>,
+}
 
 /// While the browser is in use its history changes by the minute, and a read
 /// copies the whole of it; a file not found looks again no sooner than this.
@@ -265,7 +275,7 @@ type Stamps = Vec<(PathBuf, Option<(SystemTime, u64)>, Option<(SystemTime, u64)>
 struct History {
     stamps: Stamps,
     checked: Instant,
-    downloads: HashMap<PathBuf, String>,
+    downloads: HashMap<PathBuf, Download>,
     /// No sqlite3 to read them with: not looked for again this run.
     no_reader: bool,
 }
@@ -310,12 +320,18 @@ fn from_history(path: &Path) -> Option<String> {
 }
 
 /// The file as the panel reached it, or as the browser saved it: through a
-/// link to a directory, the two differ.
-fn lookup(downloads: &HashMap<PathBuf, String>, path: &Path) -> Option<String> {
+/// link to a directory, the two differ. Only while it is the size the
+/// download was: a file of another size there since - another of the name,
+/// saved from somewhere else - did not come from it.
+fn lookup(downloads: &HashMap<PathBuf, Download>, path: &Path) -> Option<String> {
     if downloads.is_empty() {
         return None;
     }
-    downloads.get(path).or_else(|| downloads.get(&fs::canonicalize(path).ok()?)).cloned()
+    let download = downloads.get(path).or_else(|| downloads.get(&fs::canonicalize(path).ok()?))?;
+    match download.size {
+        Some(size) if fs::metadata(path).ok()?.len() != size => None,
+        _ => Some(download.url.clone()),
+    }
 }
 
 /// Every profile's places.sqlite under the roots.
@@ -358,8 +374,8 @@ enum Unread {
 /// what is still in the log - the newest downloads. So each is copied with its
 /// log into a directory under `temp` only this user can enter, read there and
 /// removed.
-fn read_histories(databases: &[PathBuf], temp: &Path) -> Result<HashMap<PathBuf, String>, Unread> {
-    let mut rows: Vec<(i64, PathBuf, String)> = Vec::new();
+fn read_histories(databases: &[PathBuf], temp: &Path) -> Result<HashMap<PathBuf, Download>, Unread> {
+    let mut rows: Vec<(i64, PathBuf, Download)> = Vec::new();
     if databases.is_empty() {
         return Ok(HashMap::new());
     }
@@ -388,7 +404,7 @@ fn read_histories(databases: &[PathBuf], temp: &Path) -> Result<HashMap<PathBuf,
         return Err(Unread::NoReader);
     }
     rows.sort_by_key(|(added, _, _)| *added);
-    Ok(rows.into_iter().map(|(_, file, url)| (file, url)).collect())
+    Ok(rows.into_iter().map(|(_, file, download)| (file, download)).collect())
 }
 
 #[cfg(unix)]
@@ -402,8 +418,10 @@ fn private_dir(path: &Path) -> std::io::Result<()> {
     fs::create_dir(path)
 }
 
-/// sqlite3's -ascii output: rows apart by 0x1E, fields by 0x1F.
-fn parse_downloads(output: &[u8]) -> Vec<(i64, PathBuf, String)> {
+/// sqlite3's -ascii output: rows apart by 0x1E, fields by 0x1F. A download
+/// deleted from the browser's list is left out: what is at its path now is
+/// something else.
+fn parse_downloads(output: &[u8]) -> Vec<(i64, PathBuf, Download)> {
     output
         .split(|&byte| byte == 0x1e)
         .filter_map(|row| {
@@ -411,9 +429,22 @@ fn parse_downloads(output: &[u8]) -> Vec<(i64, PathBuf, String)> {
             let added = std::str::from_utf8(fields.next()?).ok()?.trim().parse().unwrap_or(0);
             let file = file_address_path(std::str::from_utf8(fields.next()?).ok()?)?;
             let url = usable(&String::from_utf8_lossy(fields.next()?))?;
-            Some((added, file, url))
+            let noted = String::from_utf8_lossy(fields.next().unwrap_or_default());
+            if json_value(&noted, "deleted") == Some("true") {
+                return None;
+            }
+            let size = json_value(&noted, "fileSize").and_then(|size| size.parse().ok());
+            Some((added, file, Download { url, size }))
         })
         .collect()
+}
+
+/// A bare value - a number, true or false - in Firefox's flat JSON note of a
+/// download, as {"state":1,"deleted":false,"endTime":...,"fileSize":1273}.
+fn json_value<'a>(json: &'a str, key: &str) -> Option<&'a str> {
+    let after = &json[json.find(&format!("\"{key}\""))? + key.len() + 2..];
+    let value = after.trim_start().strip_prefix(':')?.trim_start();
+    Some(value[..value.find([',', '}']).unwrap_or(value.len())].trim())
 }
 
 /// The path in a file: address, its %XX escapes undone into the name's own
