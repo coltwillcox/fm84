@@ -15,7 +15,7 @@
 
 💜 *A synthwave-infused dual-pane TUI file manager, forged in Rust* 💜
 
-**Version 0.58.0** ▀▄▀▄ *Neon Dreams Edition*
+**Version 0.59.0** ▀▄▀▄ *Neon Dreams Edition*
 
 </div>
 
@@ -87,7 +87,7 @@ Built with 💜 in **Rust** using **Ratatui** + **Crossterm**.
 - 🧭 **Go anywhere** - Ctrl+L types a path with Tab completion, Alt+←/→ back and forward, Alt+↓ every directory visited, Ctrl+D bookmarks
 - 🎛️ **Command palette** - Ctrl+P lists every action with its key; a few words narrow it, Enter runs the one chosen
 - 🦘 **Alt+J jump** - a few letters of any directory gone to before, in any run, the most used lately first, as zoxide ranks them
-- 💿 **Drive strip** - click a mount, or Alt+F1 / Alt+F2; removable and optical media get their own icons
+- 💿 **Drive strip** - each drive its icon and name, cut to fit, down to a letter; click one, or Alt+F1 / Alt+F2. SSD, spinning disk, boot, temp, USB, network, cloud and optical told apart, a lock on encrypted ones, amber on the nearly full
 - 🚀 **Open with** - Shift+Enter or Ctrl+O as the system would, Alt+O to pick a program, your own per extension in `open`
 - 🌿 **Git** - the branch after the path (click it to switch), and M/S/?/!/U marks on each name
 - 🧑‍🔧 **Git from the panel** - Alt+G stages, unstages, discards or compares with HEAD; **R** opens any branch, tag, stash or commit as a read-only folder
@@ -230,7 +230,7 @@ fm84 ~/Music /mnt       # left in ~/Music, right in /mnt
 fm84 --shell-init bash  # print cd84 for bash (or zsh, fish, powershell)
 fm84 --choosedir FILE   # on quitting, write the active panel's directory to FILE
 fm84 --help             # usage, and where the config lives
-fm84 --version          # fm84 0.58.0
+fm84 --version          # fm84 0.59.0
 ```
 
 📖 `man ./doc/fm84.1` reads the manual page from a checkout; the release archives carry `fm84.1` beside the binary, for `/usr/local/share/man/man1`.
@@ -327,5 +327,5 @@ Released under the [MIT License](https://github.com/coltwillcox/fm84/blob/master
 <p align="center">
   <strong>💜 FM84 💜</strong><br>
   <em>Where every file operation feels like a synth drop</em><br>
-  <code>▀▄▀▄▀▄ v0.58.0 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.59.0 ▄▀▄▀▄▀</code>
 </p>

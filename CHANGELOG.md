@@ -6,6 +6,16 @@ All notable changes to FM84 will be documented in this file.
 
 ---
 
+## [0.59.0] - 2026-12-02
+
+### ✨ Added
+- 💿 **Drives named in the strip** - each drive its icon and its name, `/`, `~`, `boot`, `grimlock`, so the one wanted is seen without going through them. Where they do not all fit, every name is cut to one length - down to its first letter, as a drive letter - with the drive in use named in full after them; only where even letters do not fit are they icons alone, as before. Two mounts of one name take their parent's before it, `mnt/data` and `media/data`
+- 🔍 **Drives told apart** - on Linux, a solid-state disk is a chip and a spinning one a platter, by the kernel's flag for the disks under it, through partitions, LVM and dm-crypt alike; `/boot` and `/efi` are a gear, `/tmp` and `/var/tmp` an hourglass, and an rclone, gcsfuse, s3fs or onedriver mount a cloud, apart from network shares. With plain icons, the letters `S`, `H`, `B`, `T` and `C`. An encrypted drive has a lock after its name, `*` with plain icons, and one nine tenths full or more its icon in amber - network, cloud and optical drives are never asked, so a dead one holds nothing up
+- 🌐 **NFS and SMB shares in the strip** - `nfs`, `nfs4`, `cifs`, `smb3` and `smbfs` mounts are offered as network drives; only fuse ones were before
+
+### 🐛 Fixed
+- ☁️ **The POST screen and a cloud drive** - the start's POST screen asked a cloud drive its size, which one not answering would hold up; it is passed over, as a network share is
+
 ## [0.58.0] - 2026-12-02
 
 ### ✨ Added

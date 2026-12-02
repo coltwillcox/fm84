@@ -1,5 +1,5 @@
 .\" Manual page for fm84. View with: man ./doc/fm84.1
-.TH FM84 1 "2026-12-02" "fm84 0.58.0" "User Commands"
+.TH FM84 1 "2026-12-02" "fm84 0.59.0" "User Commands"
 .SH NAME
 fm84 \- a synthwave dual\-pane TUI file manager
 .SH SYNOPSIS
@@ -736,6 +736,28 @@ Go to tab 1 to 8, or the last.
 .B Alt+F1 Alt+F2
 Choose a drive for the left or right panel.
 Ctrl works too.
+The strip names each drive after its icon, cutting every name to one
+length, down to its first letter, where they do not all fit, with the drive
+in use named in full after them.
+On Linux each kind has its own icon, or with plain icons its own letter:
+SSD
+.RB ( S ),
+spinning disk
+.RB ( H ),
+boot
+.RB ( B ),
+temporary
+.RB ( T ),
+removable
+.RB ( U ),
+network
+.RB ( N ),
+cloud
+.RB ( C )
+and optical
+.RB ( O ).
+An encrypted drive has a lock after its name, and one nine tenths full or
+more its icon in amber.
 .SS Function keys
 The ones the screen answers are listed along the bottom border;
 a click on one presses it.
