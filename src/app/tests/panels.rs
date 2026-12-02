@@ -631,3 +631,42 @@ fn quick_search_in_a_flat_view_finds_a_file_by_its_own_name() {
     assert_eq!(by_name, Some(zebra), "found by its own name");
     assert_eq!(by_path, Some(format!("other{}apple.txt", std::path::MAIN_SEPARATOR)), "and by the start of its path");
 }
+
+/// F11's download origin turned on while the detail thread still answers
+/// what was asked without it: that answer is passed over for the one asked
+/// since, so the address shows without the cursor having to move.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_detail_asked_before_the_origin_was_wanted_is_passed_over() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = std::env::temp_dir().join(format!("fm84-origin-race-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("paper.pdf");
+    std::fs::write(&file, "x").unwrap();
+    let (c_path, c_name, value) = (std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap(), std::ffi::CString::new("user.xdg.origin.url").unwrap(), b"https://example.com/paper.pdf");
+    // SAFETY: both strings are NUL-terminated, and the value is as long as the
+    // size passed.
+    if unsafe { libc::setxattr(c_path.as_ptr(), c_name.as_ptr(), value.as_ptr().cast(), value.len(), 0) } != 0 {
+        std::fs::remove_dir_all(&dir).unwrap();
+        return;
+    }
+
+    let mut app_state = AppState::new();
+    app_state.options = Options::default();
+    app_state.open_dir(Side::Left, dir.clone(), Some("paper.pdf".as_ref()));
+    // Asked without the origin, and its answer left waiting; then the option
+    // on, and asked again.
+    app_state.workers.detail_worker.ask((file.clone(), false, false));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    app_state.options.download_origin = true;
+    app_state.cursor_detail = None;
+    app_state.refresh_cursor_detail();
+    let started = std::time::Instant::now();
+    while app_state.cursor_detail.as_ref().unwrap().awaiting {
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "the details never came");
+        app_state.refresh_cursor_detail();
+    }
+    assert_eq!(app_state.cursor_detail.as_ref().unwrap().origin.as_deref(), Some("https://example.com/paper.pdf"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

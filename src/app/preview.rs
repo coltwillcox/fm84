@@ -126,11 +126,14 @@ impl AppState {
         if !self.cursor_detail.as_ref().is_some_and(|detail| detail.awaiting) {
             return;
         }
-        let Some(((path, _, _), described)) = self.workers.detail_worker.answer(wait) else {
+        let Some(((path, _, origin), described)) = self.workers.detail_worker.answer(wait) else {
             return;
         };
         let date_format = self.options.date_format;
-        let Some(detail) = self.cursor_detail.as_mut().filter(|detail| detail.path.as_ref() == Some(&path)) else {
+        // An answer to the same path asked before F11's download origin was
+        // turned on lacks it; the one asked since is still to come.
+        let wanted = self.options.download_origin;
+        let Some(detail) = self.cursor_detail.as_mut().filter(|detail| detail.path.as_ref() == Some(&path) && origin == wanted) else {
             return;
         };
         detail.awaiting = false;
