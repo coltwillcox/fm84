@@ -2349,6 +2349,28 @@ msgid  Hunting ghosts
 msgstr Ag fiach taibhsí
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Fiach impostúirí
+
+msgid  Unmasking impostors
+msgstr Ag nochtadh impostúirí
+
+msgid  No impostors here
+msgstr Níl aon impostúir anseo
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Fiach impostúirí: ní hé an rud a deir a n-ainm
+
+msgid  Looks encrypted, named .{ext}
+msgstr Cosúil le criptithe, ainmnithe .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr {found} istigh, ainmnithe .{ext}
+
+msgid  No {format} signature in it
+msgstr Gan síniú {format} ann
+
+msgctxt job
 msgid   Put back
 msgstr  Cuir ar ais
 

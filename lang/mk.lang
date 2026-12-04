@@ -2232,6 +2232,28 @@ msgid  Hunting ghosts
 msgstr Лов на духови
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Лов на измамници
+
+msgid  Unmasking impostors
+msgstr Разоткривање измамници
+
+msgid  No impostors here
+msgstr Тука нема измамници
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Лов на измамници: не се она што велат имињата
+
+msgid  Looks encrypted, named .{ext}
+msgstr Изгледа шифрирано, именувано .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr {found} внатре, именувано .{ext}
+
+msgid  No {format} signature in it
+msgstr Нема потпис на {format}
+
+msgctxt job
 msgid   Put back
 msgstr  Врати
 

@@ -2271,6 +2271,28 @@ msgid  Hunting ghosts
 msgstr Se vânează fantome
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Vânătoare de impostori
+
+msgid  Unmasking impostors
+msgstr Se demască impostorii
+
+msgid  No impostors here
+msgstr Niciun impostor aici
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Vânătoare de impostori: nu sunt ce spune numele
+
+msgid  Looks encrypted, named .{ext}
+msgstr Pare criptat, numit .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr {found} înăuntru, numit .{ext}
+
+msgid  No {format} signature in it
+msgstr Fără semnătură {format}
+
+msgctxt job
 msgid   Put back
 msgstr  Pune înapoi
 

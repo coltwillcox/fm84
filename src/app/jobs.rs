@@ -44,6 +44,8 @@ pub struct TransferJob {
     dossier: Option<Box<Dossier>>,
     /// A ghost hunt's results, fed to the panel when done.
     ghosts: Option<Ghosts>,
+    /// An impostor hunt's results, fed to the panel when done.
+    impostors: Option<Impostors>,
     /// What `*` read of a tree, taken in however the job ends.
     tree: Option<TreeFound>,
     /// Files the password did not unlock, and their destination, to ask again.
@@ -156,6 +158,8 @@ pub enum TransferKind {
     Dossier,
     /// Alt+Shift+G, finding files untouched for years.
     Ghosts,
+    /// Alt+Shift+I, finding files that are not what their names say.
+    Impostors,
     /// `*` in Alt+F10's tree, reading everything under a directory.
     Tree,
     /// Alt+N: sending to another fm84 over the network.
@@ -188,6 +192,7 @@ impl TransferKind {
             TransferKind::Duplicates => tc!("job", "Find duplicates"),
             TransferKind::Dossier => tc!("job", "Dossier"),
             TransferKind::Ghosts => tc!("job", "Ghost hunt"),
+            TransferKind::Impostors => tc!("job", "Impostor hunt"),
             TransferKind::Tree => tc!("job", "Open the tree"),
             TransferKind::Send => tc!("job", "Null modem"),
         }
@@ -323,6 +328,8 @@ pub(super) enum JobUpdate {
     Dossier(Box<Dossier>),
     /// A ghost hunt's results.
     Ghosts(Ghosts),
+    /// An impostor hunt's results.
+    Impostors(Impostors),
     /// What `*` read of a tree.
     Tree(TreeFound),
     /// Files the password did not unlock, and their destination.
@@ -1005,6 +1012,7 @@ impl AppState {
             did: Vec::new(),
             duplicates: None,
             ghosts: None,
+            impostors: None,
             wrong_password: None,
             tree: None,
             dossier: None,
@@ -1154,6 +1162,7 @@ impl AppState {
                 Ok(JobUpdate::Did(done)) => job.did.push(done),
                 Ok(JobUpdate::Duplicates(found)) => job.duplicates = Some(found),
                 Ok(JobUpdate::Ghosts(found)) => job.ghosts = Some(found),
+                Ok(JobUpdate::Impostors(found)) => job.impostors = Some(found),
                 Ok(JobUpdate::WrongPassword(sources, dir)) => job.wrong_password = Some((sources, dir)),
                 Ok(JobUpdate::Tree(found)) => job.tree = Some(found),
                 Ok(JobUpdate::Dossier(found)) => job.dossier = Some(found),
@@ -1195,7 +1204,7 @@ impl AppState {
 
         // An entry extracted for viewing changed nothing visible: the panels,
         // their selections and sizes stay.
-        if !matches!(job.kind, TransferKind::Checksum | TransferKind::Duplicates | TransferKind::Dossier | TransferKind::Ghosts | TransferKind::Tree) && job.after.as_ref().is_none_or(|after| !after.to_scratch()) {
+        if !matches!(job.kind, TransferKind::Checksum | TransferKind::Duplicates | TransferKind::Dossier | TransferKind::Ghosts | TransferKind::Impostors | TransferKind::Tree) && job.after.as_ref().is_none_or(|after| !after.to_scratch()) {
             // Both panels: a move empties one and fills the other, and a copy
             // into the same directory appears on its source side.
             self.reload_panel(Side::Left, None);
@@ -1234,6 +1243,12 @@ impl AppState {
         }
         if let (Ok(Transfer::Done), Some(found)) = (&result, job.ghosts.take()) {
             self.feed_ghosts(found);
+            if job.skipped == 0 {
+                return;
+            }
+        }
+        if let (Ok(Transfer::Done), Some(found)) = (&result, job.impostors.take()) {
+            self.feed_impostors(found);
             if job.skipped == 0 {
                 return;
             }

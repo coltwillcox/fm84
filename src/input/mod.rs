@@ -241,6 +241,10 @@ fn handle_chord(app_state: &mut AppState, c: char, modifiers: KeyModifiers) {
         if in_panel && c == 'G' {
             app_state.hunt_ghosts();
         }
+        // Alt+Shift+I: an impostor hunt for files not what their names say.
+        if in_panel && c == 'I' {
+            app_state.hunt_impostors();
+        }
         // Alt+R: the directory's dossier.
         if in_panel && c == 'r' {
             app_state.open_dossier();

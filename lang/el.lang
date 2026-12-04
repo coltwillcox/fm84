@@ -2232,6 +2232,28 @@ msgid  Hunting ghosts
 msgstr Κυνήγι φαντασμάτων
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Κυνήγι απατεώνων
+
+msgid  Unmasking impostors
+msgstr Ξεσκέπασμα απατεώνων
+
+msgid  No impostors here
+msgstr Κανένας απατεώνας εδώ
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Κυνήγι απατεώνων: δεν είναι ό,τι λέει το όνομα
+
+msgid  Looks encrypted, named .{ext}
+msgstr Μοιάζει κρυπτογραφημένο, με όνομα .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr {found} μέσα, με όνομα .{ext}
+
+msgid  No {format} signature in it
+msgstr Καμία υπογραφή {format}
+
+msgctxt job
 msgid   Put back
 msgstr  Επαναφορά
 

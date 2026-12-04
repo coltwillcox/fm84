@@ -26,6 +26,8 @@ pub enum FeedKind {
     Basket,
     /// Alt+Shift+G's long-untouched files, drawn faded.
     Ghosts,
+    /// Alt+Shift+I's files that are not what their names say, drawn masked.
+    Impostors,
 }
 
 impl AppState {

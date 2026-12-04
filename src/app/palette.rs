@@ -122,6 +122,7 @@ pub fn commands() -> Vec<Command> {
         command(t!("Alt+D - Find duplicate files"), alt_char('d')),
         command(t!("Alt+R - Dossier: the directory summed up"), alt_char('r')),
         command(t!("Alt+Shift+G - Ghost hunt: untouched for years"), alt_char('G')),
+        command(t!("Alt+Shift+I - Impostor hunt: not what their names say"), alt_char('I')),
         command(t!("Alt+Q - Share with a phone, by a QR code"), alt_char('q')),
         command(t!("Alt+Shift+Q takes files a phone sends"), alt_char('Q')),
         command(t!("Alt+V - The clipboard with a phone, both ways"), alt_char('v')),

@@ -2232,6 +2232,28 @@ msgid  Hunting ghosts
 msgstr Jagar spöken
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Bedragarjakt
+
+msgid  Unmasking impostors
+msgstr Avslöjar bedragare
+
+msgid  No impostors here
+msgstr Inga bedragare här
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Bedragarjakt: inte vad namnet säger
+
+msgid  Looks encrypted, named .{ext}
+msgstr Ser krypterad ut, namngiven .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr {found} inuti, namngiven .{ext}
+
+msgid  No {format} signature in it
+msgstr Ingen {format}-signatur i den
+
+msgctxt job
 msgid   Put back
 msgstr  Lägg tillbaka
 

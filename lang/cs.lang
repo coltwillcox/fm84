@@ -2271,6 +2271,28 @@ msgid  Hunting ghosts
 msgstr Hon na duchy
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Hon na podvodníky
+
+msgid  Unmasking impostors
+msgstr Odmaskovávám podvodníky
+
+msgid  No impostors here
+msgstr Žádní podvodníci tu nejsou
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Hon na podvodníky: nejsou tím, co říká název
+
+msgid  Looks encrypted, named .{ext}
+msgstr Vypadá zašifrovaně, pojmenováno .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr Uvnitř {found}, pojmenováno .{ext}
+
+msgid  No {format} signature in it
+msgstr Bez podpisu {format}
+
+msgctxt job
 msgid   Put back
 msgstr  Vrátit
 
