@@ -159,7 +159,7 @@ Or grab a pre-built binary for Linux, macOS or Windows from [GitHub Releases](ht
 - [INSTALL.md](https://github.com/coltwillcox/fm84/blob/master/doc/INSTALL.md) - installing, building, the command line and `cd84`
 - [ABOUT.md](https://github.com/coltwillcox/fm84/blob/master/doc/ABOUT.md) - the palette, and what inspired it
 - [CHANGELOG.md](https://github.com/coltwillcox/fm84/blob/master/CHANGELOG.md) - what changed in each version
-- `man ./doc/fm84.1` - the manual page
+- `man ./doc/fm84.1` from a checkout, `man ./fm84.1` from a release archive - the manual page
 
 ---
 
