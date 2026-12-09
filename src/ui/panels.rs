@@ -244,6 +244,18 @@ fn ghost_icon(style: IconStyle) -> &'static str {
     if style == IconStyle::Plain { "~" } else { ICON_GHOST }
 }
 
+/// The mark beside a row in Alt+Shift+I's impostor hunt: a mask, or with plain
+/// icons a question mark.
+fn impostor_icon(style: IconStyle) -> &'static str {
+    if style == IconStyle::Plain { "?" } else { ICON_IMPOSTOR }
+}
+
+/// How the mark of an impostor stands out from its name: in the amber of a
+/// nearly full drive, a warning in every theme.
+fn impostor_style(selected: bool) -> Style {
+    Style::default().fg(if selected { palette().selected_marker } else { crate::display::drive_led_colors().1 })
+}
+
 /// A file row's icon cell. Plain marks directories as MC does and leaves
 /// files blank; brackets and colours already tell them apart.
 fn row_icon(is_dir: bool, style: IconStyle) -> &'static str {
@@ -836,6 +848,7 @@ fn draw_brief(f: &mut ratatui::Frame<'_>, inner: Rect, grid: &BriefGrid, app_sta
     };
     let git = app_state.git_status(side);
     let ghosts = app_state.flat(side).is_some_and(|flat| flat.kind == crate::app::FeedKind::Ghosts);
+    let impostors = app_state.flat(side).is_some_and(|flat| flat.kind == crate::app::FeedKind::Impostors);
     let icon_style = app_state.options.icon_style;
 
     for across in 0..grid.columns {
@@ -863,7 +876,12 @@ fn draw_brief(f: &mut ratatui::Frame<'_>, inner: Rect, grid: &BriefGrid, app_sta
             };
             let cell = Rect { y: column.y + down as u16, height: 1, ..column };
             let is_selected = panel.selected.contains(&child.name_os);
-            let icon = if ghosts && !child.is_parent() { ghost_icon(icon_style) } else { row_icon(child.is_dir, icon_style) };
+            let icon = match (ghosts, impostors) {
+                _ if child.is_parent() => row_icon(child.is_dir, icon_style),
+                (true, _) => ghost_icon(icon_style),
+                (_, true) => impostor_icon(icon_style),
+                _ => row_icon(child.is_dir, icon_style),
+            };
             let (file_color, modifiers) = if child.is_dir { (palette().directory, Modifier::empty()) } else { crate::display::file_style(child.leaf(), &child.extension) };
             let text_color = if is_selected { palette().selected_marker } else { file_color };
             let mut text_style = Style::default().fg(text_color).add_modifier(modifiers);
@@ -888,7 +906,8 @@ fn draw_brief(f: &mut ratatui::Frame<'_>, inner: Rect, grid: &BriefGrid, app_sta
                 continue;
             }
 
-            let mut spans = vec![Span::styled(icon, text_style)];
+            let icon_style = if impostors && !child.is_parent() { impostor_style(is_selected) } else { text_style };
+            let mut spans = vec![Span::styled(icon, icon_style)];
             let icon_width = display_width(icon);
             spans.push(Span::raw(" ".repeat(3usize.saturating_sub(icon_width))));
             spans.push(Span::styled(prefix, bracket_style));
@@ -1020,6 +1039,8 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
     let git = app_state.git_status(side);
     // A ghost hunt's rows are drawn faded, each with a ghost.
     let ghosts = app_state.flat(side).is_some_and(|flat| flat.kind == crate::app::FeedKind::Ghosts);
+    // An impostor hunt's, each with a mask.
+    let impostors = app_state.flat(side).is_some_and(|flat| flat.kind == crate::app::FeedKind::Impostors);
 
     for (index, child) in children.iter().enumerate().take(end).skip(start) {
         let is_renaming_current_item = is_renaming_current_side && (index == selected);
@@ -1028,6 +1049,8 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
         // Keep the icon, change its colour if selected.
         let icon = if ghosts && !child.is_parent() {
             ghost_icon(app_state.options.icon_style)
+        } else if impostors && !child.is_parent() {
+            impostor_icon(app_state.options.icon_style)
         } else {
             row_icon(child.is_dir, app_state.options.icon_style)
         };
@@ -1111,7 +1134,8 @@ fn build_viewport_rows(app_state: &AppState, side: Side, viewport_height: usize,
             continue;
         }
 
-        let mut cells = vec![Cell::from(Span::styled(icon, text_style)), name_cell];
+        let icon_cell_style = if impostors && !child.is_parent() { impostor_style(is_selected) } else { text_style };
+        let mut cells = vec![Cell::from(Span::styled(icon, icon_cell_style)), name_cell];
         for column in columns {
             let value = match column {
                 Column::Ext => extension.clone(),

@@ -2232,6 +2232,28 @@ msgid  Hunting ghosts
 msgstr Jage Geister
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Hochstaplerjagd
+
+msgid  Unmasking impostors
+msgstr Entlarve Hochstapler
+
+msgid  No impostors here
+msgstr Keine Hochstapler hier
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Umschalt+I - Hochstaplerjagd: nicht, was der Name sagt
+
+msgid  Looks encrypted, named .{ext}
+msgstr Sieht verschlüsselt aus, benannt .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr {found} darin, benannt .{ext}
+
+msgid  No {format} signature in it
+msgstr Keine {format}-Signatur darin
+
+msgctxt job
 msgid   Put back
 msgstr  Zurücklegen
 

@@ -42,6 +42,7 @@ mod git_gutter;
 mod git_marks;
 mod git_stage;
 mod history;
+mod impostors;
 mod info_column;
 mod jobs;
 mod listing;
@@ -74,7 +75,7 @@ mod user_menu;
 mod viewing;
 
 pub use self::{
-    animation::*, archives::*, attribute_form::*, basket::*, branches::*, dir_edit::*, dossier::*, duplicates::*, editing::*, explosion::*, filter::*, find_files::*, flat::*, ghosts::*, git_gutter::*, git_marks::*, git_stage::*, history::*,
+    animation::*, archives::*, attribute_form::*, basket::*, branches::*, dir_edit::*, dossier::*, duplicates::*, editing::*, explosion::*, filter::*, find_files::*, flat::*, ghosts::*, git_gutter::*, git_marks::*, git_stage::*, history::*, impostors::*,
     info_column::*, jobs::*, listing::*, multi_rename::*, null_modem::*, open_with::*, palette::*, paste::*, phone_clipboard::*, post::*, preview::*, receive::*, remote::*, selection::*, share::*, sync::*, tabs::*, text_input::*, tree::*, undo::*,
     user_menu::*, viewing::*,
 };
@@ -401,6 +402,8 @@ pub struct AppState {
     /// The last search's result - "Not found", or that it wrapped - or what
     /// Ctrl+C copied in a panel, shown in the status bar until the next key.
     pub find_note: Option<String>,
+    /// Alt+Shift+I's verdicts on the files it fed to a panel, by path.
+    pub impostors: HashMap<PathBuf, Verdict>,
     pub dir_sizes: HashMap<PathBuf, u64>,
     /// Every directory either panel visited this run, newest first, for
     /// Alt+Down.
@@ -888,6 +891,7 @@ impl AppState {
             search_input: String::new(),
             find_shown: false,
             find_note: None,
+            impostors: HashMap::new(),
             dir_sizes: HashMap::new(),
             visited: Vec::new(),
             last_click: None,

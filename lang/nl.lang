@@ -2231,6 +2231,28 @@ msgid  Hunting ghosts
 msgstr Spoken jagen
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Bedriegersjacht
+
+msgid  Unmasking impostors
+msgstr Bedriegers ontmaskeren
+
+msgid  No impostors here
+msgstr Geen bedriegers hier
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Bedriegersjacht: niet wat de naam zegt
+
+msgid  Looks encrypted, named .{ext}
+msgstr Lijkt versleuteld, genaamd .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr {found} erin, genaamd .{ext}
+
+msgid  No {format} signature in it
+msgstr Geen {format}-handtekening
+
+msgctxt job
 msgid   Put back
 msgstr  Terugzetten
 

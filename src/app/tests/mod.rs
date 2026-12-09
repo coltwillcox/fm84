@@ -7,6 +7,7 @@ mod dossier;
 mod duplicates;
 mod ghosts;
 mod git;
+mod impostors;
 mod info_column;
 mod jobs;
 mod jumps;

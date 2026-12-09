@@ -388,7 +388,14 @@ pub(super) fn render_detail(f: &mut ratatui::Frame<'_>, area: Rect, app_state: &
 
     let owner: Vec<(&str, Style)> = vec![(&detail.owner, style_columns()), (&detail.attributes, style_file())];
     let mut second = spans(&owner, false);
-    if let Some(link) = &detail.link {
+    // In an impostor hunt, what the file really is, before all else.
+    if let Some(verdict) = detail.path.as_deref().and_then(|path| app_state.impostor_verdict(path)) {
+        let verdict = format!("{gap}{}", verdict.describe());
+        let left = room.saturating_sub(cost(&owner));
+        if left >= 8 {
+            second.push(Span::styled(head_of(&verdict, left), Style::default().fg(crate::display::drive_led_colors().1)));
+        }
+    } else if let Some(link) = &detail.link {
         let arrow = format!("{gap}\u{2192} ");
         let left = room.saturating_sub(cost(&owner) + display_width(&arrow));
         if left >= 4 {

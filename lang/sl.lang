@@ -2311,6 +2311,28 @@ msgid  Hunting ghosts
 msgstr Lov na duhove
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Lov na sleparje
+
+msgid  Unmasking impostors
+msgstr Razkrinkavanje sleparjev
+
+msgid  No impostors here
+msgstr Tu ni sleparjev
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Lov na sleparje: niso to, kar pravi ime
+
+msgid  Looks encrypted, named .{ext}
+msgstr Videti šifrirano, poimenovano .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr Znotraj {found}, poimenovano .{ext}
+
+msgid  No {format} signature in it
+msgstr Brez podpisa {format}
+
+msgctxt job
 msgid   Put back
 msgstr  Vrni
 

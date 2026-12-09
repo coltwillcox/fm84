@@ -2232,6 +2232,28 @@ msgid  Hunting ghosts
 msgstr Caccia ai fantasmi
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Caccia agli impostori
+
+msgid  Unmasking impostors
+msgstr Smascheramento degli impostori
+
+msgid  No impostors here
+msgstr Nessun impostore qui
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Maiusc+I - Caccia agli impostori: non sono ciò che dice il nome
+
+msgid  Looks encrypted, named .{ext}
+msgstr Sembra cifrato, chiamato .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr {found} dentro, chiamato .{ext}
+
+msgid  No {format} signature in it
+msgstr Nessuna firma {format}
+
+msgctxt job
 msgid   Put back
 msgstr  Rimetti
 

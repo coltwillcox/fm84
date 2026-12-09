@@ -34,6 +34,8 @@ pub const ICON_FOLDER: &str = " "; // Added space after icon is workaround fo
 pub const ICON_FILE: &str = " ";
 // Material Design's ghost, nf-md-ghost, for Alt+Shift+G's rows.
 pub const ICON_GHOST: &str = "\u{f02a0} ";
+// Material Design's incognito mask, nf-md-incognito, for Alt+Shift+I's rows.
+pub const ICON_IMPOSTOR: &str = "\u{f05f9} ";
 pub const ICON_LOGO: &str = " ";
 // Powerline's branch, in Nerd Fonts; one cell wide in every style.
 pub const ICON_BRANCH: &str = "\u{e0a0}";

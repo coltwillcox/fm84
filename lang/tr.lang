@@ -2232,6 +2232,28 @@ msgid  Hunting ghosts
 msgstr Hayalet avlanıyor
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Sahtekâr avı
+
+msgid  Unmasking impostors
+msgstr Sahtekârların maskesi düşürülüyor
+
+msgid  No impostors here
+msgstr Burada sahtekâr yok
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Sahtekâr avı: adının dediği değil
+
+msgid  Looks encrypted, named .{ext}
+msgstr Şifreli görünüyor, adı .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr İçinde {found}, adı .{ext}
+
+msgid  No {format} signature in it
+msgstr {format} imzası yok
+
+msgctxt job
 msgid   Put back
 msgstr  Geri koy
 

@@ -2231,6 +2231,28 @@ msgid  Hunting ghosts
 msgstr Jakter på spøkelser
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Bedragerjakt
+
+msgid  Unmasking impostors
+msgstr Avslører bedragere
+
+msgid  No impostors here
+msgstr Ingen bedragere her
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Bedragerjakt: ikke det navnet sier
+
+msgid  Looks encrypted, named .{ext}
+msgstr Ser kryptert ut, kalt .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr {found} inni, kalt .{ext}
+
+msgid  No {format} signature in it
+msgstr Ingen {format}-signatur i den
+
+msgctxt job
 msgid   Put back
 msgstr  Legg tilbake
 

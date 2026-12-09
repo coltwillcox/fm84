@@ -2233,6 +2233,28 @@ msgid  Hunting ghosts
 msgstr Szellemvadászat
 
 msgctxt job
+msgid   Impostor hunt
+msgstr  Imposztorvadászat
+
+msgid  Unmasking impostors
+msgstr Imposztorok leleplezése
+
+msgid  No impostors here
+msgstr Itt nincsenek imposztorok
+
+msgid  Alt+Shift+I - Impostor hunt: not what their names say
+msgstr Alt+Shift+I - Imposztorvadászat: nem az, aminek a neve mondja
+
+msgid  Looks encrypted, named .{ext}
+msgstr Titkosítottnak tűnik, neve .{ext}
+
+msgid  {found} inside, named .{ext}
+msgstr Benne {found}, neve .{ext}
+
+msgid  No {format} signature in it
+msgstr Nincs benne {format}-aláírás
+
+msgctxt job
 msgid   Put back
 msgstr  Visszatevés
 
