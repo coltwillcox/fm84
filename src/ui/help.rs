@@ -59,6 +59,7 @@ fn help() -> Vec<(&'static str, Vec<String>)> {
                 t!("Alt+D - Find duplicate files").to_string(),
                 t!("Alt+R - Dossier: the directory summed up").to_string(),
                 t!("Alt+Shift+G - Ghost hunt: untouched for years").to_string(),
+                t!("Alt+Shift+I - Impostor hunt: not what their names say").to_string(),
                 t!("Alt+Q - Share with a phone, by a QR code").to_string(),
                 format!("  {}", t!("Alt+Shift+Q takes files a phone sends")),
                 t!("Alt+V - The clipboard with a phone, both ways").to_string(),

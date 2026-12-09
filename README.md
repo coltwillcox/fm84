@@ -15,7 +15,7 @@
 
 💜 *A synthwave-infused dual-pane TUI file manager, forged in Rust* 💜
 
-**Version 0.59.0** ▀▄▀▄ *Neon Dreams Edition*
+**Version 0.60.0** ▀▄▀▄ *Neon Dreams Edition*
 
 </div>
 
@@ -90,7 +90,7 @@ Built with 💜 in **Rust** using **Ratatui** + **Crossterm**.
 ### 🔍 Search and filter
 - **Type-ahead search**, **Ctrl+S filter** and **Ctrl+B flat view** of a whole tree
 - **Alt+F7 find files** by name, content, regex, size and age
-- **Duplicates**, **dossier** and **ghost hunt**, fed to the panel
+- **Duplicates**, **dossier**, **ghost hunt** and **impostor hunt**, fed to the panel
 
 ### 📝 File operations
 - **Copy, move, rename, delete** with progress, cancel, room checked first, and **Ctrl+Z undo**
@@ -174,5 +174,5 @@ Released under the [MIT License](https://github.com/coltwillcox/fm84/blob/master
 <p align="center">
   <strong>💜 FM84 💜</strong><br>
   <em>Where every file operation feels like a synth drop</em><br>
-  <code>▀▄▀▄▀▄ v0.59.0 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.60.0 ▄▀▄▀▄▀</code>
 </p>

@@ -21,6 +21,7 @@ Everything fm84 does, one line each. [USAGE.md](USAGE.md) has each in full, [KEY
 - **Alt+D duplicates** - files the same as another, fed to the panel with all but one of each selected
 - **Alt+R dossier** - the directory summed up: kinds of file, the largest and newest, languages, git activity, copies
 - **Alt+Shift+G ghost hunt** - the files nobody has opened in two years, fed to the panel faded with a ghost beside them
+- **Alt+Shift+I impostor hunt** - the files whose bytes are not what their names say - the .jpg that is a PDF, the .zip that is a web page, what looks encrypted - fed to the panel masked, the verdict in the detail lines
 
 ## 📝 File operations
 - **Copy, move, rename, delete** - F5, F6, F2, F8 to the trash, Shift+F8 for good, with progress, cancel, and an ask for names already taken

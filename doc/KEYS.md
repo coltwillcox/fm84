@@ -86,6 +86,7 @@ Every key, by where it works. [USAGE.md](USAGE.md) says what each does in full; 
 | `Alt+D` | Find duplicate files, fed to the panel with all but one of each selected |
 | `Alt+R` | Dossier: the directory summed up (`↑` `↓` scroll, `Esc` close) |
 | `Alt+Shift+G` | Ghost hunt: the files nobody has touched in two years, fed to the panel faded |
+| `Alt+Shift+I` | Impostor hunt: the files not what their names say, fed to the panel masked, most alarming first |
 | `Alt+Q` | Share what is chosen with a phone, by a QR code |
 | `Alt+Shift+Q` | Take files a phone sends, into the panel's directory |
 | `Alt+V` | The clipboard with a phone, both ways |

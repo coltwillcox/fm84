@@ -6,6 +6,15 @@ All notable changes to FM84 will be documented in this file.
 
 ---
 
+## [0.60.0] - 2026-12-09
+
+### ✨ Added
+- 🎭 **Impostor hunt** - **Alt+Shift+I** reads the first 64 KiB of the files under the panel's directory, or of what is selected, and finds those whose bytes are not what their names say: a `.jpg` that is a PDF, a `.zip` that is a web page a server sent in place of the file, a `.txt` that is gzip, a `.png` with no PNG signature in it. About thirty formats are known by their signatures, every zip by another name counting as a zip. Bytes as random as encrypted ones where a picture or text is promised are called out too, and so is `photo.jpg.locked`, a name added after a known one over such bytes, as ransomware leaves them; `.gpg`, `.age` and `.kdbx` are encrypted on purpose and left alone. Fed to the panel as Find files feeds it, the most alarming first, each with an amber mask beside it, `?` with plain icons, and the detail lines saying what it really is - `PDF inside, named .jpg`. A format that may start any way is accused only when another's signature is found inside, and a short signature found by chance never accuses anything. Nothing is selected; refused inside an archive
+
+### 🛠️ Changed
+- 📚 **The README split up** - the README keeps the screenshots, the highlights, the everyday keys and how to install; the full feature list moved to `doc/FEATURES.md`, installing, the command line and `cd84` to `doc/INSTALL.md`, and the palette to `doc/ABOUT.md`. The README's Documentation section lists them all, and says where the man page is in a release archive
+- 🧹 **Fewer icons in the documents** - headings keep theirs; the lines under them go without
+
 ## [0.59.0] - 2026-12-02
 
 ### ✨ Added

@@ -1,5 +1,5 @@
 .\" Manual page for fm84. View with: man ./doc/fm84.1
-.TH FM84 1 "2026-12-02" "fm84 0.59.0" "User Commands"
+.TH FM84 1 "2026-12-09" "fm84 0.60.0" "User Commands"
 .SH NAME
 fm84 \- a synthwave dual\-pane TUI file manager
 .SH SYNOPSIS
@@ -611,6 +611,17 @@ drawn faded with a ghost beside them; nothing is selected.
 Refused on a filesystem mounted
 .BR noatime ,
 which keeps no access times.
+.TP
+.B Alt+Shift+I
+An impostor hunt: the files under the directory, or among what is selected,
+whose first bytes are not what their names say: a
+.I .jpg
+that is a PDF, a
+.I .zip
+that is a web page, a picture or text that looks encrypted, or a name added
+after a known one over such bytes, as ransomware leaves.
+Fed to the panel the most alarming first, each with a mask beside it, the
+detail lines saying what it really is; nothing is selected.
 .TP
 .B Alt+Q
 Share what is chosen with a phone, by a QR code to scan.
